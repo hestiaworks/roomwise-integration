@@ -106,9 +106,32 @@ def test_every_new_row_reads_with_its_blanks_to_fill():
     assert said["step"] == "a light next of 5 % 50 % 100 % and back down"
     assert said["direction"] == "Direction — bottom sensor then top sensor within 30 s is up, the other way down"
     assert said["watchdog"] == "Sensor watchdog — sensors silent or unavailable for 2 h → tell someone"
-    # every blank opens what fills it, but a presence light's lights by time of day (its recipe's form)
+    # every blank opens what fills it, a presence light's lights by time of day too
     blanks = [p for s in st for p in s["parts"] if p.cls == "chip ph"]
-    assert [p.text for p in blanks if not p.edit] == ["lights"]
+    assert [p.text for p in blanks if not p.edit] == []
+    lights = next(p for s in st for p in s["parts"] if p.text == "lights" and p.edit["id"] == "presence_light")
+    assert lights.edit == {"id": "presence_light", "path": "settings/lights", "kind": "period_lights"}
+
+
+def test_a_presence_lights_chips_are_its_lights_by_time_of_day():
+    r = row_from_dict({"id": "p", "kind": "block", "block": "presence_light", "settings": {
+        "sensors": ["binary_sensor.hall"], "lights": {
+            "evening": {"regular": ["light.living_room_led"], "dimmable": ["light.lamp"]},
+            "night": {"regular": [], "dimmable": ["light.lamp"]}}}})
+    parts = row_parts(r, NAMES)
+    chips = [p.text for p in parts if p.edit and p.edit["kind"] == "period_lights"]
+    assert chips == ["Living Room LED", "light.lamp"]
+
+
+def test_gentle_reads_open_or_close_and_an_empty_target_picks_its_kind():
+    close = Row("g", "then", action=Action("gentle", targets=("cover.bedroom",), params={"to": "close"}))
+    assert [p.text for p in row_parts(close, {})][-1] == "close gently"
+    opens = Row("g", "then", action=Action("gentle", params={"to": "open"}))
+    parts = row_parts(opens, {})
+    assert [p.text for p in parts] == ["curtains", "open gently"]
+    assert parts[0].edit["role"] == "cover"
+    on = Row("s", "then", action=Action("turn_on"))
+    assert row_parts(on, {})[0].edit["role"] == "plug"
 
 
 def test_a_toggle_reads_verb_first_and_a_level_in_percent():

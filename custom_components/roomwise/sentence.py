@@ -261,7 +261,7 @@ def _if_parts(row: Row, names: Mapping[str, str], rid: str | None = None) -> lis
 
 _ACTION_WORDS = {
     "light_on": "on", "turn_on": "on", "light_off": "off", "turn_off": "off",
-    "select": "set", "gentle": "opens gently",
+    "select": "set",
 }
 _PERIODS = ("day", "evening", "night")
 
@@ -283,7 +283,8 @@ def _then_parts(row: Row, names: Mapping[str, str], rid: str | None = None, hous
         return []
     # a fan that is a switch is still drawn as the fan (`steps` marks the automation's fans)
     role = "fn" if a.targets and all(names.get(f"role:{t}") == "fn" for t in a.targets) else ""
-    targets = lambda empty: _ents(a.targets, names, role, rid, "action/targets", "light", empty)  # noqa: E731
+    pick = {"gentle": "cover", "turn_on": "plug", "turn_off": "plug"}.get(a.kind, "light")  # none picked yet
+    targets = lambda empty: _ents(a.targets, names, role, rid, "action/targets", pick, empty)  # noqa: E731
     if a.kind == "notify":
         return [W("tell"), *_ents(a.targets, names, "", rid, "action/targets", "notify", "someone")]
     if a.kind == "addon_restart":
@@ -295,9 +296,12 @@ def _then_parts(row: Row, names: Mapping[str, str], rid: str | None = None, hous
     if a.kind == "step":
         steps = list((a.params or {}).get("steps") or house_steps or ())
         return [*targets("a light"), W("next of"), *(C(num(s, "%"), "num") for s in steps), W("and back down")]
-    out: list[Part] = targets("lights" if a.kind.startswith("light") else "something")
+    out: list[Part] = targets("lights" if a.kind.startswith("light") else "curtains" if a.kind == "gentle" else "something")
     if a.kind == "light_on" and a.brightness is not None:
         out += _brightness(a.brightness, rid)
+    elif a.kind == "gentle":
+        to = (a.params or {}).get("to")
+        out.append(W("close gently" if to == "close" else "open gently" if to in (None, "open") else f"move gently to {to} %"))
     elif a.kind == "select":
         out += [W("set to"), C(str((a.params or {}).get("option") or "…"))]
     else:
@@ -389,11 +393,13 @@ def _block(r: Row, names: Mapping[str, str]) -> tuple[list[Part], str]:
                 "Remembers the humidity from before a rise, through a restart.")
     if k == "presence_light":
         lights: list[str] = []
-        for group in (s.get("lights") or {}).values():
-            for e in (group or {}):
+        for p in _PERIODS:  # {period: {regular, dimmable}}
+            group = (s.get("lights") or {}).get(p) or {}
+            for e in [*(group.get("regular") or ()), *(group.get("dimmable") or ())]:
                 if e not in lights:
                     lights.append(e)
-        chips = [_chip(e, names, "lt") for e in lights] or [P("lights")]
+        chips = [_ed(_chip(e, names, "lt"), rid, "settings/lights", "period_lights") for e in lights] or [
+            _ed(P("lights"), rid, "settings/lights", "period_lights")]
         return ([B("Presence light"), W("—"), *chips, W("by time of day, off when nobody is seen by"),
                  *_ents(s.get("sensors"), names, "sn", rid, "settings/sensors", "presence", "a sensor")],
                 "A light turned off by hand stays off until the room is empty.")
