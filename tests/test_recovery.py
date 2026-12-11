@@ -632,7 +632,8 @@ async def test_rolled_back_with_a_plug_ignoring_turn_ons_notifies_and_keeps_watc
     await async_disable(hass, rt.coordinator, aid, turn_old_on=True)
     for k in range(1, 41):  # 20 min
         await _tick(hass, freezer, T0 + m(5) + s(30 * k))
-    assert [c for c, _ in seen] == ["turn_off"] + ["turn_on"] * 5
+    # 5 turn-ons, the notice at 7.5 min, then one more at 17.5 min
+    assert [c for c, _ in seen] == ["turn_off"] + ["turn_on"] * 6
     assert len(calls(hass, "notify", "send_message")) == 1 and aid in rt.coordinator._plug_watches
     hass.states.async_set(PLUG, "on")  # someone switches it on at the plug
     await _tick(hass, freezer, T0 + m(25) + s(30))
@@ -672,3 +673,89 @@ async def test_a_cycle_the_old_one_starts_while_being_turned_off_is_taken_over(h
     await async_enable(hass, rt.coordinator, aid, turn_old_off=True)
     await hass.async_block_till_done()
     assert seen and seen[0][0] == "turn_on" and hass.states.get(PLUG).state == "on"
+
+
+# --- Re-review fixes: a stale old helper, a plug that drops out after the notice ---------
+
+async def test_a_stale_old_helper_does_not_hold_the_watch_back(hass, hass_storage, freezer):
+    """The old one failed once and left its helper on for good: once that is older than its
+    longest run (here 10 min), the watch turns the plug on and then sends the notice."""
+    from custom_components.roomwise.moving import async_disable
+
+    from .conftest import calls
+
+    rt, seen, aid = await _boiler(hass, hass_storage, freezer, enabled=True, old="off", helper="on")
+    await _stuck_and_off(hass, freezer)
+    hass.data[IGNORE_TURN_ONS] = 99
+    await async_disable(hass, rt.coordinator, aid, turn_old_on=True)
+    assert hass.states.get(OLD).state == "on"
+    for k in range(1, 11):  # to T0 + 10 min: the helper may still be the old one's run
+        await _tick(hass, freezer, T0 + m(5) + s(30 * k))
+    assert [c for c, _ in seen] == ["turn_off", "turn_on"] and calls(hass, "notify", "send_message") == []
+    for k in range(11, 41):  # to T0 + 25 min
+        await _tick(hass, freezer, T0 + m(5) + s(30 * k))
+    assert [c for c, _ in seen][:6] == ["turn_off"] + ["turn_on"] * 5
+    assert calls(hass, "notify", "send_message") == [
+        {"entity_id": ["notify.phone"], "title": "Boiler", "message": NOTIFY_PLUG_OFF_TEXT}]
+    assert aid in rt.coordinator._plug_watches
+
+
+def test_the_old_cycles_longest_run():
+    from custom_components.roomwise.recipes.recovery import old_cycle_longest
+
+    def rec(off_s):
+        a = new_from_recipe("recovery", None, {**FORM, "off_s": off_s, "in_progress_entity": HELPER}, "B")
+        return Automation(a.id, a.name, recipe=a.recipe)
+
+    assert old_cycle_longest(rec(15)) == m(10)  # 15 + 150 + 120 s is under the 10 min floor
+    assert old_cycle_longest(rec(600)) == s(600 + 5 * 30 + 120)
+
+
+async def test_after_the_notice_a_turn_on_every_10_min_until_it_reads_on(hass, freezer, boiler):
+    from custom_components.roomwise.moving import async_disable
+
+    from .conftest import calls
+
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
+    hass.data[IGNORE_TURN_ONS] = 99
+    await async_disable(hass, rt.coordinator, aid, turn_old_on=False)
+    for k in range(1, 6):  # the notice at T0 + 7.5 min
+        await _tick(hass, freezer, T0 + m(5) + s(30 * k))
+    assert len(seen) == 6 and len(calls(hass, "notify", "send_message")) == 1
+    for k in range(6, 46):  # to T0 + 27.5 min
+        await _tick(hass, freezer, T0 + m(5) + s(30 * k))
+    assert [c for c, _ in seen] == ["turn_off"] + ["turn_on"] * 7  # at 17.5 and 27.5 min
+    assert len(calls(hass, "notify", "send_message")) == 1
+    hass.data[IGNORE_TURN_ONS] = 0
+    for k in range(46, 67):  # to T0 + 38 min: the 37.5 min one works
+        await _tick(hass, freezer, T0 + m(5) + s(30 * k))
+    assert [c for c, _ in seen] == ["turn_off"] + ["turn_on"] * 8 and hass.states.get(PLUG).state == "on"
+    assert rt.coordinator.runtime.runs[aid].memory["recovery.block"]["in_progress"] is False
+    assert aid not in rt.coordinator._plug_watches and len(calls(hass, "notify", "send_message")) == 1
+
+
+async def test_a_watched_plug_back_from_unavailable_still_off_is_turned_on_at_once(hass, freezer, boiler):
+    from custom_components.roomwise.moving import async_disable
+
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
+    hass.data[IGNORE_TURN_ONS] = 99
+    await async_disable(hass, rt.coordinator, aid, turn_old_on=False)
+    for k in range(1, 7):  # past the notice
+        await _tick(hass, freezer, T0 + m(5) + s(30 * k))
+    assert len(seen) == 6
+    hass.data[IGNORE_TURN_ONS] = 0
+    hass.states.async_set(PLUG, "unavailable")
+    await hass.async_block_till_done()
+    assert len(seen) == 6
+    hass.states.async_set(PLUG, "off")  # back after ~3 min, still off
+    await hass.async_block_till_done()
+    assert [c for c, _ in seen] == ["turn_off"] + ["turn_on"] * 6 and hass.states.get(PLUG).state == "on"
+    await _tick(hass, freezer, T0 + m(9))
+    assert rt.coordinator.runtime.runs[aid].memory["recovery.block"]["in_progress"] is False
+    assert aid not in rt.coordinator._plug_watches
+    hass.states.async_set(PLUG, "unavailable")
+    hass.states.async_set(PLUG, "off")  # the watch is over: nothing listens any more
+    await hass.async_block_till_done()
+    assert len(seen) == 7

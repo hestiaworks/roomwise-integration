@@ -13,8 +13,9 @@ which watches the plug and voltage too and switches the plug itself).
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from datetime import timedelta
 
-from ..blocks.recovery import DEFAULTS
+from ..blocks.recovery import DEFAULTS, TRIES, TRY_EVERY
 from ..house import HouseSettings
 from ..model import Automation, Row, Trigger
 from ..sentence import C, P, Part, W
@@ -62,10 +63,24 @@ def build(form: Mapping, house: HouseSettings, name: str = "") -> tuple[Row, ...
 def old_cycling(a: Automation, state_of: Callable[[str], str | None]) -> bool:
     """An imported recovery whose old automation's in-progress helper is on: the old one is
     (or was, when it stopped) in the middle of a power-cycle."""
+    helper = old_helper(a)
+    return helper is not None and state_of(helper) == "on"
+
+
+def old_helper(a: Automation) -> str | None:
+    """The old automation's in-progress helper an imported recovery keeps, if any."""
     if a.recipe is None or a.recipe.id != ID:
-        return False
+        return None
     helper = a.recipe.form.get("in_progress_entity")
-    return bool(helper) and state_of(str(helper)) == "on"
+    return str(helper) if helper else None
+
+
+def old_cycle_longest(a: Automation) -> timedelta:
+    """The longest one run of the old automation keeps its helper on: its off window, 5 turn-ons
+    30 s apart, a 2 min margin, and at least 10 min. A helper on for longer was left on by the
+    old one's failure path (it never clears it), not by a run still going."""
+    off_s = float(_v(a.recipe.form if a.recipe is not None else {}, "off_s"))
+    return max(timedelta(seconds=off_s) + TRIES * TRY_EVERY + timedelta(minutes=2), timedelta(minutes=10))
 
 
 # --- Words ---------------------------------------------------------------------

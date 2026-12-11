@@ -83,6 +83,8 @@ LATE = "while Home Assistant was off"
 HOUSE_AREA = "House"
 AUTOMATIONS_FILE = "automations.yaml"
 HELPER_DOMAINS = ("input_boolean.", "counter.")
+PLUG_LATER = timedelta(minutes=10)  # a watched plug still off after the notice: turned on this often
+_GONE = ("unavailable", "unknown")
 _ON = ("light_on", "turn_on")
 _OFF = ("light_off", "turn_off")
 MQTT_WAIT_S = 60   # no MQTT by then: "Wall switches can't be heard" until it comes
@@ -182,7 +184,8 @@ class RoomwiseCoordinator:
         self._listeners: list[Callable[[], None]] = []
         self._on_stop: list[Callable[[], None]] = []
         self._tasks: set[asyncio.Task] = set()
-        self._plug_watches: dict[str, Callable[[], None]] = {}
+        self._plug_watches: dict[str, Callable[[], None]] = {}  # automation id → its next plug check
+        self._plug_listens: dict[str, Callable[[], None]] = {}  # … → the watched plug's state listener
         self._watched_by: dict[str, frozenset[str]] = {}
         self._watching: frozenset[str] = frozenset()
         self._watch_unsub: Callable[[], None] | None = None
@@ -274,7 +277,7 @@ class RoomwiseCoordinator:
         self._fifo.clear()
         for task in list(self._tasks):
             task.cancel()
-        for aid in list(self._plug_watches):
+        for aid in {*self._plug_watches, *self._plug_listens}:
             self._end_plug_watch(aid)
         self.runtime.last_seen = dt_util.utcnow()
         await self.runtime.async_save_now()
@@ -494,29 +497,68 @@ class RoomwiseCoordinator:
             if spec is not None:
                 self._plug_watch_next(a.id, row.id, spec, tries)
 
-    def _plug_watch_next(self, aid: str, row_id: str, spec, tries: int) -> None:
+    def _plug_watch_next(self, aid: str, row_id: str, spec, tries: int, last_on: datetime | None = None) -> None:
+        """The next check in 30 s; while the watch runs, the plug's own changes are heard too."""
         async def check(_now: datetime) -> None:
             self._plug_watches.pop(aid, None)
-            await self._plug_check(aid, row_id, spec, tries)
+            await self._plug_check(aid, row_id, spec, tries, last_on)
 
-        self._end_plug_watch(aid)
-        self._plug_watches[aid] = async_call_later(self.hass, PLUG_EVERY, check)
-
-    def _end_plug_watch(self, aid: str) -> None:
         if (unsub := self._plug_watches.pop(aid, None)) is not None:
             unsub()
+        self._plug_watches[aid] = async_call_later(self.hass, PLUG_EVERY, check)
+        if aid not in self._plug_listens:
+            @callback
+            def changed(event: Event) -> None:
+                old, new = event.data.get("old_state"), event.data.get("new_state")
+                if old is not None and new is not None and old.state in _GONE and new.state == "off":
+                    self._spawn(self._plug_back(aid, spec))
 
-    async def _plug_check(self, aid: str, row_id: str, spec, tries: int) -> None:
+            self._plug_listens[aid] = async_track_state_change_event(self.hass, [spec.plug], changed)
+
+    def _end_plug_watch(self, aid: str) -> None:
+        for book in (self._plug_watches, self._plug_listens):
+            if (unsub := book.pop(aid, None)) is not None:
+                unsub()
+
+    def _old_cycling_now(self, a: Automation, now: datetime) -> bool:
+        """A replaced old automation is on and its in-progress helper went on no longer ago than
+        one of its runs can last: it is mid-cycle and the plug is its own. A helper on for
+        longer was left on by its failure path, and does not hold the watch back."""
+        if not any((k := moving.KINDS.get(r.kind)) is not None and k.is_on(self.hass, r) for r in a.replaces):
+            return False
+        helper = recipes.recovery.old_helper(a)
+        st = self.hass.states.get(helper) if helper is not None else None
+        return (st is not None and st.state == "on"
+                and now - st.last_changed <= recipes.recovery.old_cycle_longest(a))
+
+    async def _plug_on(self, a: Automation, spec, now: datetime) -> None:
+        did: list[LogLine] = []
+        lines = await self._execute(a, Command(Action("turn_on", (spec.plug,)), f"{spec.name}: plug back on"),
+                                    now, False, did)
+        self._say_lines(a, lines or did)
+
+    async def _plug_back(self, aid: str, spec) -> None:
+        """A watched plug back from unavailable/unknown still off: turned on at once (not a try)."""
+        a = self.config.automations.get(aid)
+        if self._stopped or a is None or a.enabled or aid not in self._plug_listens:
+            return
+        now = dt_util.utcnow()
+        if not self._old_cycling_now(a, now):
+            await self._plug_on(a, spec, now)
+
+    async def _plug_check(self, aid: str, row_id: str, spec, tries: int, last_on: datetime | None) -> None:
         """One check of a plug a stop left in progress. The watch only ends when the plug reads
         on (or the automation is switched on, removed, or Roomwise unloads): until then it is
         rescheduled every 30 s — turning the plug on up to 5 times, then the ⚠️ notice once,
-        then checking quietly. While a replaced old automation is on and mid-cycle (its own
-        in-progress helper on), the plug is its own: the watch waits without acting."""
+        then a turn-on every 10 min. While a replaced old automation is on and mid-cycle
+        (`_old_cycling_now`), the plug is its own: the watch waits without acting."""
         a = self.config.automations.get(aid)
         if self._stopped or a is None or a.enabled:
+            self._end_plug_watch(aid)
             return  # unloaded, removed, or switched on again (its own hook took over)
         state = self.hass.states.get(spec.plug)
         if state is not None and state.state == "on":
+            self._end_plug_watch(aid)
             async with self._lock(aid):
                 current = self.config.automations.get(aid)
                 if current is None or current.enabled:
@@ -528,22 +570,21 @@ class RoomwiseCoordinator:
                 await self.runtime.async_save_now()
             self._notify()
             return
-        old_on = any((k := moving.KINDS.get(r.kind)) is not None and k.is_on(self.hass, r) for r in a.replaces)
-        if old_on and recipes.recovery.old_cycling(
-                a, lambda e: (s.state if (s := self.hass.states.get(e)) is not None else None)):
-            self._plug_watch_next(aid, row_id, spec, tries)  # the old one's off window: wait
-            return
         now = dt_util.utcnow()
+        if self._old_cycling_now(a, now):
+            self._plug_watch_next(aid, row_id, spec, tries, last_on)  # the old one's off window: wait
+            return
         if tries < PLUG_TRIES:
-            did: list[LogLine] = []
-            lines = await self._execute(a, Command(Action("turn_on", (spec.plug,)), f"{spec.name}: plug back on"),
-                                        now, False, did)
-            self._say_lines(a, lines or did)
+            await self._plug_on(a, spec, now)
             self._plug_watch_next(aid, row_id, spec, tries + 1)
             return
-        self._plug_watch_next(aid, row_id, spec, PLUG_TRIES + 1)  # keeps checking until it reads on
-        if tries > PLUG_TRIES:
-            return  # already told
+        if tries > PLUG_TRIES:  # already told: a turn-on every 10 min until it reads on
+            if last_on is None or now - last_on >= PLUG_LATER:
+                await self._plug_on(a, spec, now)
+                last_on = now
+            self._plug_watch_next(aid, row_id, spec, tries, last_on)
+            return
+        self._plug_watch_next(aid, row_id, spec, PLUG_TRIES + 1, now)
         why = f"Tried {PLUG_TRIES} times, 30 s apart"
         self._say_lines(a, [LogLine(now, spec.line, why, f"{spec.line}: {why[:1].lower()}{why[1:]}.",
                                     (Link("blk", a.name, "stopped"), Link("light no", spec.plug, "off")), key=True)])
