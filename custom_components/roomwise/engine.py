@@ -14,11 +14,10 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Literal
 
-from . import blocks
+from . import blocks, timed
 from .blocks.base import Command, Ctx, Input, Link, LogLine, Pending, Reading
 from .model import Action, Automation, Condition, Row, Trigger, _flat_from, _flat_to, lanes
-
-ACT = "act:"
+from .timed import ACT
 
 
 # --- Run state ---------------------------------------------------------------
@@ -169,11 +168,30 @@ class _Walk:
     def effects(self) -> Effects:
         return Effects(self.run, tuple(self.commands), tuple(self.log), tuple(self.trips))
 
-    def command(self, cmd: Command, period: str) -> None:
-        action = _brightness(cmd.action, period)
+    def act(self, action: Action, why: str, period: str, holds: bool = False) -> None:
+        """Every action (lane and branch `then` rows, block commands, fired pendings)
+        goes through `timed.plan`: what is due now is sent, the rest waits."""
+        action = _brightness(action, period)
         for target in action.targets:  # a new action on a target replaces its pending one
             self.run.pending.pop(ACT + target, None)
-        self.commands.append(replace(cmd, action=action))
+        now, later = timed.plan(action, self.ctx.now, why)
+        self.commands.extend(replace(c, holds=holds) for c in now)
+        self.settle({p.key: p for p in later}, self.ctx.states)
+
+    def settle(self, pending: Mapping[str, Pending], states: Mapping[str, Reading]) -> None:
+        """Fire what is due (timed actions hold), keep the rest."""
+        fire, keep = timed.due(pending, self.ctx.now, states)
+        self.run.pending.update(keep)
+        for p in fire:
+            self.act(p.action, p.why, self.ctx.period, holds=True)
+
+    def recheck(self, states: Mapping[str, Reading], entity: str | None = None) -> None:
+        """Ask again about kept pendings (all, or those kept by `entity`)."""
+        kept = {k: p for k, p in self.run.pending.items()
+                if p.kept and (entity is None or p.keep_on_while == entity)}
+        for k in kept:
+            del self.run.pending[k]
+        self.settle(kept, states)
 
     def refused(self, c: Condition, cause: Link) -> None:
         name = _cond_name(c, self.ctx)
@@ -191,8 +209,7 @@ class _Walk:
                     self.refused(r.condition, cause)
                     return
             elif r.kind == "then" and r.action is not None:
-                # timed parts (after_s, for_s, keep_on_while) go through timed.plan (Task 6)
-                self.command(Command(r.action, why), period)
+                self.act(r.action, why, period)
 
     def step(self, row: Row, inp: Input, fired: Trigger | None = None) -> None:
         block = blocks.REGISTRY.get(row.block or "")
@@ -205,7 +222,7 @@ class _Walk:
         for t in res.timers:
             self.run.timers[f"{row.id}:{t.name}"] = t.at
         for cmd in res.commands:
-            self.command(cmd, self.ctx.period)
+            self.act(cmd.action, cmd.why, self.ctx.period, holds=cmd.holds)
         self.log.extend(res.log)
         self.trips.extend(res.trips)
         for out in res.outcomes:
@@ -233,7 +250,7 @@ def _change(w: _Walk, rows, inp: EngineInput) -> None:
             w.refused(failed, cause)
         for r in lane:
             if r.kind == "then" and r.action is not None and failed is None:
-                w.command(Command(r.action, cause.name), w.ctx.period)
+                w.act(r.action, cause.name, w.ctx.period)
             elif r.kind == "block" and r.id not in fed:
                 fed.add(r.id)
                 w.step(r, _block_input("state" if failed is not None else "trigger", inp), fired)
@@ -254,9 +271,9 @@ def _timer(w: _Walk, rows, inp: EngineInput) -> None:
     if key.startswith(ACT):
         pending = w.run.pending.get(key)
         if pending is None or pending.kept:
-            return
+            return  # replaced, or waiting on its sensor rather than the clock
         del w.run.pending[key]
-        w.command(Command(pending.action, pending.why, holds=True), w.ctx.period)
+        w.settle({key: pending}, w.ctx.states)
         return
     if key not in w.run.timers:
         return  # cancelled or already fired
@@ -273,10 +290,13 @@ def handle(a: Automation, rows: tuple[Row, ...], run: RunState, inp: EngineInput
     if not a.enabled:
         return w.effects()
     if inp.kind in ("state", "button"):
+        if inp.kind == "state" and inp.entity is not None and inp.new is not None:
+            w.recheck({**ctx.states, inp.entity: inp.new}, inp.entity)
         _change(w, rows, inp)
     elif inp.kind == "timer":
         _timer(w, rows, inp)
     elif inp.kind == "start":
+        w.recheck(ctx.states)  # a keep-on-while sensor may have cleared while HA was off
         for r in rows:
             if r.kind == "block":
                 w.step(r, Input("start", late=inp.late))

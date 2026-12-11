@@ -8,6 +8,7 @@ from custom_components.roomwise.blocks.base import (
     Ctx,
     Link,
     Outcome,
+    Pending,
     Result,
     Timer,
 )
@@ -15,7 +16,7 @@ from custom_components.roomwise.engine import EngineInput, RunState, handle, nex
 from custom_components.roomwise.house import HouseSettings
 from custom_components.roomwise.model import Action, Automation, Condition, Row, Trigger
 
-from .blocktest import T0, cmds, live, memory, off, on, outcomes, run, s, sensor_off, sensor_on, timer, timers
+from .blocktest import T0, cmds, live, m, memory, off, on, outcomes, run, s, sensor_off, sensor_on, timer, timers
 
 
 class Echo:
@@ -190,6 +191,99 @@ def test_harness_block_mode_skips_a_cancelled_timer():
 def test_harness_block_mode_skips_a_timer_never_armed():
     r = run(ECHO_BLOCK, [timer("late", T0)])
     assert memory(r) == {} and outcomes(r) == []
+
+
+# --- Timed actions (Task 6) ---
+
+KEEP = "binary_sensor.entryway_motion_sensor_presence"
+TIMED = Automation(
+    id="a_timed", name="Timed", enabled=True,
+    rows=(
+        Row("timed.when", "when", triggers=(Trigger("state", entity="binary_sensor.a", to="on"),)),
+        Row("timed.then", "then", action=Action(
+            "light_on", ("light.kitchen_led",), {"day": 70, "evening": 60, "night": 40}, for_s=180,
+            keep_on_while=KEEP)),
+    ),
+)
+RUN_WITH_PENDING_OFF_KITCHEN = RunState({}, {}, {"act:light.kitchen_led": Pending(
+    "act:light.kitchen_led", Action("light_off", ("light.kitchen_led",)), T0 + s(20), None, "earlier")})
+ECHO_TIMED = replace(ECHO, rows=(
+    *ECHO.rows[:2],
+    replace(ECHO.rows[2], branches={
+        "go": (Row("echo.on", "then", action=Action("light_on", ("light.a",), 10, for_s=60)),),
+    }),
+))
+DELAYED = replace(TIMED, rows=(
+    TIMED.rows[0],
+    Row("timed.then", "then", action=Action("light_on", ("light.kitchen_led",), 40, after_s=5, for_s=60)),
+))
+
+
+def ctx_s(period, now=T0, states=None):
+    return Ctx(now=now, period=period, states=dict(states or {}), house=HouseSettings(), names={})
+
+
+def a_on():
+    return EngineInput("state", entity="binary_sensor.a", old=off(), new=on())
+
+
+def test_new_action_on_same_target_replaces_pending():
+    eff = handle(TIMED, TIMED.rows, RUN_WITH_PENDING_OFF_KITCHEN, EngineInput("state", entity="binary_sensor.a", old=off(), new=on()), ctx("night"))
+    assert eff.run.pending["act:light.kitchen_led"].due == T0 + m(3)
+
+
+def test_lane_then_for_turns_on_now_with_period_brightness():
+    eff = handle(TIMED, TIMED.rows, RunState.empty(), a_on(), ctx("night"))
+    assert [(c.action.kind, c.action.brightness, c.action.for_s) for c in eff.commands] == [("light_on", 40, None)]
+    assert next_due(eff.run) == T0 + m(3)
+
+
+def test_branch_then_goes_through_plan_too():
+    eff = handle(ECHO_TIMED, ECHO_TIMED.rows, RunState.empty(), a_on(), ctx("night"))
+    assert eff.run.pending["act:light.a"].due == T0 + s(60)
+
+
+def test_act_timer_fires_the_off_with_holds():
+    eff = handle(TIMED, TIMED.rows, RunState.empty(), a_on(), ctx("night"))
+    eff2 = handle(TIMED, TIMED.rows, eff.run, EngineInput("timer", key="act:light.kitchen_led"), ctx("night", now=T0 + m(3)))
+    assert [(c.action.kind, c.action.targets, c.holds) for c in eff2.commands] == [("light_off", ("light.kitchen_led",), True)]
+    assert eff2.run.pending == {}
+
+
+def test_act_timer_kept_while_someone_is_seen_then_off_when_clear():
+    eff = handle(TIMED, TIMED.rows, RunState.empty(), a_on(), ctx("night"))
+    eff2 = handle(TIMED, TIMED.rows, eff.run, EngineInput("timer", key="act:light.kitchen_led"),
+                  ctx_s("night", T0 + m(4), {KEEP: on()}))
+    assert eff2.commands == () and eff2.run.pending["act:light.kitchen_led"].kept is True
+    assert next_due(eff2.run) is None
+    eff3 = handle(TIMED, TIMED.rows, eff2.run, EngineInput("state", entity=KEEP, old=on(), new=off()),
+                  ctx_s("night", T0 + m(5), {KEEP: off()}))
+    assert [c.action.kind for c in eff3.commands] == ["light_off"] and eff3.run.pending == {}
+
+
+def test_kept_pending_stays_while_sensor_still_on():
+    kept = RunState({}, {}, {"act:light.k": Pending("act:light.k", Action("light_off", ("light.k",)), T0, KEEP, "down", kept=True)})
+    eff = handle(TIMED, TIMED.rows, kept, EngineInput("state", entity=KEEP, old=off(), new=on()), ctx_s("night", T0, {KEEP: on()}))
+    assert eff.commands == () and eff.run.pending == kept.pending
+
+
+def test_kept_pending_is_rechecked_at_start():
+    kept = RunState({}, {}, {"act:light.k": Pending("act:light.k", Action("light_off", ("light.k",)), T0, KEEP, "down", kept=True)})
+    eff = handle(TIMED, TIMED.rows, kept, EngineInput("start"), ctx_s("night", T0, {KEEP: off()}))
+    assert [c.action.targets for c in eff.commands] == [("light.k",)] and eff.run.pending == {}
+
+
+def test_after_then_for_compose():
+    eff = handle(DELAYED, DELAYED.rows, RunState.empty(), a_on(), ctx("night"))
+    assert eff.commands == () and next_due(eff.run) == T0 + s(5)
+    eff2 = handle(DELAYED, DELAYED.rows, eff.run, EngineInput("timer", key="act:light.kitchen_led"), ctx("night", now=T0 + s(5)))
+    assert [(c.action.kind, c.action.brightness) for c in eff2.commands] == [("light_on", 40)]
+    assert eff2.run.pending["act:light.kitchen_led"].due == T0 + s(65)
+
+
+def test_keep_on_while_alone_acts_now_when_nobody_is_seen():
+    eff = handle(ECHO, ECHO.rows, RUN_WITH_EVENING_OUTCOME, EngineInput("timer", key="echo:late"), ctx_s("night", T0, {"binary_sensor.keep": on()}))
+    assert eff.commands == () and eff.run.pending["act:light.a"].kept is True
 
 
 def test_harness_runs_an_automation_through_the_engine():
