@@ -3,26 +3,36 @@
 The pure functions are shared with the fan's off rule (`blocks/fan.py`), so both say
 the same thing in the same words:
 
-- `add_sample` keeps the readings of the last `keep_s` seconds;
+The sensor reports only on a change (the bathroom's: every 1 %, else about hourly),
+so its silence means "unchanged": the newest reading before any window still holds
+at the window's start (the carry-in).
+
+- `add_sample` keeps the readings of the last `keep_s` seconds plus the carry-in;
 - `rise` — a real rise is the latest reading at least `by` % above the lowest one
-  inside the last `within_s` seconds; that lowest reading is the baseline, the
-  humidity "before" (`by = 0` = off). Readings older than the window don't count,
-  so a slow creep — a person in a small room — never adds up to a rise;
-- `reached` — the latest reading is at or above `level` (`level = 0` = off);
+  inside the last `within_s` seconds, the carry-in included; that lowest reading is
+  the baseline, the humidity "before" (`by = 0` = off). `rise_from` is that reading,
+  timed no earlier than the window's start ("in 10 min", never "in 50 min"). A slow
+  creep — a person in a small room — never adds up to a rise within one window;
+- `reached` — the latest reading is at or above `level` (`level = 0` = off); its
+  baseline is `lowest`, the lowest reading kept;
 - `baseline_done` — the humidity is back to the baseline plus the margin (an
   unavailable sensor is never done: only the time limit can end the run then);
+  `ends` adds "and below the level", so the level can't turn it straight back on;
 - `on_line`, `off_line`, `limit_line` — the Activity's "what" and "why".
 
 `HumidityBaseline` is the block built on them (the Steps add-menu's "Humidity
 baseline": remembers humidity before a rise; done when it's back near it). It
 watches the humidity sensor — the `rise`/`level` triggers are its to match — and
-gives "on" on a rise (or the level reached), then "done" when the humidity is back
-to the baseline plus the margin, or at its time limit (timer `max`), whichever comes
-first. While it runs, a further rise changes nothing.
+gives "on" on a rise (or the level reached), then "done" when the run `ends`, or at
+its time limit (timer `max`), whichever comes first. While it runs, a further rise
+changes nothing. Stopped by the time limit while still at or above the level, the
+level counts again only once the humidity has dropped below it (`level_wait`).
+Readings are kept for the time limit, and at least 35 min (the drawn chart).
 
 Settings: `{humidity, name?, by: 8, within_s: 600, level: 75, margin: 5, max_s: 3600}`
 (`name`: the automation's, for the log; "Fan" without one). Memory:
-`{"baseline": float|null, "started": iso|null, "samples": [{"at": iso, "value": float}]}`.
+`{"baseline": float|null, "started": iso|null, "samples": [{"at": iso, "value": float}],
+"level_wait": bool}`.
 """
 
 from __future__ import annotations
@@ -37,6 +47,7 @@ from .base import Ctx, Input, Link, LogLine, Outcome, Result, Timer
 from .pause import hhmm, name_of
 
 MAX = "max"
+LOOK_BACK_S = 35 * 60  # the drawn humidity chart's span
 
 
 @dataclass(frozen=True)
@@ -48,31 +59,52 @@ class Sample:
 # --- The pure functions ------------------------------------------------------------
 
 def add_sample(samples: tuple[Sample, ...], s: Sample, keep_s: int) -> tuple[Sample, ...]:
-    """`samples` with `s` added, keeping only those of the last `keep_s` seconds (up to `s`)."""
+    """`samples` with `s` added, keeping those of the last `keep_s` seconds (up to `s`) plus
+    the newest one before them: the sensor reports only on a change, so its silence means
+    that value still held (the carry-in)."""
     since = s.at - timedelta(seconds=keep_s)
-    return tuple(x for x in (*samples, s) if x.at >= since)
+    every = (*samples, s)
+    older = [x for x in every if x.at < since]
+    return (*older[-1:], *(x for x in every if x.at >= since))
 
 
 def _window(samples: Iterable[Sample], now: datetime, within_s: int) -> list[Sample]:
+    """The readings inside the window, the carry-in first, moved to the window's start
+    (the value it held there)."""
     since = now - timedelta(seconds=within_s)
-    return [x for x in samples if since <= x.at <= now]
+    every = [x for x in samples if x.at <= now]
+    older = [x for x in every if x.at < since]
+    carry = [Sample(since, older[-1].value)] if older else []
+    return [*carry, *(x for x in every if x.at >= since)]
 
 
-def _lowest(samples: Iterable[Sample], now: datetime, within_s: int) -> Sample | None:
-    """The lowest reading inside the window (the earliest of equal ones)."""
+def rise_from(samples: tuple[Sample, ...], now: datetime, within_s: int) -> Sample | None:
+    """The lowest reading inside the window, the carry-in included (the earliest of equal
+    ones). Its `at` is when the rise counts from: never before the window's start."""
     return min(_window(samples, now, within_s), key=lambda x: x.value, default=None)
 
 
 def rise(samples: tuple[Sample, ...], now: datetime, by: float, within_s: int) -> tuple[bool, float | None]:
     """(True, the baseline) when the latest reading is `by` or more above the lowest one
-    inside the window; else (False, None). `by = 0` = off."""
+    inside the window (the value carried into it included); else (False, None). `by = 0` = off."""
     if not by or not samples:
         return False, None
-    low = _lowest(samples, now, within_s)
+    low = rise_from(samples, now, within_s)
     latest = samples[-1]
     if low is None or latest.at > now or _rounded(latest.value - low.value) < by:
         return False, None
     return True, low.value
+
+
+def lowest(samples: tuple[Sample, ...]) -> float | None:
+    """The lowest reading kept: the baseline when the level was reached without a rise."""
+    return min((x.value for x in samples), default=None)
+
+
+def ends(value: float | None, baseline: float, margin: float, level: float) -> bool:
+    """A run is over: back to the baseline plus the margin, and below the level (while at or
+    above it the level would turn it straight back on). `level = 0` = off."""
+    return baseline_done(value, baseline, margin) and not (level and value >= level)
 
 
 def reached(samples: tuple[Sample, ...], level: float) -> bool:
@@ -138,6 +170,11 @@ def _max_s(settings: Mapping) -> int:
     return int(settings.get("max_s") or 3600)
 
 
+def _keep_s(settings: Mapping) -> int:
+    """How far back readings are kept: the time limit, the rise window, and at least 35 min."""
+    return max(_max_s(settings), _within(settings), LOOK_BACK_S)
+
+
 def _name(settings: Mapping) -> str:
     return str(settings.get("name") or "Fan")
 
@@ -163,7 +200,7 @@ class HumidityBaseline:
 
     def step(self, settings: Mapping, memory: Mapping, inp: Input, ctx: Ctx) -> Result:
         mem = {"baseline": memory.get("baseline"), "started": memory.get("started"),
-               "samples": list(memory.get("samples") or ())}
+               "samples": list(memory.get("samples") or ()), "level_wait": bool(memory.get("level_wait"))}
         running = mem["baseline"] is not None
 
         if inp.kind == "start":
@@ -178,18 +215,22 @@ class HumidityBaseline:
             what, why = limit_line(_name(settings), value, _max_s(settings) / 60)
             line = self._line(ctx, what, why, self._limit_sentence(settings, value),
                               (Link("blk", f"At most {_pct(_max_s(settings) / 60)} min", ""),))
-            return Result(self._over(mem), outcomes=(Outcome("done"),), log=(line,))
+            # still at or above the level: reaching it again needs a drop below it first
+            over = {**self._over(mem), "level_wait": reached(_samples(mem), _level(settings))}
+            return Result(over, outcomes=(Outcome("done"),), log=(line,))
 
         if inp.kind not in ("trigger", "state") or inp.entity != settings.get("humidity"):
             return Result(mem)
         value = inp.new.number() if inp.new is not None else None
         if value is None:
             return Result(mem)  # unavailable: only the time limit can end a run now
-        samples = add_sample(_samples(mem), Sample(ctx.now, value), _within(settings))
+        samples = add_sample(_samples(mem), Sample(ctx.now, value), _keep_s(settings))
         mem["samples"] = _stored(samples)
+        if mem["level_wait"] and not reached(samples, _level(settings)):
+            mem["level_wait"] = False
 
         if running:
-            if not baseline_done(value, mem["baseline"], _margin(settings)):
+            if not ends(value, mem["baseline"], _margin(settings), _level(settings)):
                 return Result(mem)
             what, why = off_line(_name(settings), value, mem["baseline"], _margin(settings))
             line = self._line(ctx, what, why, self._off_sentence(settings, value, mem["baseline"], ctx),
@@ -200,10 +241,10 @@ class HumidityBaseline:
         rose, baseline = rise(samples, ctx.now, _by(settings), _within(settings))
         minutes: int | None = None
         if rose:
-            low = _lowest(samples, ctx.now, _within(settings))
+            low = rise_from(samples, ctx.now, _within(settings))
             minutes = round((ctx.now - low.at).total_seconds() / 60)
-        elif reached(samples, _level(settings)):
-            baseline = min(x.value for x in samples)
+        elif reached(samples, _level(settings)) and not mem["level_wait"]:
+            baseline = lowest(samples)
         else:
             return Result(mem)
         mem.update(baseline=baseline, started=ctx.now.isoformat())
@@ -277,10 +318,10 @@ class HumidityBaseline:
             return {"live": now or "No reading yet", "live_sub": _waiting(settings)}
         started = datetime.fromisoformat(memory["started"])
         on_min = int((ctx.now - started).total_seconds() // 60)
-        off_at = f"off at ≤ {_pct(baseline + _margin(settings))} %"
+        # as the canvas: "66 % → off at ≤ 56 % or 01:52" / "On 18 min · 51 % before the bath"
+        off_at = f"off at ≤ {_pct(baseline + _margin(settings))} % or {hhmm(ctx, self._until(settings, memory))}"
         return {"live": f"{now} → {off_at}" if now else off_at.capitalize(),
-                "live_sub": (f"On {on_min} min · {_pct(baseline)} % before the rise · at most until "
-                             f"{hhmm(ctx, self._until(settings, memory))}")}
+                "live_sub": f"On {on_min} min · {_pct(baseline)} % before the bath"}
 
 
 register(HumidityBaseline())

@@ -6,11 +6,14 @@ from custom_components.roomwise.blocks.humidity import (
     Sample,
     add_sample,
     baseline_done,
+    ends,
     limit_line,
+    lowest,
     off_line,
     on_line,
     reached,
     rise,
+    rise_from,
 )
 
 from .blocktest import (
@@ -58,8 +61,30 @@ def test_creep_below_threshold_is_not_a_rise():
     assert rise(series([(0, 60), (5, 63), (10, 66)]), T0 + m(10), 8, 600) == (False, None)
 
 
-def test_slow_rise_outside_window_is_not_a_rise():
-    assert rise(series([(0, 51), (11, 60)]), T0 + m(11), 8, 600)[0] is False
+def test_slow_rise_in_1_percent_steps_over_20_min_is_not_a_rise():
+    steps = [(i * 20 / 9, 51 + i) for i in range(10)]          # 51 → 60, no 10 min rises 8 %
+    assert not any(rise(series(steps[:k + 1]), T0 + m(t), 8, 600)[0] for k, (t, _) in enumerate(steps))
+
+
+# The sensor reports only on a change: a quiet 51 % still holds when the bath starts.
+
+def test_quiet_value_carries_into_the_window():          # 51 reported 50 min ago, then 52…60 in 6 min
+    s = series([(0, 51), (50, 52), (52, 54), (54, 57), (56, 60)])
+    assert rise(s, T0 + m(56), 8, 600) == (True, 51.0)
+
+
+def test_bath_peaking_at_59_still_rises():
+    assert rise(series([(0, 51), (50, 52), (52, 54), (54, 57), (56, 59)]), T0 + m(56), 8, 600) == (True, 51.0)
+
+
+def test_baseline_is_the_quiet_value_not_the_first_report():   # not 55: that would end 4 % early
+    assert rise(series([(0, 51), (50, 55), (53, 63)]), T0 + m(53), 8, 600) == (True, 51.0)
+
+
+def test_single_jump_after_quiet_is_a_rise_counted_from_the_window_start():
+    s = series([(0, 51), (50, 63)])
+    assert rise(s, T0 + m(50), 8, 600) == (True, 51.0)
+    assert rise_from(s, T0 + m(50), 600) == Sample(T0 + m(40), 51.0)
 
 
 def test_rise_off_at_zero_and_on_no_samples():
@@ -82,9 +107,16 @@ def test_done_at_baseline_plus_margin():
     assert baseline_done(56.3, 51.3, 5) is True       # no float fuzz at the edge
 
 
-def test_add_sample_keeps_only_the_window():
-    kept = add_sample(series([(0, 51), (5, 52)]), Sample(T0 + m(12), 60.0), 600)
-    assert kept == series([(5, 52), (12, 60)])
+def test_add_sample_keeps_the_window_and_the_carry_in():
+    kept = add_sample(series([(-5, 50), (0, 51), (5, 52)]), Sample(T0 + m(12), 60.0), 600)
+    assert kept == series([(0, 51), (5, 52), (12, 60)])         # the newest older one carries in
+
+
+def test_lowest_and_ends():
+    assert lowest(series([(0, 70), (20, 75)])) == 70.0 and lowest(()) is None
+    assert ends(56.0, 51.0, 5, 75) is True and ends(None, 51.0, 5, 75) is False
+    assert ends(75.0, 72.0, 5, 75) is False and ends(74.0, 72.0, 5, 75) is True   # not while at the level
+    assert ends(76.0, 72.0, 5, 0) is True                                         # level off
 
 
 def test_log_builders():
@@ -129,6 +161,37 @@ def test_level_turns_on_without_a_rise():
     assert outcomes(r) == ["on"] and log(r)[-1].what == "Bath fan on · humidity reached 75 %"
 
 
+def test_quiet_then_jump_in_the_block():
+    r = run(HB, [hum(T0, 51), hum(T0 + m(50), 63)])
+    assert outcomes(r) == ["on"] and memory(r)["baseline"] == 51.0
+    assert log(r)[-1].what == "Bath fan on · humidity 51 → 63 % in 10 min"
+
+
+def test_quiet_then_bath_in_the_block():
+    r = run(HB, [hum(T0, 51), hum(T0 + m(50), 52), hum(T0 + m(52), 54), hum(T0 + m(54), 57), hum(T0 + m(56), 59)])
+    assert outcomes(r) == ["on"] and memory(r)["baseline"] == 51.0
+
+
+def test_readings_kept_for_the_time_limit():
+    r = run(HB, [hum(T0, 51), hum(T0 + m(30), 52), hum(T0 + m(50), 53)])
+    assert [x["value"] for x in memory(r)["samples"]] == [51.0, 52.0, 53.0]
+
+
+def test_level_run_not_done_while_still_at_the_level():   # was on, done, on
+    r = run(HB, [hum(T0, 70), hum(T0 + m(20), 75), hum(T0 + m(25), 76), hum(T0 + m(30), 75)])
+    assert outcomes(r) == ["on"] and memory(r)["baseline"] == 70.0
+    r = run(HB, [hum(T0, 70), hum(T0 + m(20), 75), hum(T0 + m(25), 76), hum(T0 + m(40), 74)])
+    assert outcomes(r) == ["on", "done"]
+
+
+def test_no_level_restart_after_max_until_below_the_level():
+    feeds = [hum(T0, 70), hum(T0 + m(20), 75), hum(T0 + m(30), 78), timer("max", T0 + m(80))]
+    r = run(HB, [*feeds, hum(T0 + m(81), 77), hum(T0 + m(90), 76)])
+    assert outcomes(r) == ["on", "done"]
+    r = run(HB, [*feeds, hum(T0 + m(81), 74), hum(T0 + m(90), 76)])
+    assert outcomes(r) == ["on", "done", "on"]
+
+
 def test_creep_gives_nothing():
     assert outcomes(run(HB, [hum(T0, 60), hum(T0 + m(5), 63), hum(T0 + m(10), 66)])) == []
 
@@ -161,11 +224,11 @@ def test_restart_rearms_max_from_the_start():
 
 
 def test_live():
-    assert live(run(HB, [hum(T0, 51), hum(T0 + m(6), 63), hum(T0 + m(18), 66)]))["live"] == "66 % → off at ≤ 56 %"
+    assert live(run(HB, [hum(T0, 51), hum(T0 + m(6), 63), hum(T0 + m(18), 66)]))["live"] == "66 % → off at ≤ 56 % or 02:06"
 
 
 def test_live_sub_and_idle():
     running = live(run(HB, [hum(T0, 51), hum(T0 + m(6), 63), hum(T0 + m(18), 66)]))
-    assert running["live_sub"] == "On 12 min · 51 % before the rise · at most until 02:06"
+    assert running["live_sub"] == "On 12 min · 51 % before the bath"      # as the canvas
     assert live(run(HB, [hum(T0, 51)])) == {"live": "51 %", "live_sub": "waiting for a rise of 8 % in 10 min"}
     assert live(run(HB, [start(T0)])) == {"live": "No reading yet", "live_sub": "waiting for a rise of 8 % in 10 min"}
