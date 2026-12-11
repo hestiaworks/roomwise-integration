@@ -1,0 +1,174 @@
+"""Moving over: old Home Assistant automations become Roomwise automations. Pure module.
+
+Each recognised automation (today: the `motion_time_based_lights` blueprint) becomes
+a recipe-linked automation, switched off, that replaces its old one. Values equal to
+the house settings are not stored as the automation's own. Unrecognised automations
+are left alone.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+from .house import HouseSettings, diff
+from .model import Automation, Replaced
+from .periods import PERIODS, Start
+from .recipes import new_from_recipe
+
+MOTION_BLUEPRINT = "motion_time_based_lights"
+
+_MOTION_INPUTS = frozenset({
+    "motion_entities", "distance_sensors", "occupancy_max_distance", "occupied_delay", "clear_delay",
+    "manual_off_entities", "manual_off_enabled", "manual_off_reset_delay", "distance_ranges",
+    *(f"{p}_{x}" for p in PERIODS for x in ("schedule", "regular_target", "dimmable_target", "brightness_pct")),
+})
+
+
+@dataclass(frozen=True)
+class Imported:
+    ha_id: str
+    entity_id: str
+    alias: str
+    automation: Automation
+    ignored_inputs: tuple[str, ...] = ()
+    seed: Mapping[str, Any] = field(default_factory=dict)  # {"lights": {entity: {...}}, "memory": {row_id: {...}}}
+
+
+# --- Motion light ----------------------------------------------------------------
+
+def _entities(v: Any) -> list[str]:
+    """Entity ids from an entity list, a single id, or a target already expanded to `entity_id`."""
+    if v is None:
+        return []
+    if isinstance(v, Mapping):
+        v = v.get("entity_id")
+        if v is None:
+            return []
+    if isinstance(v, str):
+        return [v]
+    return [str(x) for x in v]
+
+
+def _number(v: Any) -> int | float:
+    n = float(v or 0)
+    return int(n) if n.is_integer() else n
+
+
+def _period_lights(source: Mapping, regular: str, dimmable: str, p: str) -> dict:
+    return {"regular": _entities(source.get(regular.format(p))),
+            "dimmable": _entities(source.get(dimmable.format(p)))}
+
+
+def _range(r: Mapping) -> dict:
+    lights = {p: _period_lights(r, "{}_regular", "{}_dimmable", p)
+              for p in PERIODS if f"{p}_regular" in r or f"{p}_dimmable" in r}
+    return {"name": str(r.get("name", "")), "from_m": _number(r.get("from")) / 100,
+            "to_m": _number(r.get("to")) / 100, "lights": lights}
+
+
+def motion_light_form(inputs: Mapping, house: HouseSettings) -> tuple[dict, dict]:
+    """The Motion light form and the automation's own settings (only those not equal to the house)."""
+    lights = {p: _period_lights(inputs, "{}_regular_target", "{}_dimmable_target", p) for p in PERIODS}
+    ranges = [_range(r) for r in inputs.get("distance_ranges") or ()]
+    max_cm = _number(inputs.get("occupancy_max_distance"))
+    own = [e for p in lights.values() for e in (*p["regular"], *p["dimmable"])]
+    pause_lights = _entities(inputs.get("manual_off_entities"))
+    form = {
+        "sensors": _entities(inputs.get("motion_entities")),
+        "lights": lights,
+        "distance_sensors": _entities(inputs.get("distance_sensors")),
+        "max_distance_m": max_cm / 100 if max_cm else None,
+        "ranges": ranges,
+        "pause_lights": pause_lights if pause_lights and set(pause_lights) != set(own) else None,
+    }
+    values: dict[str, Any] = {}
+    for key, name in (("on_after_s", "occupied_delay"), ("off_after_s", "clear_delay"),
+                      ("pause_s", "manual_off_reset_delay")):
+        if inputs.get(name) is not None:
+            values[key] = int(_number(inputs[name]))
+    if inputs.get("manual_off_enabled") is not None:
+        values["pause"] = bool(inputs["manual_off_enabled"])
+    for p in PERIODS:
+        if isinstance(inputs.get(f"{p}_schedule"), Mapping):
+            values[p] = Start.from_blueprint(inputs[f"{p}_schedule"])
+    # Brightness only matters in a period with a dimmable light.
+    dimmed = {p for p in PERIODS if lights[p]["dimmable"]
+              or any((r["lights"].get(p) or {}).get("dimmable") for r in ranges)}
+    brightness = {p: int(_number(inputs[f"{p}_brightness_pct"])) for p in sorted(dimmed)
+                  if inputs.get(f"{p}_brightness_pct") is not None}
+    if brightness:
+        values["brightness"] = brightness
+    return form, diff(house, values)
+
+
+# --- All of them -------------------------------------------------------------------
+
+_TARGETS = ("_regular_target", "_dimmable_target")
+
+
+def _expanded(inputs: Mapping, expand: Callable[[dict], list[str]]) -> dict:
+    """The inputs with every light target (and range light target) turned into `{"entity_id": [...]}`."""
+    def one(v: Any) -> Any:
+        return {"entity_id": list(expand(dict(v)))} if isinstance(v, Mapping) else v
+
+    out = {k: one(v) if k.endswith(_TARGETS) else v for k, v in inputs.items()}
+    if inputs.get("distance_ranges"):
+        out["distance_ranges"] = [
+            {k: one(v) if k.endswith(("_regular", "_dimmable")) else v for k, v in r.items()}
+            for r in inputs["distance_ranges"]]
+    return out
+
+
+def _sentence_case(alias: str) -> str:
+    """"Toilet Light" -> "Toilet light"; words in capitals ("LED") stay."""
+    words = alias.split(" ")
+    rest = [w.lower() if w[:1].isupper() and w[1:].islower() else w for w in words[1:]]
+    return " ".join([words[0], *rest])
+
+
+def _blueprint(config: Mapping) -> str | None:
+    path = ((config.get("use_blueprint") or {}).get("path")) or ""
+    return path.rsplit("/", 1)[-1].removesuffix(".yaml") or None
+
+
+def _all_lights(form: Mapping) -> list[str]:
+    out: list[str] = []
+    groups = [form["lights"], *(r["lights"] for r in form["ranges"])]
+    for lights in groups:
+        for p in lights.values():
+            out += [e for e in (*p["regular"], *p["dimmable"]) if e not in out]
+    return out
+
+
+def _unique(a: Automation, taken: set[str]) -> Automation:
+    aid, n = a.id, 2
+    while aid in taken:
+        aid, n = f"{a.id}_{n}", n + 1
+    taken.add(aid)
+    return replace(a, id=aid)
+
+
+def import_all(configs: list[dict], entity_of: Mapping[str, str], area_of: Callable[[list[str]], str | None],
+               expand: Callable[[dict], list[str]], house: HouseSettings,
+               topic_to_device: Mapping[str, str], helper_states: Mapping[str, str]) -> list[Imported]:
+    """Every recognised automation as a Roomwise automation, switched off, replacing its old one.
+    (`topic_to_device` and `helper_states` are for the wall-switch and recovery imports.)"""
+    out: list[Imported] = []
+    taken: set[str] = set()
+    for config in configs:
+        ha_id = str(config.get("id", ""))
+        entity_id = entity_of.get(ha_id)
+        if entity_id is None or _blueprint(config) != MOTION_BLUEPRINT:
+            continue
+        alias = str(config.get("alias") or ha_id)
+        inputs = dict((config.get("use_blueprint") or {}).get("input") or {})
+        form, overrides = motion_light_form(_expanded(inputs, expand), house)
+        a = new_from_recipe("motion_light", area_of(_all_lights(form)), form, _sentence_case(alias))
+        a = replace(_unique(a, taken), enabled=False, overrides=overrides,
+                    replaces=(Replaced("automation", entity_id, alias),))
+        ignored = tuple(sorted(k for k in inputs if k not in _MOTION_INPUTS))
+        out.append(Imported(ha_id, entity_id, alias, a, ignored))
+    return out
+

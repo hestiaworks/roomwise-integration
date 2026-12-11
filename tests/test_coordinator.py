@@ -159,3 +159,10 @@ async def test_catch_up_fires_every_overdue_timer_late_even_when_lights_are_slow
     lines = [e for e in rw.history.entries(T0 - DAY, T0 + DAY) if e.automation_id]
     assert [e.automation_id for e in lines] == ["echo_a", "echo_b", "echo_c"]
     assert all(e.key and e.why.endswith("while Home Assistant was off") for e in lines)
+
+
+def test_rows_of_builds_recipe_linked_automations(hass, rw):
+    from custom_components.roomwise.recipes import new_from_recipe
+
+    a = new_from_recipe("motion_light", "toilet", {"sensors": ["binary_sensor.a"]}, "Toilet light")
+    assert [r.id for r in rw.coordinator.rows_of(a)] == ["motion.when", "motion.presence"]

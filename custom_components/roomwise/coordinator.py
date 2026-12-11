@@ -38,7 +38,7 @@ from homeassistant.helpers.event import async_track_point_in_utc_time, async_tra
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.util import dt as dt_util
 
-from . import engine, periods
+from . import engine, periods, recipes
 from .activity import Entry, entry_of
 from .blocks.base import Command, Ctx, Link, LogLine, Reading
 from .engine import EngineInput, RunState
@@ -167,8 +167,8 @@ class RoomwiseCoordinator:
         return self.runtime.holds
 
     def rows_of(self, a: Automation) -> tuple[Row, ...]:
-        """The rows an automation runs (recipe-linked ones are built from their form later)."""
-        return a.rows
+        """The rows an automation runs (recipe-linked ones are built from their form)."""
+        return recipes.rows_of(a, self.config.house)
 
     # ---- life cycle -------------------------------------------------------------------
 
