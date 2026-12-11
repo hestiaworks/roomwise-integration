@@ -140,6 +140,8 @@ async def test_subscribe_closes_on_unload(hass, rw, hass_ws_client):
     await recv(ws)
     assert await hass.config_entries.async_unload(rw.entry.entry_id)
     r = await recv(ws)
+    assert r["type"] == "event" and r["event"] == {"closed": True}   # the page hears it (final review, page I5)
+    r = await recv(ws)
     assert r["success"] is False and r["error"]["code"] == "closed"
 
 

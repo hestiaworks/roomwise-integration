@@ -1,7 +1,7 @@
 """The websocket API the sidebar page calls. Every command is admin-only, typed `roomwise/…`.
 
 - `subscribe`: the page's data (`view.build_data`, plus the house settings) now and after every
-  change; ends with the error `closed` when Roomwise unloads.
+  change; when Roomwise unloads, a last event `{closed: true}`, then the error `closed`.
 - One automation: `automation/get`, `save` (form or rows, name, overrides: `{ok}` or
   `{errors: {field | row id: words}}`), `quick` (one stepper of the expanded row, saved at once),
   `create` (from a recipe, or your own steps: `rows`), `enable` (error `old_on` with the old ones'
@@ -183,6 +183,8 @@ def ws_subscribe(hass, connection, msg, co) -> None:
     def closed() -> None:
         if connection.subscriptions.pop(msg_id, None) is not None:
             remove_listener()
+            # an event first: a client whose subscription had already started only hears events
+            connection.send_event(msg_id, {"closed": True})
             connection.send_error(msg_id, ERR_CLOSED, "Roomwise was unloaded")
 
     remove_listener = co.async_add_listener(push, page=True)
@@ -608,6 +610,7 @@ def ws_listen(hass, connection, msg, co) -> None:
     def closed() -> None:
         if connection.subscriptions.pop(msg_id, None) is not None:
             remove_listen()
+            connection.send_event(msg_id, {"closed": True})
             connection.send_error(msg_id, ERR_CLOSED, "Roomwise was unloaded")
 
     remove_listen = co.intake.listen(msg["device_id"], pressed)
