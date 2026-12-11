@@ -20,7 +20,7 @@ turned off are turned back on, and all are checked again right before Roomwise g
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -295,7 +295,8 @@ async def async_delete(hass: HomeAssistant, coordinator: RoomwiseCoordinator, au
 async def _delete(hass: HomeAssistant, coordinator: RoomwiseCoordinator, automation_id: str) -> None:
     a = _automation(coordinator, automation_id)
     run = coordinator.runtime.runs.get(automation_id)
-    if run is not None and any((run.memory.get(r.id) or {}).get("in_progress") for r in coordinator.rows_of(a)):
+    # the memory itself, not the rows: a broken automation has no rows but may hold a plug off
+    if run is not None and any(isinstance(m, Mapping) and m.get("in_progress") for m in run.memory.values()):
         # its plug is off: the automation (or, switched off, its plug watch) has to turn it back on
         raise HomeAssistantError(MID_CYCLE)
     await coordinator.async_remove_automation(automation_id)

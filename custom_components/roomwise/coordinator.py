@@ -620,6 +620,12 @@ class RoomwiseCoordinator:
             old = self.config.automations.get(a.id)
             if keep_switch and old is not None:
                 a = replace(a, enabled=old.enabled, paused_reason=old.paused_reason)
+            if old is not None and (run := self.runtime.runs.get(a.id)) is not None:
+                # a power-cycle whose plug is off can't lose its row: only its memory brings the
+                # plug back on (and tries again), so the save waits until the plug is on again
+                kept = {r.id for r in _walk(recipes.rows_of(a, self.config.house))}
+                if any(_cycling(m) and rid not in kept for rid, m in run.memory.items()):
+                    raise HomeAssistantError(moving.MID_CYCLE)
             restart = False
             if old is not None and old.enabled and not self._stopped:
                 old_rows, new_rows = self.rows_of(old), recipes.rows_of(a, self.config.house)
@@ -1610,6 +1616,11 @@ def _dimmable(entity_id: str, state: State | None) -> bool:
         return False
     modes = state.attributes.get("supported_color_modes") or ()
     return any(m != "onoff" for m in modes)
+
+
+def _cycling(memory) -> bool:
+    """A block's memory saying its plug is off mid power-cycle."""
+    return isinstance(memory, Mapping) and bool(memory.get("in_progress"))
 
 
 def _walk(rows) -> Iterator[Row]:

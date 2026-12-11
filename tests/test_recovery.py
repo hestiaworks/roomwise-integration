@@ -776,20 +776,39 @@ async def test_delete_is_refused_while_the_plug_is_mid_power_cycle(hass, freezer
     assert seen == [("turn_off", True)]   # nothing done to the plug
 
 
-async def test_a_save_that_drops_the_cycling_row_turns_the_plug_back_on(hass, freezer, boiler):
-    """Final review I7: rows that go mid-cycle get their stop hook (plug back on), and their
-    memory and timers go with them."""
+async def test_a_save_that_drops_the_cycling_row_is_refused_mid_cycle(hass, freezer, boiler):
+    """Final re-review N1: the row's memory is what turns the plug back on (and tries again), so
+    a save that drops it mid-cycle is refused, as a delete is; the cycle then finishes."""
     from dataclasses import replace as _replace
 
+    import pytest as _pytest
+    from homeassistant.exceptions import HomeAssistantError
+
     from custom_components.roomwise.model import Row as _Row, Trigger as _Trigger, Action as _Action
+    from custom_components.roomwise.moving import MID_CYCLE
 
     rt, seen, aid = boiler
     await _stuck_and_off(hass, freezer)
     a = rt.coordinator.config.automations[aid]
     rows = (_Row("w", "when", triggers=(_Trigger("state", entity=POWER, to="0"),)),
             _Row("t", "then", action=_Action("turn_on", (PLUG,))))
-    await rt.coordinator.async_put_automation(_replace(a, recipe=None, rows=rows), keep_switch=True)
-    await hass.async_block_till_done()
-    assert [c for c, _ in seen] == ["turn_off", "turn_on"] and hass.states.get(PLUG).state == "on"
-    run_ = rt.coordinator.runtime.runs[aid]
-    assert "recovery.block" not in run_.memory and run_.timers == {}
+    with _pytest.raises(HomeAssistantError, match=MID_CYCLE):
+        await rt.coordinator.async_put_automation(_replace(a, recipe=None, rows=rows), keep_switch=True)
+    assert rt.coordinator.config.automations[aid] == a          # nothing stored
+    assert rt.coordinator.runtime.runs[aid].memory["recovery.block"]["in_progress"]
+    assert seen == [("turn_off", True)]
+
+
+async def test_delete_is_refused_mid_cycle_for_a_broken_automation_too(hass, freezer, boiler):
+    """Final re-review N5: a broken automation has no rows, but its memory still holds the plug off."""
+    import pytest as _pytest
+    from homeassistant.exceptions import HomeAssistantError
+
+    from custom_components.roomwise.moving import MID_CYCLE, async_delete
+
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
+    rt.coordinator.rows_of = lambda a: ()   # as for one that can't be built
+    with _pytest.raises(HomeAssistantError, match=MID_CYCLE):
+        await async_delete(hass, rt.coordinator, aid)
+    assert aid in rt.coordinator.config.automations

@@ -240,7 +240,11 @@ async def _store(connection, msg, co, new: Automation, errors: dict[str, str]) -
     if errors:
         connection.send_result(msg["id"], {"errors": errors})
         return False
-    await co.async_put_automation(new, keep_switch=True)
+    try:
+        await co.async_put_automation(new, keep_switch=True)
+    except HomeAssistantError as err:  # a power-cycle mid-way can't lose its row
+        connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, str(err))
+        return False
     return True
 
 
