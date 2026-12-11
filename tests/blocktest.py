@@ -1,0 +1,255 @@
+"""The shared pure-block harness: feed a block (or a whole automation) timed inputs, read what came out.
+
+    r = run(PRESENCE, [sensor_on(T0), sensor_off(T0 + s(5)), timer("off", T0 + s(65))],
+            settings={...})
+    cmds(r) == [("light_on", ("light.a",), 10), ("light_off", ("light.a",), None)]
+
+A bare block is stepped directly, its row id being the block's short name (its kind);
+an `Automation` goes through `engine.handle`. Times are aware datetimes in UTC.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from custom_components.roomwise import blocks
+from custom_components.roomwise.blocks.base import Command, Ctx, Input, LogLine, Reading
+from custom_components.roomwise.engine import EngineInput, RunState, handle
+from custom_components.roomwise.house import HouseSettings
+from custom_components.roomwise.model import Automation
+
+TZ = ZoneInfo("Europe/Kyiv")
+UTC = timezone.utc
+SENSOR = "binary_sensor.motion"
+
+
+def local(y: int, mo: int, d: int, h: int, mi: int) -> datetime:
+    """Kyiv wall time as a UTC instant."""
+    return datetime(y, mo, d, h, mi, tzinfo=TZ).astimezone(UTC)
+
+
+T0 = local(2026, 12, 11, 1, 0)
+
+
+def s(n: float) -> timedelta:
+    return timedelta(seconds=n)
+
+
+def m(n: float) -> timedelta:
+    return timedelta(minutes=n)
+
+
+def at(hhmm: str) -> datetime:
+    """HH:MM on T0's local day."""
+    h, mi = (int(x) for x in hhmm.split(":"))
+    return local(2026, 12, 11, h, mi)
+
+
+# --- Readings ------------------------------------------------------------------
+
+def on(t: datetime | None = None) -> Reading:
+    return Reading("on", changed=t, reported=t)
+
+
+def off(t: datetime | None = None) -> Reading:
+    return Reading("off", changed=t, reported=t)
+
+
+def unavailable(t: datetime | None = None) -> Reading:
+    return Reading("unavailable", changed=t, reported=t)
+
+
+def num_r(v: float, unit: str, t: datetime | None = None) -> Reading:
+    return Reading(str(v), {"unit_of_measurement": unit}, changed=t, reported=t)
+
+
+# --- Inputs ----------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Feed:
+    """An `Input` and the time it arrives."""
+
+    at: datetime
+    inp: Input
+
+
+def sensor_on(t: datetime, entity: str = SENSOR, by_hand: bool = False) -> Feed:
+    """The sensor turns on: the lane's trigger."""
+    return Feed(t, Input("trigger", entity=entity, old=off(), new=on(t), by_hand=by_hand))
+
+
+def sensor_off(t: datetime, entity: str = SENSOR, by_hand: bool = False) -> Feed:
+    """The sensor turns off: a watched state change."""
+    return Feed(t, Input("state", entity=entity, old=on(), new=off(t), by_hand=by_hand))
+
+
+def trigger(entity: str, new: Reading, t: datetime, old: Reading | None = None, by_hand: bool = False) -> Feed:
+    return Feed(t, Input("trigger", entity=entity, old=old, new=new, by_hand=by_hand))
+
+
+def state(entity: str, new: Reading, t: datetime, old: Reading | None = None, by_hand: bool = False) -> Feed:
+    return Feed(t, Input("state", entity=entity, old=old, new=new, by_hand=by_hand))
+
+
+def timer(name: str, t: datetime, late: bool = False) -> Feed:
+    """The block's timer `name` (bare) fires."""
+    return Feed(t, Input("timer", timer=name, late=late))
+
+
+def start(t: datetime, late: bool = False) -> Feed:
+    return Feed(t, Input("start", late=late))
+
+
+def button(entity: str, t: datetime, **data: Any) -> Feed:
+    return Feed(t, Input("button", entity=entity, data=data))
+
+
+# --- Running -----------------------------------------------------------------------
+
+@dataclass
+class Run:
+    subject: Any
+    settings: Mapping
+    commands: list[Command] = field(default_factory=list)
+    timers: dict[str, datetime] = field(default_factory=dict)  # bare names (block mode)
+    outcomes: list[str] = field(default_factory=list)
+    log: list[LogLine] = field(default_factory=list)
+    trips: list[dict] = field(default_factory=list)
+    memory: dict = field(default_factory=dict)  # block memory, or the run's memory by row id
+    state: RunState | None = None              # automation mode
+    ctx: Ctx | None = None                     # the last input's
+
+
+class _Recorder:
+    """Wraps a registered block to note its outcomes while an automation runs."""
+
+    def __init__(self, block, into: list[str]):
+        self._block, self._into = block, into
+        self.kind, self.outcomes = block.kind, block.outcomes
+
+    def watches(self, settings):
+        return self._block.watches(settings)
+
+    def step(self, settings, memory, inp, ctx):
+        res = self._block.step(settings, memory, inp, ctx)
+        self._into.extend(o.name for o in res.outcomes)
+        return res
+
+    def live(self, settings, memory, ctx):
+        return self._block.live(settings, memory, ctx)
+
+
+def _ctx(now: datetime, period: str, states: Mapping[str, Reading], house: HouseSettings) -> Ctx:
+    return Ctx(now=now, period=period, states=dict(states), house=house, names={})
+
+
+def _block_run(r: Run, feeds, period: str, house: HouseSettings) -> None:
+    states: dict[str, Reading] = {}
+    for f in feeds:
+        if f.inp.entity and f.inp.new is not None:
+            states[f.inp.entity] = f.inp.new
+        if f.inp.kind == "timer":
+            r.timers.pop(f.inp.timer, None)
+        r.ctx = _ctx(f.at, period, states, house)
+        res = r.subject.step(r.settings, r.memory, f.inp, r.ctx)
+        r.memory = dict(res.memory)
+        for name in res.cancel:
+            r.timers.pop(name, None)
+        for t in res.timers:
+            r.timers[t.name] = t.at
+        r.commands.extend(res.commands)
+        r.outcomes.extend(o.name for o in res.outcomes)
+        r.log.extend(res.log)
+        r.trips.extend(dict(x) for x in res.trips)
+
+
+def _engine_input(inp: Input, run: RunState, a: Automation) -> EngineInput:
+    if inp.kind == "timer":
+        key = next((k for k in run.timers if k.rpartition(":")[2] == inp.timer), None)
+        if key is None:
+            first = next((row.id for row in a.rows if row.kind == "block"), "")
+            key = f"{first}:{inp.timer}"
+        return EngineInput("timer", key=key, late=inp.late)
+    kind = {"trigger": "state", "state": "state", "button": "button", "start": "start"}[inp.kind]
+    return EngineInput(kind, entity=inp.entity, old=inp.old, new=inp.new, by_hand=inp.by_hand,
+                       data=inp.data, late=inp.late)
+
+
+def _automation_run(r: Run, feeds, period: str, house: HouseSettings) -> None:
+    a: Automation = r.subject
+    r.state = RunState(memory=dict(r.memory), timers={}, pending={})
+    states: dict[str, Reading] = {}
+    saved = dict(blocks.REGISTRY)
+    blocks.REGISTRY.update({k: _Recorder(b, r.outcomes) for k, b in saved.items()})
+    try:
+        for f in feeds:
+            if f.inp.entity and f.inp.new is not None:
+                states[f.inp.entity] = f.inp.new
+            r.ctx = _ctx(f.at, period, states, house)
+            eff = handle(a, a.rows, r.state, _engine_input(f.inp, r.state, a), r.ctx)
+            r.state = eff.run
+            r.commands.extend(eff.commands)
+            r.log.extend(eff.log)
+            r.trips.extend(dict(x) for x in eff.trips)
+    finally:
+        blocks.REGISTRY.clear()
+        blocks.REGISTRY.update(saved)
+    r.memory = r.state.memory
+    r.timers = {k.rpartition(":")[2]: v for k, v in r.state.timers.items()}
+
+
+def run(block_or_automation, inputs, period: str = "night", memory=None, settings=None,
+        house: HouseSettings | None = None) -> Run:
+    """Feed `inputs` (from the helpers above) in order. For an automation, `memory` is
+    the run's memory by row id and `settings` is unused."""
+    r = Run(block_or_automation, dict(settings or {}), memory=dict(memory or {}))
+    house = house or HouseSettings()
+    if isinstance(block_or_automation, Automation):
+        _automation_run(r, inputs, period, house)
+    else:
+        _block_run(r, inputs, period, house)
+    return r
+
+
+# --- Reading the result ------------------------------------------------------------
+
+def cmds(r: Run) -> list[tuple[str, tuple[str, ...], Any]]:
+    """(kind, targets, extra): extra is the brightness, else the params, else None."""
+    out = []
+    for c in r.commands:
+        a = c.action
+        extra = a.brightness if a.brightness is not None else (dict(a.params) if a.params else None)
+        out.append((a.kind, tuple(a.targets), extra))
+    return out
+
+
+def timers(r: Run) -> dict[str, datetime]:
+    return dict(r.timers)
+
+
+def outcomes(r: Run) -> list[str]:
+    return list(r.outcomes)
+
+
+def log(r: Run) -> list[LogLine]:
+    return list(r.log)
+
+
+def memory(r: Run) -> dict:
+    return r.memory
+
+
+def trips(r: Run) -> list[dict]:
+    return list(r.trips)
+
+
+def live(r: Run) -> dict:
+    """The block's live view after the last input (an automation: its first block row)."""
+    if isinstance(r.subject, Automation):
+        row = next(x for x in r.subject.rows if x.kind == "block")
+        return dict(blocks.REGISTRY[row.block].live(row.settings, r.memory.get(row.id, {}), r.ctx))
+    return dict(r.subject.live(r.settings, r.memory, r.ctx))
