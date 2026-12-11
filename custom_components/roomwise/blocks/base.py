@@ -131,3 +131,6 @@ class Block(Protocol):
 
     def live(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Mapping[str, Any]:
         """Keys `live`, `live_sub`; optional `spark`, `hero`, `hero_sub`, `facts`."""
+
+    # Optional: `admits(settings, memory, inp, ctx) -> bool` — False keeps the lane's THEN
+    # rows from acting on this trigger (the block still gets it and says why itself).

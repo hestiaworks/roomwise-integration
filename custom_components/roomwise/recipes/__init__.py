@@ -24,7 +24,7 @@ class Field:
     key: str
     kind: str
     default: Any
-    house_key: str | None = None  # the house setting a `None` value falls back to
+    house_key: str | None = None  # the house setting a `None` value falls back to ("brightness.night": one of a map)
 
 
 @dataclass(frozen=True)
@@ -63,7 +63,8 @@ def effective_form(a: Automation, house: HouseSettings) -> dict:
     form = copy.deepcopy(dict(a.recipe.form))
     for f in RECIPES[a.recipe.id].fields:
         if f.house_key is not None and form.get(f.key) is None:
-            form[f.key] = resolved[f.house_key]
+            key, _, sub = f.house_key.partition(".")
+            form[f.key] = resolved[key][sub] if sub else resolved[key]
     return form
 
 
@@ -94,4 +95,4 @@ def recipe_note(recipe_id: str) -> str:
 
 
 # The recipes register themselves on import (after RECIPES and register exist).
-from . import motion_light  # noqa: E402,F401
+from . import motion_light, staircase  # noqa: E402,F401

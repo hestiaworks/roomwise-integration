@@ -164,17 +164,19 @@ class _Walk:
         self.commands: list[Command] = []
         self.log: list[LogLine] = []
         self.trips: list[Mapping] = []
+        self.since: datetime | None = None  # a block timer's due time: timed actions count from it
 
     def effects(self) -> Effects:
         return Effects(self.run, tuple(self.commands), tuple(self.log), tuple(self.trips))
 
     def act(self, action: Action, why: str, period: str, holds: bool = False) -> None:
         """Every action (lane and branch `then` rows, block commands, fired pendings)
-        goes through `timed.plan`: what is due now is sent, the rest waits."""
+        goes through `timed.plan`: what is due now is sent, the rest waits. Caused by a
+        block timer, "after"/"for" count from when the timer was due (it may fire late)."""
         action = _brightness(action, period)
         for target in action.targets:  # a new action on a target replaces its pending one
             self.run.pending.pop(ACT + target, None)
-        now, later = timed.plan(action, self.ctx.now, why)
+        now, later = timed.plan(action, self.since or self.ctx.now, why)
         self.commands.extend(replace(c, holds=holds) for c in now)
         self.settle({p.key: p for p in later}, self.ctx.states)
 
@@ -209,7 +211,7 @@ class _Walk:
                     self.refused(r.condition, cause)
                     return
             elif r.kind == "then" and r.action is not None:
-                self.act(r.action, why, period)
+                self.act(r.action, why, period, holds=_row_holds(r))
 
     def step(self, row: Row, inp: Input, fired: Trigger | None = None) -> None:
         block = blocks.REGISTRY.get(row.block or "")
@@ -231,6 +233,24 @@ class _Walk:
             self.rows(row.branches.get(out.name, ()), period, cause, cause.name, fired)
 
 
+def _row_holds(r: Row) -> bool:
+    """A THEN row marked `settings["holds"]` (a light-owning recipe's rows) takes and lets go of holds."""
+    return bool(r.settings.get("holds"))
+
+
+def _admitted(w: _Walk, lane, inp: EngineInput) -> bool:
+    """Whether every block in the lane lets the trigger act (a block may know better: the
+    staircase's bottom sensor counts only within its distance as a first sensor). A block
+    that refuses says why itself; it still gets the trigger."""
+    for r in lane:
+        block = blocks.REGISTRY.get(r.block or "") if r.kind == "block" else None
+        admits = getattr(block, "admits", None)
+        if admits is not None and not admits(r.settings, w.run.memory.get(r.id, {}),
+                                             _block_input("trigger", inp), w.ctx):
+            return False
+    return True
+
+
 def _block_input(kind: str, inp: EngineInput) -> Input:
     return Input(kind, entity=inp.entity, old=inp.old, new=inp.new, by_hand=inp.by_hand,
                  data=inp.data, late=inp.late)
@@ -248,9 +268,10 @@ def _change(w: _Walk, rows, inp: EngineInput) -> None:
         failed = next((c for c in gates if not _holds(c, w.ctx, w.ctx.period, fired)), None)
         if failed is not None:
             w.refused(failed, cause)
+        acts = failed is None and _admitted(w, lane, inp)
         for r in lane:
-            if r.kind == "then" and r.action is not None and failed is None:
-                w.act(r.action, cause.name, w.ctx.period)
+            if r.kind == "then" and r.action is not None and acts:
+                w.act(r.action, cause.name, w.ctx.period, holds=_row_holds(r))
             elif r.kind == "block" and r.id not in fed:
                 fed.add(r.id)
                 w.step(r, _block_input("state" if failed is not None else "trigger", inp), fired)
@@ -279,9 +300,11 @@ def _timer(w: _Walk, rows, inp: EngineInput) -> None:
         return  # cancelled or already fired
     row_id, _, name = key.rpartition(":")
     row = next((r for r in rows if r.kind == "block" and r.id == row_id), None)
-    del w.run.timers[key]
+    due = w.run.timers.pop(key)
     if row is not None:
+        w.since = min(due, w.ctx.now)
         w.step(row, Input("timer", timer=name, late=inp.late))
+        w.since = None
 
 
 def handle(a: Automation, rows: tuple[Row, ...], run: RunState, inp: EngineInput, ctx: Ctx) -> Effects:

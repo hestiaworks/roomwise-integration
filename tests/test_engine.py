@@ -290,3 +290,59 @@ def test_harness_runs_an_automation_through_the_engine():
     r = run(ECHO, [sensor_on(T0, "binary_sensor.a"), timer("late", T0 + s(30))])
     assert cmds(r) == [("light_on", ("light.a",), 10), ("light_off", ("light.a",), None)]
     assert outcomes(r) == ["go", "late"] and timers(r) == {}
+
+
+# --- Staircase needs (Task 16) ---
+
+ECHO_HOLDS = replace(ECHO, rows=(
+    replace(ECHO.rows[0]),
+    Row("echo.then", "then", action=Action("light_on", ("light.b",), 10), settings={"holds": True}),
+    replace(ECHO.rows[2], branches={
+        "go": (Row("echo.on", "then", action=Action("light_on", ("light.a",), 10), settings={"holds": True}),
+               Row("echo.plain", "then", action=Action("light_on", ("light.c",), 10))),
+        "late": (Row("echo.off", "then", action=Action("light_off", ("light.a",), after_s=20)),),
+    }),
+))
+
+
+def test_a_row_marked_holds_gives_holding_commands():
+    eff = handle(ECHO_HOLDS, ECHO_HOLDS.rows, RunState.empty(), a_on(), ctx("night"))
+    assert [(c.action.targets, c.holds) for c in eff.commands] == [
+        (("light.b",), True), (("light.a",), True), (("light.c",), False)]
+
+
+def test_timed_actions_from_a_timer_count_from_when_it_was_due():
+    run_ = RunState(memory={}, timers={"echo:late": T0}, pending={})
+    eff = handle(ECHO_HOLDS, ECHO_HOLDS.rows, run_, EngineInput("timer", key="echo:late"), ctx("night", now=T0 + s(19)))
+    assert eff.run.pending["act:light.a"].due == T0 + s(20)
+    late = handle(ECHO_HOLDS, ECHO_HOLDS.rows, run_, EngineInput("timer", key="echo:late", late=True),
+                  ctx("night", now=T0 + m(10)))
+    assert [c.action.kind for c in late.commands] == ["light_off"] and late.run.pending == {}
+
+
+class Gate(Echo):
+    """Echo that refuses (via `admits`) any trigger while settings["shut"] is set."""
+
+    kind = "gate"
+
+    def admits(self, settings, memory, inp, ctx):
+        return not settings.get("shut")
+
+
+blocks.register(Gate())
+GATED = Automation(
+    id="a_gate", name="Gate", enabled=True,
+    rows=(
+        Row("gate.when", "when", triggers=(Trigger("state", entity="binary_sensor.a", to="on"),)),
+        Row("gate.then", "then", action=Action("light_on", ("light.b",), 10)),
+        Row("gate", "block", block="gate", settings={"shut": True}),
+    ),
+)
+
+
+def test_a_block_that_does_not_admit_the_trigger_keeps_the_lanes_then_rows_from_acting():
+    eff = handle(GATED, GATED.rows, RunState.empty(), a_on(), ctx("night"))
+    assert eff.commands == () and eff.log == ()                  # the block says why itself
+    assert eff.run.memory["gate"]["seen"] == ["trigger"]          # and still sees the trigger
+    open_ = replace(GATED, rows=(*GATED.rows[:2], replace(GATED.rows[2], settings={})))
+    assert [c.action.targets for c in handle(open_, open_.rows, RunState.empty(), a_on(), ctx("night")).commands] == [("light.b",)]

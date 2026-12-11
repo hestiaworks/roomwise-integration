@@ -300,7 +300,7 @@ class RoomwiseCoordinator:
                 found += importer.import_all(
                     [config], entity_of, self._area_of, self._expand,
                     self.config.house, {},  # topic_to_device: from zigbee.py once it exists (Task 21)
-                    helpers,
+                    helpers, exists=self._exists,
                 )
             except Exception:  # noqa: BLE001 - a bad old automation must never stop Roomwise
                 _LOGGER.exception("Could not import the old automation %s (%s); left as it is",
@@ -329,6 +329,10 @@ class RoomwiseCoordinator:
         reg = er.async_get(self.hass)
         return {e.unique_id: e.entity_id for e in reg.entities.values()
                 if e.domain == "automation" and e.platform == "automation"}
+
+    def _exists(self, entity_id: str) -> bool:
+        return (self.hass.states.get(entity_id) is not None
+                or er.async_get(self.hass).async_get(entity_id) is not None)
 
     def _expand(self, target: dict) -> list[str]:
         """A target (entities, devices, areas, floors, labels) as entity ids: those named first."""

@@ -171,9 +171,9 @@ async def test_import_hands_helper_states_and_writes_seeds(hass, hass_storage, f
     seen = {}
     real = importer.import_all
 
-    def spy(configs, entity_of, area_of, expand, house, topic_to_device, helper_states):
+    def spy(configs, entity_of, area_of, expand, house, topic_to_device, helper_states, **kw):
         seen.update(topic_to_device=topic_to_device, helper_states=helper_states)
-        out = real(configs, entity_of, area_of, expand, house, topic_to_device, helper_states)
+        out = real(configs, entity_of, area_of, expand, house, topic_to_device, helper_states, **kw)
         return [replace(i, seed={"lights": {"light.kitchen_led": {"step": None, "up": True}},
                                  "memory": {"motion.presence": {"x": 1}}})
                 if i.alias == "Kitchen Motion" else i for i in out]

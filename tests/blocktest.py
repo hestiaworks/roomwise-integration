@@ -155,6 +155,9 @@ class _Recorder:
     def live(self, settings, memory, ctx):
         return self._block.live(settings, memory, ctx)
 
+    def __getattr__(self, name):  # optional parts of the contract (`admits`)
+        return getattr(self._block, name)
+
 
 class configured:  # noqa: N801 - reads as a function: run(configured(block, settings), ...)
     """A block with its settings, so `run(BLOCK, inputs)` needs none; `run(..., settings=)`
@@ -175,6 +178,10 @@ class configured:  # noqa: N801 - reads as a function: run(configured(block, set
 
     def live(self, settings, memory, ctx):
         return self._block.live(self._with(settings), memory, ctx)
+
+    def admits(self, settings, memory, inp, ctx):
+        admits = getattr(self._block, "admits", None)
+        return True if admits is None else admits(self._with(settings), memory, inp, ctx)
 
 
 def _ctx(now: datetime, period: str, states: Mapping[str, Reading], house: HouseSettings,

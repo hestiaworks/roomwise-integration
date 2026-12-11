@@ -11,17 +11,28 @@ ends restarts it.
 Every passage, one-end and ignored reading becomes a trip `{at, dir, s, m, ignored,
 did}` (`at` = the first sensor's time, `m` = the bottom distance in metres). Trips
 are recorded whether or not the lane's `if` passed (state inputs, F5b); outcomes
-are given only for trigger inputs — the window's one-end only when its first
-sensor came as one. Each outcome carries `data["period"]`: the period read at the
-first sensor (the stairs were lit by it).
+are given only when a sensor of the trip came as a trigger (the lane lit the
+stairs) — the window's one-end only when its first sensor did. Each outcome
+carries `data["period"]`: the period the stairs were lit in (read at the first
+sensor, or at the second when only the second came as a trigger).
 
-Settings: `{a, b, a_distance?, a_max_m, window_s, did?}` (`did`: see `_did`). Memory: `{first: "a"|"b", at:
-iso, a_m, period, live}` while a passage is open (`live`: the first came as a
-trigger), plus `last`: the last trip that was not ignored (for the card).
+`admits` tells the engine whether the lane may act on a trigger: a bottom reading
+that would start a passage counts only within the limit, so a far walk-past
+neither lights nor counts (the same decision `step` makes).
+
+A passage (and a one-end) given as an outcome writes its Activity line: "Going down
+(5.5 s, 2.4 m)" with the trip's "what it did" and the period. Texts from the recipe
+(`did`, `say`) may name entities as `{light.kitchen_led}`: they read as their names.
+
+Settings: `{a, b, a_distance?, a_max_m, window_s, did?, say?}` (`did`: see `_did`;
+`say`: `{outcome: {period: {"so": sentence end, "light": [name, sub]}}}`). Memory:
+`{first: "a"|"b", at: iso, a_m, period, live}` while a passage is open (`live`: the
+first came as a trigger), plus `last`: the last trip that was not ignored (for the card).
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any
@@ -36,6 +47,7 @@ _FLIGHT = ("first", "at", "a_m", "period", "live")
 _END = {"a": "bottom", "b": "top"}
 _ARROW = {"up": "↑ Going up", "down": "↓ Going down", "near": "One end only"}
 _DID = {"up": "Going up", "down": "Going down", "one_end": "One end only"}
+_ENTITY = re.compile(r"\{([a-z0-9_]+\.[a-z0-9_]+)\}")
 
 
 def _window(settings: Mapping) -> float:
@@ -60,7 +72,12 @@ def _trip(at: datetime, dir_: str, s: float | None, m: float | None, did: str, i
     return {"at": at, "dir": dir_, "s": s, "m": m, "ignored": ignored, "did": did}
 
 
-def _did(settings: Mapping, outcome: str, period: str, gave: bool) -> str:
+def _named(text: str, ctx: Ctx) -> str:
+    """`{light.kitchen_led}` in a recipe's text becomes the light's name."""
+    return _ENTITY.sub(lambda m: name_of(ctx, m.group(1)), text)
+
+
+def _did(settings: Mapping, outcome: str, period: str, gave: bool, ctx: Ctx) -> str:
     """A trip's "What it did". Seam for the recipe: `settings["did"]` maps an outcome to its
     text, or to a text per period ("Stairs 10 %, Kitchen LED 40 % for 3 min"; one end:
     "One end only · stairs lit 20 s"); without one, the outcome in words."""
@@ -69,7 +86,24 @@ def _did(settings: Mapping, outcome: str, period: str, gave: bool) -> str:
     own = (settings.get("did") or {}).get(outcome)
     if isinstance(own, Mapping):
         own = own.get(period)
-    return own or _DID[outcome]
+    return _named(own, ctx) if own else _DID[outcome]
+
+
+def _say(settings: Mapping, outcome: str, period: str, ctx: Ctx) -> tuple[str, list[str] | None]:
+    said = ((settings.get("say") or {}).get(outcome) or {}).get(period) or {}
+    light = said.get("light")
+    return _named(said.get("so") or "", ctx), [_named(x, ctx) for x in light] if light else None
+
+
+def _from(ctx: Ctx, period: str) -> str:
+    """"from 23:00", "from sunset", "from sunset + 130 min" — when the period starts."""
+    start = getattr(ctx.house, period, None)
+    if start is None:
+        return ""
+    if start.kind == "fixed":
+        return f"from {start.time}"
+    off = start.offset_min
+    return f"from {start.kind}" + (f" {'+' if off > 0 else '−'} {abs(off)} min" if off else "")
 
 
 class Direction:
@@ -78,6 +112,19 @@ class Direction:
 
     def watches(self, settings: Mapping) -> frozenset[str]:
         return frozenset(e for e in (settings.get("a"), settings.get("b")) if e)
+
+    def admits(self, settings: Mapping, memory: Mapping, inp: Input, ctx: Ctx) -> bool:
+        """False for a bottom reading farther than the limit that would start a passage."""
+        if inp.entity != settings.get("a") or not self._arrived(inp):
+            return True
+        return self._completes(settings, memory, "a", ctx) or _bottom(settings, ctx)[1]
+
+    @staticmethod
+    def _completes(settings: Mapping, memory: Mapping, end: str, ctx: Ctx) -> bool:
+        """This sensor ends an open passage (the other end saw someone within the window)."""
+        first = memory.get("first")
+        return bool(first) and first != end and (
+            ctx.now - datetime.fromisoformat(memory["at"]) <= timedelta(seconds=_window(settings)))
 
     # ---- one input ------------------------------------------------------------------
 
@@ -93,14 +140,14 @@ class Direction:
         if inp.kind == "start" and mem.get("first"):
             timers.append(Timer(WINDOW, datetime.fromisoformat(mem["at"]) + window))
         elif inp.kind == "timer" and inp.timer == WINDOW and mem.get("first"):
-            self._one_end(settings, mem, out, trips)
+            self._one_end(settings, mem, ctx, out, trips, lines)
         elif inp.kind in ("trigger", "state") and inp.entity in self.watches(settings) and self._arrived(inp):
             end = "a" if inp.entity == settings.get("a") else "b"
             live = inp.kind == "trigger"
             if mem.get("first") and ctx.now - datetime.fromisoformat(mem["at"]) > window:
-                self._one_end(settings, mem, out, trips)  # its window passed while nobody could say so
-            if mem.get("first") and mem["first"] != end:
-                self._passage(settings, mem, live, ctx, out, trips)
+                self._one_end(settings, mem, ctx, out, trips, lines)  # its window passed while nobody could say so
+            if self._completes(settings, mem, end, ctx):
+                self._passage(settings, mem, live, ctx, out, trips, lines)
                 cancel.append(WINDOW)
             else:
                 self._first(settings, mem, end, live, ctx, trips, timers, lines)
@@ -129,29 +176,74 @@ class Direction:
                    live=(bool(mem.get("live")) or live) if again else live)
         timers.append(Timer(WINDOW, ctx.now + timedelta(seconds=_window(settings))))
 
-    def _passage(self, settings, mem: dict, live: bool, ctx: Ctx, out, trips) -> None:
+    def _passage(self, settings, mem: dict, live: bool, ctx: Ctx, out, trips, lines) -> None:
         at = datetime.fromisoformat(mem["at"])
         dir_ = "up" if mem["first"] == "a" else "down"
         m = mem.get("a_m") if dir_ == "up" else _bottom(settings, ctx)[0]
-        trip = _trip(at, dir_, round((ctx.now - at).total_seconds(), 1), m, _did(settings, dir_, mem["period"], live))
+        # The stairs were lit by the first sensor if it came as a trigger, else by this one.
+        period = ctx.period if live and not mem.get("live") else mem["period"]
+        gave = live or bool(mem.get("live"))
+        trip = _trip(at, dir_, round((ctx.now - at).total_seconds(), 1), m, _did(settings, dir_, period, gave, ctx))
         trips.append(trip)
-        if live:
-            out.append(Outcome(dir_, {"period": mem["period"]}))
+        if gave:
+            out.append(Outcome(dir_, {"period": period}))
+            lines.append(self._passage_line(settings, ctx, trip, period, at))
         self._done(mem, trip)
 
-    def _one_end(self, settings, mem: dict, out, trips) -> None:
+    def _one_end(self, settings, mem: dict, ctx: Ctx, out, trips, lines) -> None:
         live = bool(mem.get("live"))
         trip = _trip(datetime.fromisoformat(mem["at"]), "near", None, mem.get("a_m"),
-                     _did(settings, "one_end", mem["period"], live))
+                     _did(settings, "one_end", mem["period"], live, ctx))
         trips.append(trip)
         if live:
             out.append(Outcome("one_end", {"period": mem["period"]}))
+            lines.append(self._one_end_line(settings, ctx, trip, mem["first"], mem["period"]))
         self._done(mem, trip)
 
     def _done(self, mem: dict, trip: dict) -> None:
         for k in _FLIGHT:
             mem.pop(k, None)
         mem["last"] = {**trip, "at": trip["at"].isoformat()}
+
+    # ---- Activity -------------------------------------------------------------------------
+
+    def _passage_line(self, settings, ctx: Ctx, trip: dict, period: str, at: datetime) -> LogLine:
+        """As the canvas: "Going down (5.5 s, 2.4 m)" · "Stairs 10 %, Kitchen LED 40 % for 3 min · night"."""
+        dir_, secs, m = trip["dir"], _num(trip["s"]), trip["m"]
+        away = f"{_num(m)} m" if m is not None else None
+        what = f"{_DID[dir_]} ({secs} s" + (f", {away})" if away else ")")
+        if dir_ == "down":
+            head = (f"Someone came down the stairs: the top sensor saw them first, the bottom one {secs} s later"
+                    + (f" and {away} away." if away else "."))
+            sensors = [Link("sensor", name_of(ctx, settings["b"]), f"{at.astimezone(ctx.tz):%H:%M:%S} · top"),
+                       Link("sensor", name_of(ctx, settings["a"]),
+                            f"{ctx.now.astimezone(ctx.tz):%H:%M:%S}" + (f" · {away}" if away else ""))]
+        else:
+            head = (f"Someone went up: the bottom sensor saw them" + (f" {away} away" if away else "")
+                    + f", the top one {secs} s later.")
+            sensors = [Link("sensor", name_of(ctx, settings["a"]),
+                            f"{at.astimezone(ctx.tz):%H:%M:%S}" + (f" · {away}" if away else "")),
+                       Link("sensor", name_of(ctx, settings["b"]), f"{ctx.now.astimezone(ctx.tz):%H:%M:%S}")]
+        block = Link("blk", f"Direction: {dir_}", f"{secs} s, within {_num(_window(settings))} s")
+        return self._line(settings, ctx, dir_, period, what, trip["did"], head, [*sensors, block], key=True)
+
+    def _one_end_line(self, settings, ctx: Ctx, trip: dict, first: str, period: str) -> LogLine:
+        end, other = _END[first], _END["b" if first == "a" else "a"]
+        window = _num(_window(settings))
+        head = f"Only the {end} sensor saw someone: nothing at the {other} within {window} s."
+        chain = [Link("sensor", name_of(ctx, settings[first]), end),
+                 Link("blk", "Direction: one end", f"nothing at the {other} within {window} s")]
+        return self._line(settings, ctx, "one_end", period, f"One end only ({end})", trip["did"], head, chain,
+                          key=False)
+
+    def _line(self, settings, ctx: Ctx, outcome: str, period: str, what: str, did: str, head: str,
+              chain: list[Link], key: bool) -> LogLine:
+        so, light = _say(settings, outcome, period, ctx)
+        sentence = head + (f" It’s {period}, so {so}." if so else "")
+        chain = [*chain, Link("cond", period.capitalize(), _from(ctx, period))]
+        if light:
+            chain.append(Link("light", light[0], light[1]))
+        return LogLine(ctx.now, what, f"{did} · {period}", sentence, tuple(chain), key=key)
 
     def _ignored_line(self, settings, ctx: Ctx, m: float, limit: str) -> LogLine:
         """As the canvas: the log view puts the automation's name in front of `what`."""

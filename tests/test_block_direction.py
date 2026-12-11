@@ -222,3 +222,89 @@ def test_in_an_automation_by_day_and_night():
     assert outcomes(day) == [] and [t["dir"] for t in trips(day)] == ["up"]
     assert outcomes(night) == ["up"] and [t["dir"] for t in trips(night)] == ["up"]
 
+
+
+# --- What the staircase needs (Task 16) -----------------------------------------------------
+
+def _admits(feeds_before, feed):
+    """Whether Direction lets the lane act on `feed` after `feeds_before`."""
+    from .blocktest import _ctx
+    from custom_components.roomwise.house import HouseSettings
+    r = run(DIR, feeds_before)
+    states = {BOTTOM_M: feed.states[BOTTOM_M]} if BOTTOM_M in feed.states else {}
+    ctx = _ctx(feed.at, "night", {**states, feed.inp.entity: feed.inp.new}, HouseSettings())
+    return Direction().admits(SETTINGS, memory(r), feed.inp, ctx)
+
+
+def test_admits_a_far_bottom_only_when_it_completes_a_passage():
+    assert _admits([], a_on(T0, m_=3.9)) is False                       # a walk-past: the stairs stay dark
+    assert _admits([], a_on(T0, m_=2.3)) is True
+    assert _admits([b_on(T0)], a_on(T0 + s(5), m_=3.9)) is True         # top-then-bottom: going down
+    assert _admits([b_on(T0)], a_on(T0 + s(40), m_=3.9)) is False       # the window had passed: a new first
+    assert _admits([], b_on(T0)) is True                                 # the top has no limit
+
+
+def test_passage_lit_by_the_first_sensor_still_counts_when_the_second_comes_by_day():
+    r = run(DIR, [b_on(T0, period="night"), a_state(T0 + s(5), m_=2.4, period="day")])
+    assert outcomes(r) == ["down"] and outcome_data(r) == [{"period": "night"}]
+
+
+def test_passage_lit_by_the_second_sensor_uses_its_period():
+    r = run(DIR, [b_state(T0, period="day"), a_on(T0 + s(5), m_=2.4, period="evening")])
+    assert outcomes(r) == ["down"] and outcome_data(r) == [{"period": "evening"}]
+
+
+def test_did_names_the_lights():
+    did = {"down": {"night": "Stairs 10 %, {light.kitchen_led} 40 % for 3 min"}}
+    r = run(DIR, [b_on(T0), a_on(T0 + s(5.5), m_=2.4)], settings={"did": did})
+    assert trips(r)[-1]["did"] == "Stairs 10 %, light.kitchen_led 40 % for 3 min"     # no name known: the id
+    from .blocktest import NAMES
+    NAMES["light.kitchen_led"] = "Kitchen LED"
+    try:
+        r = run(DIR, [b_on(T0), a_on(T0 + s(5.5), m_=2.4)], settings={"did": did})
+    finally:
+        del NAMES["light.kitchen_led"]
+    assert trips(r)[-1]["did"] == "Stairs 10 %, Kitchen LED 40 % for 3 min"
+
+
+SAY = {"down": {"night": {"so": "the stairs went to 10 % and {light.kitchen_led} to 40 % for 3 min",
+                          "light": ["{light.kitchen_led} 40 %", "for 3 min"]}},
+       "up": {"night": {"so": "the stairs went to 10 % and off 10 s after", "light": ["Stairs 10 %", "off 10 s after"]}},
+       "one_end": {"night": {"so": "the stairs went off 20 s later", "light": ["Stairs 10 %", "off 20 s after"]}}}
+DID = {"down": {"night": "Stairs 10 %, {light.kitchen_led} 40 % for 3 min"}, "up": {"night": "Stairs 10 %"},
+       "one_end": "One end only · stairs lit 20 s"}
+
+
+def test_key_line_going_down_as_drawn():
+    r = run(DIR, [b_on(T0), a_on(T0 + s(5.5), m_=2.4)], settings={"did": DID, "say": SAY})
+    (line,) = log(r)
+    assert (line.what, line.why, line.key) == (
+        "Going down (5.5 s, 2.4 m)", "Stairs 10 %, light.kitchen_led 40 % for 3 min · night", True)
+    assert line.sentence == (
+        "Someone came down the stairs: the top sensor saw them first, the bottom one 5.5 s later and 2.4 m away. "
+        "It’s night, so the stairs went to 10 % and light.kitchen_led to 40 % for 3 min.")
+    assert [(c.cls, c.name, c.sub) for c in line.chain] == [
+        ("sensor", TOP, "01:00:00 · top"), ("sensor", BOTTOM, "01:00:05 · 2.4 m"),
+        ("blk", "Direction: down", "5.5 s, within 30 s"), ("cond", "Night", "from 23:00"),
+        ("light", "light.kitchen_led 40 %", "for 3 min")]
+
+
+def test_key_line_going_up_as_drawn():
+    r = run(DIR, [a_on(T0, m_=2.3), b_on(T0 + s(2.5))], settings={"did": DID, "say": SAY})
+    (line,) = log(r)
+    assert (line.what, line.why) == ("Going up (2.5 s, 2.3 m)", "Stairs 10 % · night")
+    assert line.sentence == ("Someone went up: the bottom sensor saw them 2.3 m away, the top one 2.5 s later. "
+                             "It’s night, so the stairs went to 10 % and off 10 s after.")
+    assert [c.name for c in line.chain][:3] == [BOTTOM, TOP, "Direction: up"]
+
+
+def test_one_end_line_is_routine():
+    r = run(DIR, [a_on(T0, m_=2.2), timer("window", T0 + s(30))], settings={"did": DID, "say": SAY})
+    (line,) = log(r)
+    assert (line.what, line.why, line.key) == ("One end only (bottom)", "One end only · stairs lit 20 s · night", False)
+    assert line.sentence == ("Only the bottom sensor saw someone: nothing at the top within 30 s. "
+                             "It’s night, so the stairs went off 20 s later.")
+
+
+def test_no_line_by_day():
+    assert log(run(DIR, [a_state(T0, m_=2.3, period="day"), b_state(T0 + s(3), period="day")])) == []

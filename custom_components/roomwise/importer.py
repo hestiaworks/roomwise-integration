@@ -4,6 +4,9 @@ Each recognised automation (today: the `motion_time_based_lights` blueprint) bec
 a recipe-linked automation, switched off, that replaces its old one. Values equal to
 the house settings are not stored as the automation's own. Unrecognised automations
 are left alone.
+
+A motion light with distance ranges is the owner's old attempt at the stairs ("Staircase
+Down Light"): it becomes a Staircase, its sensor the bottom, the hallway sensor the top.
 """
 
 from __future__ import annotations
@@ -18,6 +21,9 @@ from .periods import PERIODS, Start
 from .recipes import new_from_recipe
 
 MOTION_BLUEPRINT = "motion_time_based_lights"
+STAIRCASE_NAME = "Staircase lights"
+STAIRCASE_TOP = "binary_sensor.hallway_motion_sensor_presence"  # the top of the stairs, also the hallway's
+_STAIRCASE_INPUTS = frozenset({"motion_entities", "distance_sensors", "occupancy_max_distance", "distance_ranges"})
 
 _MOTION_INPUTS = frozenset({
     "motion_entities", "distance_sensors", "occupancy_max_distance", "occupied_delay", "clear_delay",
@@ -117,6 +123,34 @@ def motion_light_form(inputs: Mapping, house: HouseSettings) -> tuple[dict, dict
     return form, diff(house, values)
 
 
+# --- Staircase ----------------------------------------------------------------------
+
+def staircase_form(inputs: Mapping, top_entity: str | None) -> dict:
+    """The Staircase form from the old ranged motion light: its first sensor is the bottom,
+    its first distance sensor the bottom's distance, its range lights the stairs. The rest
+    takes the recipe's defaults (no 1st-floor light: the owner picks one)."""
+    sensors, distances = _entities(inputs.get("motion_entities")), _entities(inputs.get("distance_sensors"))
+    lights: list[str] = []
+    for r in inputs.get("distance_ranges") or ():
+        for p in _range(r)["lights"].values():
+            lights += [e for e in (*p["regular"], *p["dimmable"]) if e not in lights]
+    max_cm = _number(inputs.get("occupancy_max_distance"))
+    form = {
+        "bottom": sensors[0] if sensors else None,
+        "top": top_entity,
+        "bottom_distance": distances[0] if distances else None,
+        "lights": lights,
+        "down_lights": [],
+    }
+    if max_cm:
+        form["max_m"] = max_cm / 100
+    return form
+
+
+def _is_staircase(inputs: Mapping) -> bool:
+    return bool(inputs.get("distance_ranges"))
+
+
 # --- All of them -------------------------------------------------------------------
 
 _TARGETS = ("_regular_target", "_dimmable_target")
@@ -166,9 +200,11 @@ def _unique(a: Automation, taken: set[str]) -> Automation:
 
 def import_all(configs: list[dict], entity_of: Mapping[str, str], area_of: Callable[[list[str]], str | None],
                expand: Callable[[dict], list[str]], house: HouseSettings,
-               topic_to_device: Mapping[str, str], helper_states: Mapping[str, str]) -> list[Imported]:
+               topic_to_device: Mapping[str, str], helper_states: Mapping[str, str],
+               exists: Callable[[str], bool] = lambda _: False) -> list[Imported]:
     """Every recognised automation as a Roomwise automation, switched off, replacing its old one.
-    (`topic_to_device` and `helper_states` are for the wall-switch and recovery imports.)"""
+    (`topic_to_device` and `helper_states` are for the wall-switch and recovery imports;
+    `exists` says whether an entity is in Home Assistant: the staircase's top sensor.)"""
     out: list[Imported] = []
     taken: set[str] = set()
     for config in configs:
@@ -178,11 +214,17 @@ def import_all(configs: list[dict], entity_of: Mapping[str, str], area_of: Calla
             continue
         alias = str(config.get("alias") or ha_id)
         inputs = dict((config.get("use_blueprint") or {}).get("input") or {})
-        form, overrides = motion_light_form(_expanded(inputs, expand), house)
-        a = new_from_recipe("motion_light", area_of(_all_lights(form)), form, _sentence_case(alias))
+        if _is_staircase(inputs):
+            form = staircase_form(_expanded(inputs, expand), STAIRCASE_TOP if exists(STAIRCASE_TOP) else None)
+            a = new_from_recipe("staircase", area_of(form["lights"]), form, STAIRCASE_NAME)
+            overrides, known = {}, _STAIRCASE_INPUTS
+        else:
+            form, overrides = motion_light_form(_expanded(inputs, expand), house)
+            a = new_from_recipe("motion_light", area_of(_all_lights(form)), form, _sentence_case(alias))
+            known = _MOTION_INPUTS
         a = replace(_unique(a, taken), enabled=False, overrides=overrides,
                     replaces=(Replaced("automation", entity_id, alias),))
-        ignored = tuple(sorted(k for k in inputs if k not in _MOTION_INPUTS))
+        ignored = tuple(sorted(k for k in inputs if k not in known))
         out.append(Imported(ha_id, entity_id, alias, a, ignored))
     return out
 
