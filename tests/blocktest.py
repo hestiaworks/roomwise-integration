@@ -11,7 +11,7 @@ an `Automation` goes through `engine.handle`. Times are aware datetimes in UTC.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -255,10 +255,11 @@ def _automation_run(r: Run, feeds, period: str, house: HouseSettings, area: str)
 
 
 def run(block_or_automation, inputs, period: str = "night", memory=None, settings=None,
-        house: HouseSettings | None = None, area: str | None = None) -> Run:
+        house: HouseSettings | None = None, area: str | None = None, now: datetime | None = None) -> Run:
     """Feed `inputs` (from the helpers above) in order. For an automation, `memory` is
     the run's memory by row id and `settings` is unused. `area` is the room's name
-    (an automation's defaults to its `area_id` in words, as a stand-in for the area registry)."""
+    (an automation's defaults to its `area_id` in words, as a stand-in for the area registry).
+    `now`: the time `live(r)` is read at (default: the last input's)."""
     r = Run(block_or_automation, dict(settings or {}), memory=dict(memory or {}))
     house = house or HouseSettings()
     if isinstance(block_or_automation, Automation):
@@ -267,6 +268,8 @@ def run(block_or_automation, inputs, period: str = "night", memory=None, setting
         _automation_run(r, inputs, period, house, area)
     else:
         _block_run(r, inputs, period, house, area or "")
+    if now is not None:
+        r.ctx = replace(r.ctx, now=now) if r.ctx is not None else _ctx(now, period, {}, house, area or "")
     return r
 
 
