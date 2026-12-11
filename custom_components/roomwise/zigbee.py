@@ -25,11 +25,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.util import dt as dt_util
 
-_LOGGER = logging.getLogger(__name__)
+from .blocks.button import CLICKS, label_of  # noqa: F401 - label_of: pure, kept importable from here
 
-CLICKS = ("single", "double", "long")
-_CLICK_WORDS = {"single": "single", "double": "double", "hold": "long", "long": "long"}
-_SIDES = {"left": "left", "right": "right", "center": "center", "middle": "middle", "both": "both"}
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -38,24 +36,6 @@ class Click:
     click: Literal["single", "double", "long"]
     payload: str                                  # "single_left"
     label: str                                    # "Top left, single"
-
-
-def label_of(payload: str) -> tuple[str, str]:
-    """A Zigbee2MQTT action as (button label, click): `single_left_down` → ("Bottom left", "single")."""
-    words = [w for w in payload.lower().split("_") if w]
-    if not words:
-        return "Button", ""
-    click = _CLICK_WORDS.get(words[0], words[0])
-    rest = words[1:]
-    side = next((_SIDES[w] for w in rest if w in _SIDES), None)
-    row = "Bottom" if "down" in rest else "Top"
-    if side is None:
-        if "down" in rest or "up" in rest:
-            return row, click
-        if rest:
-            return " ".join(rest).capitalize(), click
-        return "Button", click
-    return f"{row} {side}", click
 
 
 def _nothing() -> None:
@@ -161,7 +141,7 @@ class ButtonIntake:
         self._subs[topic] = unsub
 
     @callback
-    def _watch_soon(self, topic: str) -> None:
+    def watch_soon(self, topic: str) -> None:
         async def watch() -> None:
             try:
                 await self.async_watch(topic)
@@ -206,7 +186,7 @@ class ButtonIntake:
         self._listeners.setdefault(device_id, []).append(cb)
         for topic, device in self._devices.items():
             if device == device_id and topic not in self._subs:
-                self._watch_soon(topic)
+                self.watch_soon(topic)
 
         def remove() -> None:
             cbs = self._listeners.get(device_id, [])
@@ -245,4 +225,4 @@ class ButtonIntake:
         if idents:
             self._idents[topic] = str(idents[0])
         if topic not in self._subs:
-            self._watch_soon(topic)
+            self.watch_soon(topic)

@@ -12,7 +12,7 @@ at the lowest step; otherwise (always by day) it comes on as it was.
 
 Steps and start-low come from the light's own setting (`ConfigStore.lights`, shared by
 every switch that controls it), else the switch's, else the house's; start-low is decided
-per period at each level.
+per period at each level. Steps that are empty or fail the house's 2-to-6 check are skipped.
 
 The memory — `{"step": pct | None, "up": bool}` per light in `RuntimeStore.lights` — is
 shared by every switch that controls the light and survives a restart. An imported
@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Mapping, MutableMapping, Sequence
 from typing import Any
 
-from ..house import HouseSettings
+from ..house import HouseSettings, validate_house
 
 
 def _up(current: int, steps: Sequence[int]) -> int | None:
@@ -62,11 +62,12 @@ def turn_on_pct(period: str, start_low: Mapping[str, bool], steps: Sequence[int]
 
 def settings_for(light: str, per_light: Mapping[str, Mapping], per_switch: Mapping,
                  house: HouseSettings) -> tuple[tuple[int, ...], Mapping[str, bool]]:
-    """Steps and start-low for `light`: its own setting > the switch's > the house's."""
+    """Steps and start-low for `light`: its own setting > the switch's > the house's.
+    Steps left empty, or not 2 to 6 rising steps, fall through to the next level."""
     own = per_light.get(light) or {}
     steps: Sequence[int] = house.steps
     for level in (per_switch, own):
-        if level.get("steps"):
+        if level.get("steps") and not validate_house({"steps": list(level["steps"])}):
             steps = level["steps"]
     start_low = {**house.start_low, **(per_switch.get("start_low") or {}), **(own.get("start_low") or {})}
     return tuple(int(s) for s in steps), start_low

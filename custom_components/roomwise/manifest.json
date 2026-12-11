@@ -7,7 +7,9 @@
     "sun",
     "notify",
     "persistent_notification",
-    "hassio"
+    "hassio",
+    "input_boolean",
+    "counter"
   ],
   "codeowners": [
     "@theseus-elysium"

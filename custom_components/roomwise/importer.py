@@ -1,6 +1,7 @@
 """Moving over: old Home Assistant automations become Roomwise automations. Pure module.
 
-Each recognised automation (today: the `motion_time_based_lights` blueprint) becomes
+Each recognised automation (the `motion_time_based_lights` and `mqtt_multi_button_switch`
+blueprints) becomes
 a recipe-linked automation, switched off, that replaces its old one. Values equal to
 the house settings are not stored as the automation's own. Unrecognised automations
 are left alone.
@@ -16,12 +17,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from .blocks.button import CLICKS, label_of
 from .house import HouseSettings, diff
 from .model import Automation, Replaced
 from .periods import PERIODS, Start
 from .recipes import new_from_recipe
 
 MOTION_BLUEPRINT = "motion_time_based_lights"
+SWITCH_BLUEPRINT = "mqtt_multi_button_switch"
 STAIRCASE_ALIAS = "staircase down light"  # the old automation's name, compared ignoring case
 STAIRCASE_NAME = "Staircase lights"
 STAIRCASE_TOP = "binary_sensor.hallway_motion_sensor_presence"  # the top of the stairs, also the hallway's
@@ -153,13 +156,139 @@ def _is_staircase(alias: str, inputs: Mapping) -> bool:
     return alias.strip().casefold() == STAIRCASE_ALIAS and bool(inputs.get("distance_ranges"))
 
 
+# --- Wall switch ---------------------------------------------------------------------
+
+# The blueprint's own defaults: four buttons, each with its single and double payloads.
+_SWITCH_LEVELS = {"low_brightness_pct": 5, "medium_brightness_pct": 50, "full_brightness_pct": 100}
+_SWITCH_PAYLOADS = {1: ("single_left", "double_left"), 2: ("single_right", "double_right"),
+                    3: ("single_left_down", "double_left_down"), 4: ("single_right_down", "double_right_down")}
+_SWITCH_KEYS = ("single_payload", "toggle_target", "on_payload", "on_target", "off_payload", "off_target",
+                "double_payload", "cycle_light", "cycle_direction")
+_SWITCH_INPUTS = frozenset({"action_topic", *_SWITCH_LEVELS,
+                            *(f"button_{n}_{k}" for n in _SWITCH_PAYLOADS for k in _SWITCH_KEYS)})
+
+
+def _text(v: Any) -> str:
+    return "" if v is None else str(v).strip()
+
+
+@dataclass(frozen=True)
+class _Slot:
+    """One of the blueprint's four buttons, with its defaults filled in."""
+
+    single: str
+    double: str
+    on: str
+    off: str
+    toggle_targets: list[str]
+    on_targets: list[str]
+    off_targets: list[str]
+    light: str
+    helper: str
+    used: bool  # set up in the old automation: a payload given, or something to act on
+
+
+def _slot(inputs: Mapping, n: int) -> _Slot:
+    def get(key: str, default: Any = None) -> Any:
+        v = inputs.get(f"button_{n}_{key}")
+        return default if v is None else v
+
+    single, double = _SWITCH_PAYLOADS[n]
+    slot = _Slot(
+        single=_text(get("single_payload", single)), double=_text(get("double_payload", double)),
+        on=_text(get("on_payload")), off=_text(get("off_payload")),
+        toggle_targets=_entities(get("toggle_target")), on_targets=_entities(get("on_target")),
+        off_targets=_entities(get("off_target")),
+        light=_text(get("cycle_light")), helper=_text(get("cycle_direction")), used=False)
+    payload_given = any(inputs.get(f"button_{n}_{k}") is not None
+                        for k in ("single_payload", "double_payload", "on_payload", "off_payload"))
+    acts = bool(slot.toggle_targets or slot.on_targets or slot.off_targets or slot.light)
+    return replace(slot, used=payload_given or acts)
+
+
+def _clicks_of(slot: _Slot):
+    """(payload, click) in the blueprint's order: toggle, on, off, then the brightness cycle."""
+    if slot.single and slot.toggle_targets:
+        yield slot.single, {"do": "toggle", "targets": list(slot.toggle_targets)}
+    if slot.on and slot.on_targets:
+        yield slot.on, {"do": "on", "targets": list(slot.on_targets)}
+    if slot.off and slot.off_targets:
+        yield slot.off, {"do": "off", "targets": list(slot.off_targets)}
+    if slot.double and slot.light:
+        yield slot.double, {"do": "step", "light": slot.light}
+
+
+def _sided(label: str) -> bool:
+    return label.endswith((" left", " right"))
+
+
+def wall_switch_form(inputs: Mapping, topic_to_device: Mapping[str, str], helper_states: Mapping[str, str],
+                     house: HouseSettings) -> tuple[dict, dict, dict]:
+    """The Wall switch form, the automation's own settings (its low / medium / full as steps,
+    when it has a brightness cycle and they differ from the house), and the lights' seed
+    (each cycle light's direction from its old helper: on = going up).
+
+    The switch is the device Zigbee2MQTT announced on the action topic, else the topic itself.
+    Buttons: the ones the old automation set up; on a four-button switch (left / right) all
+    four, as the blueprint has them. A payload the blueprint matches twice does what it did:
+    the first match, in the blueprint's order."""
+    topic = _text(inputs.get("action_topic"))
+    device = topic_to_device.get(topic) or None
+    ref = device or topic
+    slots = [_slot(inputs, n) for n in _SWITCH_PAYLOADS]
+    used = [s for s in slots if s.used]
+    if not used or all(_sided(label_of(s.single)[0]) for s in used):
+        used = slots
+
+    buttons: dict[str, dict] = {}
+
+    def button(label: str) -> dict:
+        return buttons.setdefault(f"{ref}|{label}", {"single": {"do": None, "targets": []},
+                                                     "double": {"do": None, "targets": []}})
+
+    for s in used:
+        button(label_of(s.single)[0])
+    stepped: list[str] = []
+    seed: dict[str, dict] = {}
+    for s in slots:
+        for payload, click in _clicks_of(s):
+            label, kind = label_of(payload)
+            if kind not in CLICKS:
+                continue
+            entry = button(label)
+            if entry.get(kind, {}).get("do"):
+                continue  # the blueprint's first match wins
+            entry[kind] = click
+            if click["do"] == "step":
+                stepped.append(click["light"])
+                state = helper_states.get(s.helper) if s.helper else None
+                if state in ("on", "off") and click["light"] not in seed:
+                    seed[click["light"]] = {"step": None, "up": state == "on"}
+
+    form = {"devices": [{"device_id": device, "topic": topic}], "buttons": buttons,
+            "steps": None, "start_low": None, "lights": {}}
+    levels = {k: int(_number(inputs.get(k) if inputs.get(k) is not None else d)) for k, d in _SWITCH_LEVELS.items()}
+    overrides = diff(house, {"steps": list(levels.values())}) if stepped else {}
+    return form, overrides, seed
+
+
+def _switch_lights(form: Mapping) -> list[str]:
+    out: list[str] = []
+    for clicks in form["buttons"].values():
+        for click in clicks.values():
+            for e in [*(click.get("targets") or ()), *([click["light"]] if click.get("light") else [])]:
+                if e not in out:
+                    out.append(e)
+    return out
+
+
 # --- All of them -------------------------------------------------------------------
 
-_TARGETS = ("_regular_target", "_dimmable_target")
+_TARGETS = ("_target",)  # motion lights' period targets, the switch's toggle / on / off targets
 
 
 def _expanded(inputs: Mapping, expand: Callable[[dict], list[str]]) -> dict:
-    """The inputs with every light target (and range light target) turned into `{"entity_id": [...]}`."""
+    """The inputs with every target (and range light target) turned into `{"entity_id": [...]}`."""
     def one(v: Any) -> Any:
         return {"entity_id": list(expand(dict(v)))} if isinstance(v, Mapping) else v
 
@@ -212,11 +341,18 @@ def import_all(configs: list[dict], entity_of: Mapping[str, str], area_of: Calla
     for config in configs:
         ha_id = str(config.get("id", ""))
         entity_id = entity_of.get(ha_id)
-        if entity_id is None or _blueprint(config) != MOTION_BLUEPRINT:
+        blueprint = _blueprint(config)
+        if entity_id is None or blueprint not in (MOTION_BLUEPRINT, SWITCH_BLUEPRINT):
             continue
         alias = str(config.get("alias") or ha_id)
         inputs = dict((config.get("use_blueprint") or {}).get("input") or {})
-        if _is_staircase(alias, inputs):
+        seed: dict[str, Any] = {}
+        if blueprint == SWITCH_BLUEPRINT:
+            form, overrides, lights = wall_switch_form(_expanded(inputs, expand), topic_to_device, helper_states, house)
+            a = new_from_recipe("wall_switch", area_of(_switch_lights(form)), form, _sentence_case(alias))
+            known = _SWITCH_INPUTS
+            seed = {"lights": lights} if lights else {}
+        elif _is_staircase(alias, inputs):
             form = staircase_form(_expanded(inputs, expand), STAIRCASE_TOP if exists(STAIRCASE_TOP) else None)
             a = new_from_recipe("staircase", area_of(form["lights"]), form, STAIRCASE_NAME)
             overrides, known = {}, _STAIRCASE_INPUTS
@@ -227,6 +363,6 @@ def import_all(configs: list[dict], entity_of: Mapping[str, str], area_of: Calla
         a = replace(_unique(a, taken), enabled=False, overrides=overrides,
                     replaces=(Replaced("automation", entity_id, alias),))
         ignored = tuple(sorted(k for k in inputs if k not in known))
-        out.append(Imported(ha_id, entity_id, alias, a, ignored))
+        out.append(Imported(ha_id, entity_id, alias, a, ignored, seed))
     return out
 

@@ -27,7 +27,10 @@ Wall-switch presses (`press`, from `zigbee.ButtonIntake`) skip the lock and the 
 is started there and then. Later commands of the same automation wait in its FIFO for the
 light to answer the one before, and each reads the light (on or off, brightness, its step
 and direction) when its turn comes — so a burst of presses acts in order on what the light
-really is. A press counts as by hand.
+really is. A press counts as by hand. A press reaches the automations whose button lanes name
+its switch's device or its action topic (an imported switch Zigbee2MQTT hasn't announced since
+the start is heard on its topic). Steps and start-low come per light: the light's own
+(`ConfigStore.lights`), else the switch's (carried on the action), else the house's.
 """
 
 from __future__ import annotations
@@ -187,6 +190,7 @@ class RoomwiseCoordinator:
         self.intake = zigbee.ButtonIntake(hass, self.press)
         self.buttons_heard: bool | None = None  # None: waiting for MQTT; False: none in time
         self._pressed_by: dict[str, frozenset[str]] = {}  # device id → automations with a button lane on it
+        self._pressed_on: dict[str, frozenset[str]] = {}  # action topic → the same, for switches by topic
         self._fifo: dict[str, deque[_Job]] = {}
         self._busy: set[str] = set()  # automations whose FIFO has a command out
 
@@ -332,7 +336,8 @@ class RoomwiseCoordinator:
             self.config.automations[aid] = replace(a, id=aid)
             self.config.imported.add(imp.ha_id)
             for light, value in (imp.seed.get("lights") or {}).items():
-                self.runtime.lights[light] = dict(value)
+                # a light another switch already set up keeps its step and direction
+                self.runtime.lights.setdefault(light, dict(value))
             if memory := imp.seed.get("memory"):
                 run = self.runtime.runs.get(aid, RunState.empty())
                 self.runtime.runs[aid] = replace(run, memory={**run.memory, **{k: dict(v) for k, v in memory.items()}})
@@ -478,11 +483,17 @@ class RoomwiseCoordinator:
             for aid, a in self.config.automations.items() if a.enabled
         }
         pressed_by: dict[str, set[str]] = {}
+        pressed_on: dict[str, set[str]] = {}
         for aid, a in self.config.automations.items():
             if a.enabled:
-                for device in _button_devices(self.rows_of(a)):
-                    pressed_by.setdefault(device, set()).add(aid)
+                for device, topic in _button_switches(self.rows_of(a)):
+                    if device:
+                        pressed_by.setdefault(device, set()).add(aid)
+                    if topic:
+                        pressed_on.setdefault(topic, set()).add(aid)
         self._pressed_by = {d: frozenset(ids) for d, ids in pressed_by.items()}
+        self._pressed_on = {t: frozenset(ids) for t, ids in pressed_on.items()}
+        self._hear_topics()
         wanted = frozenset().union(*self._watched_by.values(), self.holds.to_dict())
         if wanted == self._watching or self._stopped:
             return
@@ -680,7 +691,16 @@ class RoomwiseCoordinator:
             return
         await self.intake.async_start()
         self.buttons_heard = True
+        self._hear_topics()
         self._notify()
+
+    def _hear_topics(self) -> None:
+        """Listen to every action topic a switched-on automation names (a switch Zigbee2MQTT hasn't
+        announced since Home Assistant started is still heard)."""
+        if self.buttons_heard and not self._stopped:
+            for topic in self._pressed_on:
+                if topic not in self.intake.topics:
+                    self.intake.watch_soon(topic)
 
     @callback
     def press(self, topic: str, payload: str, at: datetime) -> None:
@@ -689,11 +709,12 @@ class RoomwiseCoordinator:
         if self._stopped:
             return
         device = self.intake.device_of(topic)
-        aids = self._pressed_by.get(device or "")
+        aids = self._pressed_by.get(device or "", frozenset()) | self._pressed_on.get(topic, frozenset())
         if not aids:
             return
         button, click = zigbee.label_of(payload)
-        inp = EngineInput("button", data={"device_id": device, "button": button, "click": click, "payload": payload})
+        inp = EngineInput("button", data={"device_id": device, "topic": topic, "button": button, "click": click,
+                                          "payload": payload})
         for aid in sorted(aids):
             try:
                 self._press_run(aid, inp, at)
@@ -765,7 +786,7 @@ class RoomwiseCoordinator:
                     lines.append(LogLine(now, what, cmd.why, f"{what}.",
                                          (Link("blk", a.name, "asked"), Link("light no", name, "off")), key=False))
                     continue
-                steps_, _ = steps.settings_for(t, self.config.lights, {}, h)
+                steps_, _ = steps.settings_for(t, self.config.lights, act.params, h)
                 step, up = steps.LightMemory.get(self.runtime.lights, t)
                 pct, up = steps.next_step(_pct(state, step), up, steps_)
                 steps.LightMemory.put(self.runtime.lights, t, pct, up)
@@ -781,7 +802,7 @@ class RoomwiseCoordinator:
                     flip.append(t)
                     continue
                 if _dimmable(t, state):
-                    steps_, start_low = steps.settings_for(t, self.config.lights, {}, h)
+                    steps_, start_low = steps.settings_for(t, self.config.lights, act.params, h)
                     pct = steps.turn_on_pct(period, start_low, steps_)
                     if pct is not None:
                         steps.LightMemory.put(self.runtime.lights, t, pct, True)
@@ -932,10 +953,11 @@ def _dimmable(entity_id: str, state: State | None) -> bool:
     return any(m != "onoff" for m in modes)
 
 
-def _button_devices(rows) -> set[str]:
-    """Devices a `button` trigger in the rows listens to."""
-    return {t.device_id for r in rows if r.kind == "when" for t in r.triggers
-            if t.kind == "button" and t.device_id}
+def _button_switches(rows) -> set[tuple[str | None, str | None]]:
+    """(device id, action topic) of each switch a `button` trigger in the rows listens to. A press is
+    routed by either: the topic still works before Zigbee2MQTT has announced the device."""
+    return {(t.device_id, t.topic) for r in rows if r.kind == "when"
+            for t in r.triggers if t.kind == "button" and (t.device_id or t.topic)}
 
 
 def _read_automations(path: str) -> list[dict]:

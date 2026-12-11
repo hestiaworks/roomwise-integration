@@ -31,6 +31,7 @@ class Trigger:
     within_s: float | None = None
     above: float | None = None
     device_id: str | None = None
+    topic: str | None = None      # a button's action topic, for a switch whose device isn't known
     button: str | None = None
     click: str | None = None
     at: str | None = None

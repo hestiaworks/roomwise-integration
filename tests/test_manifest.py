@@ -18,7 +18,8 @@ def test_manifest():
     assert (m["domain"], m["version"], m["config_flow"]) == ("roomwise", "0.1.0", True)
     assert m["iot_class"] == "local_push" and m["integration_type"] == "service"
     assert m["dependencies"] == ["frontend", "http"]
-    assert m["after_dependencies"] == ["mqtt", "automation", "sun", "notify", "persistent_notification", "hassio"]
+    assert m["after_dependencies"] == ["mqtt", "automation", "sun", "notify", "persistent_notification", "hassio",
+                                       "input_boolean", "counter"]  # helper states exist when old switches import
 
 
 def test_versions_agree():

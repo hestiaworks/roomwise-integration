@@ -1,8 +1,8 @@
 """Reading the old automations at setup, and the Motion light end to end.
 
 `automations.yaml` (in `tmp_path`) holds scrubbed motion-light blueprint automations, a
-wall-switch blueprint one ("Kitchen Switch") and a raw one, all with made-up ids. At
-Task 13 the wall switch is left alone (its import is Task 22, which makes the count 5).
+wall-switch blueprint one ("Kitchen Switch") and a raw one, all with made-up ids. All but
+the raw one come in.
 """
 
 from dataclasses import replace
@@ -63,8 +63,8 @@ def _configs(hallway_device: str) -> list[dict]:
         {"id": IDS["kitchen_switch"], "alias": "Kitchen Switch", "mode": "queued",
          "use_blueprint": {"path": SWITCH, "input": {
              "action_topic": "zigbee2mqtt/Kitchen Switch/action",
-             "double_payload_1": "double_left", "cycle_light_1": "light.kitchen_led",
-             "cycle_direction_1": "input_boolean.kitchen_led_helper",
+             "button_1_double_payload": "double_left", "button_1_cycle_light": "light.kitchen_led",
+             "button_1_cycle_direction": "input_boolean.kitchen_led_helper",
          }}},
         {"id": IDS["raw"], "alias": "Something Else", "triggers": [], "actions": []},
     ]
@@ -124,19 +124,19 @@ async def enable_raw(rw, name: str) -> None:
 
 async def test_import_creates_switched_off_automations(hass, rw_with_old):
     names = sorted(a.name for a in rw_with_old.config.automations.values())
-    assert names == ["Hallway light", "Hallway light 2", "Kitchen motion", "Toilet light"]
+    assert names == ["Hallway light", "Hallway light 2", "Kitchen motion", "Kitchen switch", "Toilet light"]
     assert not any(a.enabled for a in rw_with_old.config.automations.values())
 
 
 async def test_import_runs_once_per_old_automation(hass, hass_storage, rw_with_old):
     rw = await reload(hass)
-    assert len(rw.config.automations) == 4
-    assert len(hass_storage["roomwise"]["data"]["automations"]) == 4
+    assert len(rw.config.automations) == 5
+    assert len(hass_storage["roomwise"]["data"]["automations"]) == 5
 
 
-async def test_imported_ids_are_remembered_but_not_the_wall_switch(hass, hass_storage, rw_with_old):
-    recognised = {IDS[k] for k in ("toilet", "hallway", "hallway_2", "kitchen_motion")}
-    assert rw_with_old.config.imported == recognised        # the switch waits for its importer (Task 22)
+async def test_imported_ids_are_remembered_but_not_the_raw_one(hass, hass_storage, rw_with_old):
+    recognised = {IDS[k] for k in ("toilet", "hallway", "hallway_2", "kitchen_motion", "kitchen_switch")}
+    assert rw_with_old.config.imported == recognised
     assert set(hass_storage["roomwise"]["data"]["imported"]) == recognised
 
 
