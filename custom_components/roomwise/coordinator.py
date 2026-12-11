@@ -286,11 +286,20 @@ class RoomwiseCoordinator:
         configs = [c for c in configs if str(c.get("id", "")) not in self.config.imported]
         if not configs:
             return []
-        found = importer.import_all(
-            configs, self._automation_entities(), self._area_of, self._expand,
-            self.config.house, {},  # topic_to_device: from zigbee.py once it exists (Task 21)
-            self._helper_states(configs),
-        )
+        entity_of, helpers = self._automation_entities(), self._helper_states(configs)
+        found: list[Imported] = []
+        for config in configs:
+            # One at a time: an old automation in a shape Roomwise doesn't expect is skipped (and
+            # not recorded, so it is tried again once fixed); the others still come in.
+            try:
+                found += importer.import_all(
+                    [config], entity_of, self._area_of, self._expand,
+                    self.config.house, {},  # topic_to_device: from zigbee.py once it exists (Task 21)
+                    helpers,
+                )
+            except Exception:  # noqa: BLE001 - a bad old automation must never stop Roomwise
+                _LOGGER.exception("Could not import the old automation %s (%s); left as it is",
+                                  config.get("alias"), config.get("id"))
         for imp in found:
             a = imp.automation
             aid, n = a.id, 2

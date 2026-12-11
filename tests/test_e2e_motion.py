@@ -203,6 +203,21 @@ async def test_a_broken_automations_file_does_not_stop_roomwise(hass, hass_stora
     assert rw is not None and rw.config.automations == {}
 
 
+async def test_a_malformed_old_automation_is_skipped_and_retried_later(hass, hass_storage, freezer, tmp_path):
+    hass.config.config_dir = str(tmp_path)
+    er.async_get(hass).async_get_or_create("automation", "automation", "1000000000201", suggested_object_id="bad")
+    er.async_get(hass).async_get_or_create("automation", "automation", "1000000000202", suggested_object_id="good")
+    bad = {"id": "1000000000201", "alias": "Bad Light", "use_blueprint": {"path": MOTION, "input": {
+        "motion_entities": ["binary_sensor.bad_presence"], "clear_delay": "soon"}}}      # not a number
+    good = {"id": "1000000000202", "alias": "Good Light", "use_blueprint": {"path": MOTION, "input": {
+        "motion_entities": ["binary_sensor.good_presence"]}}}
+    (tmp_path / "automations.yaml").write_text(yaml.safe_dump([bad, good], sort_keys=False))
+    freezer.move_to(T0)
+    rw = await start(hass)
+    assert [a.name for a in rw.config.automations.values()] == ["Good light"]
+    assert rw.config.imported == {"1000000000202"}                          # the bad one is tried again next start
+
+
 async def test_import_leaves_the_old_automations_and_file_alone(hass, rw_with_old, tmp_path):
     before = (tmp_path / "automations.yaml").read_text()
     await reload(hass)
