@@ -46,6 +46,8 @@ GENTLE = "cover.living_room_curtains_gentle"
 GC = "gentle_curtains_living_room"
 ENTRY_ID = "01JGENTLE00000000000000001"
 WAKE = "wake_up"
+OLD = "cover.living_room_sunrise"   # the old module's gentle cover ("<room> <gentle name>")
+PARKED = f"{OLD}_gentle_cover"
 
 
 # --- The house: two curtains in the living room --------------------------------------------
@@ -186,6 +188,8 @@ async def _old_module_room(hass):
                             minor_version=5, data={"name": "Living Room", "covers": [LEFT, RIGHT]},
                             options=GENTLE_OPTIONS)
     entry.add_to_hass(hass)
+    er.async_get(hass).async_get_or_create("cover", "gentle_cover", ENTRY_ID, suggested_object_id="living_room_sunrise",
+                                           config_entry=entry)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     return entry
@@ -254,11 +258,36 @@ def test_line_names_a_close_curve_that_is_not_even_and_an_own_curve():
     assert RECIPES["gentle_curtains"].line(form, {}) == "Opens over *20 min*, own curve · closes over *8 min*, slow start"
 
 
-def test_tile_and_describe():
+def test_tile_and_describe_as_drawn():
     r = RECIPES["gentle_curtains"]
-    assert [p.text for p in r.tile()] == ["Curtains", "open over", "20 min", "· close over", "10 min", "gently"]
-    assert [p.text for p in r.describe(gentle_auto().recipe.form, {LEFT: "Left", RIGHT: "Right"})] == [
-        "Left, Right", "open over", "20 min", "· close over", "10 min", "gently"]
+    assert [(p.text, p.cls) for p in r.tile()] == [
+        ("curtains", "chip ph"), ("open over", "w"), ("20 min", "chip num"),
+        ("in short moves, slow at first · close over", "w"), ("10 min", "chip num")]
+    form = {**gentle_auto().recipe.form, "covers": [{"entity": LEFT, "variant": "gentle"}]}
+    assert [p.text for p in r.describe(form, {LEFT: "Living Room Curtains"})] == [
+        "Living Room Curtains", "open over", "20 min", "in short moves, slow at first · close over", "10 min", "evenly"]
+    form = {**form, "open_min": 30, "open_curve": "even", "close_curve": "slow_start"}
+    assert [p.text for p in r.describe(form, {})][2:] == [
+        "30 min", "in short moves, evenly · close over", "10 min", "slow at first"]
+
+
+def test_open_and_close_branches_as_drawn():
+    from custom_components.roomwise import blocks as registry
+    from custom_components.roomwise.model import Known, validate_rows
+    rows = rows_of(gentle_auto(), HouseSettings())
+    move = rows[1]
+    assert {k: [(x.id, x.kind, x.action) for x in v] for k, v in move.branches.items()} == {
+        "open": [("gentle.open", "then", None)], "close": [("gentle.close", "then", None)]}
+    known = Known(frozenset({LEFT, RIGHT}), {k: b.outcomes for k, b in registry.REGISTRY.items()})
+    assert validate_rows(rows, known) == []
+
+
+def test_a_move_runs_its_direction_branch():
+    from .test_gentle_block import gentle_asked
+    a = gentle_auto()
+    a = replace(a, recipe=None, rows=rows_of(a, HouseSettings()))
+    r = run(a, [gentle_asked("close", T0, from_pos=100)])
+    assert outcomes(r) == ["close"]
 
 
 # --- The block's new asks: through the cover_asked lane, and stopping ----------------------
@@ -278,7 +307,7 @@ def test_block_matches_cover_asked_only_for_an_ask():
 def test_asked_to_stop_ends_the_move_and_sends_nothing():
     from .test_gentle_block import GM, gentle_asked
     r = run(GM, [gentle_asked("open", T0, from_pos=0), _asked({STOP: "Asked to stop"}, T0 + timedelta(minutes=3))])
-    assert outcomes(r) == ["stepped_aside"]
+    assert outcomes(r) == ["open", "stepped_aside"]
     assert [c[2]["position"] for c in cmds(r)] == [6]                                   # only the first step went out
     assert log(r)[-1].sentence == "Gentle move stopped: asked to stop."
 
@@ -293,7 +322,7 @@ def test_a_stop_for_one_of_its_curtains_ends_the_move():
     from .test_gentle_block import GM, gentle_asked
     r = run(GM, [gentle_asked("open", T0, from_pos=0),
                  Feed(T0 + timedelta(minutes=1), Input("state", entity=LEFT, data={STOP: "A step failed"}))])
-    assert outcomes(r) == ["stepped_aside"]
+    assert outcomes(r) == ["open", "stepped_aside"]
     assert log(r)[-1].sentence == "Gentle move stopped: a step failed."
 
 
@@ -465,6 +494,17 @@ async def test_import_leaves_the_old_entry_as_it_is(hass, rw_gentle_import, gent
     assert dict(entry.options) == GENTLE_OPTIONS
 
 
+def test_import_parity_with_gentle_cover_defaults():
+    base = {"entry_id": "e1", "title": "Den", "data": {"covers": ["cover.a", "cover.b"]}}
+    [imp] = gentle_cover_imports([{**base, "options": {}}], lambda title, covers: None)
+    form = imp.automation.recipe.form
+    assert form["tilt_gentle"] is False                                   # gentle_cover's default
+    assert [c["entity"] for c in form["covers"]] == ["cover.a", "cover.b"]   # no choice: all of them
+    [imp] = gentle_cover_imports([{**base, "options": {"gentle_covers": []}}], lambda title, covers: None)
+    assert imp.automation.recipe.form["covers"] == []                        # an explicit none is kept
+    assert gentle_cover_imports([{**base, "options": {"gentle_enabled": False}}], lambda t, c: None) == []
+
+
 def test_import_pure_presets_by_name_and_room_from_covers():
     entries = [{"entry_id": "e1", "title": "Den", "data": {"covers": ["cover.a"]},
                 "options": {"open_curve": PRESETS[OPEN]["hold_then_open"], "close_curve": PRESETS[CLOSE]["slow_start"],
@@ -517,7 +557,8 @@ async def test_entry_found_enabled_at_start_pauses(hass, rw_gentle_import, gentl
 
 async def test_reenabled_entry_stops_a_move_in_flight(hass, rw_gentle_import, gentle_cover_entry, freezer):
     await async_enable(hass, rw_gentle_import.coordinator, GC, turn_old_off=True)
-    await hass.services.async_call("cover", "open_cover", {"entity_id": GENTLE}, blocking=True)
+    await hass.async_block_till_done()
+    await hass.services.async_call("cover", "open_cover", {"entity_id": OLD}, blocking=True)   # it has the old id now
     await hass.config_entries.async_set_disabled_by(ENTRY_ID, None)
     await hass.async_block_till_done()
     freezer.tick(timedelta(minutes=30))
@@ -584,3 +625,79 @@ async def test_disable_tries_every_old_one_before_raising(hass, rw_gentle_import
         await async_disable(hass, rt.coordinator, GC, turn_old_on=True)
     assert hass.config_entries.async_get_entry(ENTRY_ID).disabled_by is None   # tried after the failure
     assert not rt.config.automations[GC].enabled
+
+
+# --- The gentle cover keeps the old module's entity id ------------------------------------------
+
+def _ids(hass):
+    reg = er.async_get(hass)
+    return (reg.async_get_entity_id("cover", "roomwise", f"roomwise_gentle_{GC}"),
+            reg.async_get_entity_id("cover", "gentle_cover", ENTRY_ID))
+
+
+async def test_switch_over_takes_the_old_entity_id(hass, rw_gentle_import, gentle_cover_entry):
+    assert _ids(hass) == (GENTLE, OLD)
+    await async_enable(hass, rw_gentle_import.coordinator, GC, turn_old_off=True)
+    await hass.async_block_till_done()
+    assert _ids(hass) == (OLD, PARKED)
+    assert hass.states.get(OLD).attributes["automation_id"] == GC
+    assert rw_gentle_import.config.cover_ids == {GC: {"own": GENTLE, "old": OLD}}
+    await hass.services.async_call("cover", "open_cover", {"entity_id": OLD}, blocking=True)
+    assert len(positions(hass)) == 1                                  # the old id moves gently, via Roomwise
+
+
+async def test_takeover_survives_a_reload(hass, rw_gentle_import, gentle_cover_entry):
+    await async_enable(hass, rw_gentle_import.coordinator, GC, turn_old_off=True)
+    rt = await reload(hass)
+    assert _ids(hass) == (OLD, PARKED) and rt.config.cover_ids == {GC: {"own": GENTLE, "old": OLD}}
+    assert hass.states.get(OLD).state == "closed"
+
+
+async def test_switch_off_turning_the_room_on_gives_the_ids_back(hass, rw_gentle_import, gentle_cover_entry):
+    await async_enable(hass, rw_gentle_import.coordinator, GC, turn_old_off=True)
+    await async_disable(hass, rw_gentle_import.coordinator, GC, turn_old_on=True)
+    await hass.async_block_till_done()
+    assert _ids(hass) == (GENTLE, OLD) and rw_gentle_import.config.cover_ids == {}
+
+
+async def test_switch_off_leaving_the_room_off_keeps_the_ids(hass, rw_gentle_import, gentle_cover_entry):
+    await async_enable(hass, rw_gentle_import.coordinator, GC, turn_old_off=True)
+    await async_disable(hass, rw_gentle_import.coordinator, GC, turn_old_on=False)
+    await hass.async_block_till_done()
+    assert _ids(hass) == (OLD, PARKED)
+    await hass.config_entries.async_set_disabled_by(ENTRY_ID, None)   # then the room is turned on by hand
+    await hass.async_block_till_done()
+    assert _ids(hass) == (GENTLE, OLD)
+
+
+async def test_pause_gives_the_ids_back(hass, rw_gentle_import, gentle_cover_entry):
+    await async_enable(hass, rw_gentle_import.coordinator, GC, turn_old_off=True)
+    await hass.config_entries.async_set_disabled_by(ENTRY_ID, None)
+    await hass.async_block_till_done()
+    assert rw_gentle_import.config.automations[GC].paused_reason == "old_on"
+    assert _ids(hass) == (GENTLE, OLD) and rw_gentle_import.config.cover_ids == {}
+
+
+async def test_rollback_gives_the_ids_back(hass, rw_gentle_import, gentle_cover_entry):
+    rt = rw_gentle_import
+    hass.states.async_set("automation.old_curtains", "on", {"friendly_name": "Old curtains"})
+
+    async def ignore(call):
+        pass
+
+    hass.services.async_register("automation", "turn_off", ignore)
+    a = rt.config.automations[GC]
+    await rt.coordinator.async_put_automation(
+        replace(a, replaces=(*a.replaces, Replaced("automation", "automation.old_curtains", "Old curtains"))))
+    with pytest.raises(HomeAssistantError):
+        await async_enable(hass, rt.coordinator, GC, turn_old_off=True)
+    await hass.async_block_till_done()
+    assert _ids(hass) == (GENTLE, OLD) and rt.config.cover_ids == {}
+    assert hass.config_entries.async_get_entry(ENTRY_ID).disabled_by is None
+
+
+async def test_a_new_automation_keeps_its_own_id(hass, rw_gentle):
+    await async_disable(hass, rw_gentle.coordinator, GC, turn_old_on=True)
+    await async_enable(hass, rw_gentle.coordinator, GC, turn_old_off=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(GENTLE) is not None and rw_gentle.config.cover_ids == {}

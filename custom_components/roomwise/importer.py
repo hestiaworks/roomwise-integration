@@ -702,12 +702,14 @@ def _curve_of(curve: Any, direction: str) -> Any:
 
 def gentle_curtains_form(data: Mapping, options: Mapping) -> dict:
     """A gentle_cover room's settings as the Gentle curtains form. Its gentle curtain's own curtains
-    move gently; the room's normal curtain (full speed) has no counterpart here."""
-    covers = options.get("gentle_covers") or data.get("covers") or []
-    form: dict[str, Any] = {"covers": [{"entity": str(e), "variant": "gentle"} for e in covers]}
+    move gently; the room's normal curtain (full speed) has no counterpart here. A setting the room
+    leaves out is gentle_cover's default (tilt: off)."""
+    covers = _gentle_covers({"data": data, "options": options})
+    form: dict[str, Any] = {"covers": [{"entity": e, "variant": "gentle"} for e in covers]}
     for old, new in _GENTLE_KEYS.items():
         if options.get(old) is not None:
             form[new] = options[old]
+    form["tilt_gentle"] = bool(options.get("tilt_gentle", False))
     for direction in (OPEN, CLOSE):
         curve = _curve_of(options.get(f"{direction}_curve"), direction)
         if curve is not None:
@@ -726,8 +728,15 @@ def _room_key(entry: Mapping, area_of: Callable[[str, list[str]], str | None]) -
 
 
 def _gentle_covers(entry: Mapping) -> list[str]:
+    """The curtains the room's gentle curtain moves (its own choice, even none; else all of them)."""
     options, data = entry.get("options") or {}, entry.get("data") or {}
-    return [str(e) for e in options.get("gentle_covers") or data.get("covers") or []]
+    covers = options.get("gentle_covers", data.get("covers"))
+    return [str(e) for e in covers or ()]
+
+
+def _has_gentle(entry: Mapping) -> bool:
+    """The room has a gentle curtain (gentle_cover lets a room switch it off)."""
+    return (entry.get("options") or {}).get("gentle_enabled", True) is not False
 
 
 def _slug(text: str) -> str:
@@ -736,10 +745,13 @@ def _slug(text: str) -> str:
 
 def gentle_cover_imports(entries: list[Mapping], area_of: Callable[[str, list[str]], str | None]) -> list[Imported]:
     """Each gentle_cover room (`{entry_id, title, data, options}`) as a Gentle curtains automation in
-    its area (`area_of(title, curtains)`), switched off, replacing that entry."""
+    its area (`area_of(title, curtains)`), switched off, replacing that entry. A room whose gentle
+    curtain is switched off has nothing gentle to move over: it is left to gentle_cover."""
     out: list[Imported] = []
     taken: set[str] = set()
     for entry in entries:
+        if not _has_gentle(entry):
+            continue
         entry_id, title = str(entry["entry_id"]), str(entry.get("title") or "")
         area = area_of(title, _gentle_covers(entry))
         form = gentle_curtains_form(entry.get("data") or {}, entry.get("options") or {})

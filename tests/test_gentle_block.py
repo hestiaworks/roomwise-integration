@@ -71,7 +71,7 @@ def with_covers(gm, pairs, **more):
 
 def test_registered_with_its_outcomes():
     assert blocks.REGISTRY["gentle_move"] is GENTLE_MOVE
-    assert GENTLE_MOVE.outcomes == ("done", "stepped_aside")
+    assert GENTLE_MOVE.outcomes == ("open", "close", "done", "stepped_aside")
     assert GM.watches({}) == frozenset({LEFT, RIGHT})
 
 
@@ -88,7 +88,7 @@ def test_each_step_comes_on_its_timer_and_the_last_is_done():
     feeds = [gentle_asked("open", T0, from_pos=0)] + [timer("next", T0 + s(x)) for x in (450, 600, 750, 900, 1050, 1200)]
     r = run(GM, feeds)
     assert [c[2]["position"] for c in cmds(r)] == [6, 14, 25, 39, 56, 77, 100]
-    assert outcomes(r) == ["done"] and timers(r) == {} and memory(r) == {}
+    assert outcomes(r) == ["open", "done"] and timers(r) == {} and memory(r) == {}
 
 
 def test_memory_holds_the_plan():
@@ -125,7 +125,7 @@ def test_normal_variant_moves_at_once():
 def test_only_normal_curtains_is_done_at_once():
     r = run(with_covers(GM, [("cover.left", "normal")]), [gentle_asked("open", T0, from_pos=0)])
     assert cmds(r) == [("set_cover_position", ("cover.left",), {"position": 100})]
-    assert outcomes(r) == ["done"] and timers(r) == {}
+    assert outcomes(r) == ["open", "done"] and timers(r) == {}
 
 
 def test_by_tilt_normal_curtains_move_gently_too():
@@ -150,39 +150,39 @@ def test_a_curtain_that_cannot_say_where_it_is_is_left_out():
     r = run(GM, [gentle_asked("open", T0, at={LEFT: 0}), ])
     assert cmds(r) == [("set_cover_position", (LEFT,), {"position": 6})]
     r = run(GM, [gentle_asked("open", T0)])
-    assert cmds(r) == [] and outcomes(r) == ["done"]
+    assert cmds(r) == [] and outcomes(r) == ["open", "done"]
 
 
 def test_someone_else_moves_it_steps_aside():
     r = run(GM, [gentle_asked("open", T0, from_pos=0), other_command(T0 + m(3))])
-    assert outcomes(r) == ["stepped_aside"] and timers(r) == {}
+    assert outcomes(r) == ["open", "stepped_aside"] and timers(r) == {}
     assert memory(r) == {}
     assert any(line.key and "stopped" in line.what for line in log(r))
 
 
 def test_a_command_to_another_curtain_is_ignored():
     r = run(GM, [gentle_asked("open", T0, from_pos=0), other_command(T0 + m(3), entity="cover.office")])
-    assert outcomes(r) == [] and "next" in timers(r)
+    assert outcomes(r) == ["open"] and "next" in timers(r)
 
 
 def test_settling_off_its_path_after_the_grace_steps_aside():
     assert (SETTLE_TOLERANCE, SETTLE_GRACE_S) == (10, 30)
     sent = [gentle_asked("open", T0, from_pos=0)]
     # Within the grace, a far report is still the controller catching up.
-    assert outcomes(run(GM, sent + [reports(LEFT, 40, T0 + s(20))])) == []
+    assert outcomes(run(GM, sent + [reports(LEFT, 40, T0 + s(20))])) == ["open"]
     # Late report of where it was, on the way, arrived, a little past: ours.
     for pos in (0, 3, 6, 16):
-        assert outcomes(run(GM, sent + [reports(LEFT, pos, T0 + s(60))])) == [], pos
+        assert outcomes(run(GM, sent + [reports(LEFT, pos, T0 + s(60))])) == ["open"], pos
     # Moving still: not judged.
-    assert outcomes(run(GM, sent + [reports(LEFT, 40, T0 + s(60), state="opening")])) == []
+    assert outcomes(run(GM, sent + [reports(LEFT, 40, T0 + s(60), state="opening")])) == ["open"]
     r = run(GM, sent + [reports(LEFT, 40, T0 + s(60))])
-    assert outcomes(r) == ["stepped_aside"] and timers(r) == {}
+    assert outcomes(r) == ["open", "stepped_aside"] and timers(r) == {}
 
 
 def test_a_new_ask_replaces_the_running_move():
     r = run(GM, [gentle_asked("open", T0, from_pos=0), gentle_asked("close", T0 + m(1), from_pos=6)])
     # The open move is replaced, not stepped aside; 6 → 0 is one short step, done at once.
-    assert outcomes(r) == ["done"]
+    assert outcomes(r) == ["open", "close", "done"]
     assert cmds(r)[-1] == ("set_cover_position", (LEFT, RIGHT), {"position": 0})
 
 

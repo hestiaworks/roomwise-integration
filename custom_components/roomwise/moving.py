@@ -8,6 +8,11 @@ ones back on. An old one turned on again while its replacement is on pauses the 
 Each `Replaced.kind` is one entry in `KINDS`: an HA automation (on / off), or a room of the
 `gentle_cover` module (its config entry enabled / disabled; Roomwise never removes it).
 
+A room moved over keeps its entity id: once its entry is disabled, the old gentle cover's entity
+id goes to Roomwise's gentle cover (the old one is parked at `<id>_gentle_cover`), so panels,
+HomeKit and scenes still call the same cover. Turning the room back on — a rollback, switching
+off with the old one on again, or a pause — gives the ids back first.
+
 With several old ones, switching on is all or nothing: if one can't be turned off, those already
 turned off are turned back on, and all are checked again right before Roomwise goes on.
 """
@@ -28,11 +33,14 @@ from homeassistant.config_entries import (
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Context, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
 from .activity import Entry
 from .blocks.base import Link
+from .const import DOMAIN
+from .gentle.mover import cover_unique_id
 from .model import Automation, Replaced
 from .recipes import recovery
 
@@ -81,10 +89,53 @@ def _entry_is_on(hass: HomeAssistant, r: Replaced) -> bool:
 
 async def _entry_turn(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Automation,
                       r: Replaced, on: bool) -> None:
-    """A gentle_cover room disabled (its curtains stop moving: the entry unloads) or enabled again."""
+    """A gentle_cover room disabled (its curtains stop moving: the entry unloads), then its gentle
+    cover's entity id taken over; or the ids given back, then the room enabled again."""
+    if on:
+        await _give_back_ids(hass, coordinator, a, r)
     if hass.config_entries.async_get_entry(r.id) is None:
         return
     await hass.config_entries.async_set_disabled_by(r.id, None if on else ConfigEntryDisabler.USER)
+    if not on:
+        await _take_ids(hass, coordinator, a, r)
+
+
+PARKED = "_gentle_cover"  # the old gentle cover's entity id while Roomwise's has taken it
+
+
+async def _take_ids(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Automation, r: Replaced) -> None:
+    """Roomwise's gentle cover takes the old one's entity id; the old one is parked beside it."""
+    reg = er.async_get(hass)
+    old = reg.async_get_entity_id("cover", GENTLE_COVER, r.id)
+    own = reg.async_get_entity_id("cover", DOMAIN, cover_unique_id(a.id))
+    if old is None or own is None or a.id in coordinator.config.cover_ids:
+        return
+    # saved before renaming: a restart or a failure in between still knows what to give back
+    coordinator.config.cover_ids[a.id] = {"own": own, "old": old}
+    await coordinator.config.async_save()
+    reg.async_update_entity(old, new_entity_id=f"{old}{PARKED}")
+    reg.async_update_entity(own, new_entity_id=old)
+    _LOGGER.info("%s: its gentle cover is now %s (the old one is parked at %s%s)", a.name, old, old, PARKED)
+
+
+async def _give_back_ids(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Automation,
+                         r: Replaced) -> None:
+    """Roomwise's gentle cover back to its own entity id first, then the old one back to its id.
+    Each step is tried (a failure is logged): the old room must get its id whatever happens."""
+    ids = coordinator.config.cover_ids.pop(a.id, None)
+    if ids is None:
+        return
+    reg = er.async_get(hass)
+    for platform, unique, wanted in (("roomwise", cover_unique_id(a.id), ids["own"]),
+                                     (GENTLE_COVER, r.id, ids["old"])):
+        current = reg.async_get_entity_id("cover", DOMAIN if platform == "roomwise" else platform, unique)
+        if current is None or current == wanted:
+            continue
+        try:
+            reg.async_update_entity(current, new_entity_id=wanted)
+        except Exception:  # noqa: BLE001 - the next rename is still tried
+            _LOGGER.exception("%s: could not give %s back its entity id %s", a.name, current, wanted)
+    await coordinator.config.async_save()
 
 
 GENTLE_COVER = "gentle_cover"
@@ -186,6 +237,8 @@ async def _pause(coordinator: RoomwiseCoordinator, a: Automation, r: Replaced) -
     if current is None or not current.enabled:
         return
     await coordinator.async_switch_off(a.id, paused_reason=OLD_ON)
+    if r.kind == GENTLE_COVER:  # the room is back: its gentle cover gets its entity id again
+        await _give_back_ids(coordinator.hass, coordinator, a, r)
     sentence = (f"‘{r.name}’ was turned on again in Home Assistant. "
                 f"{a.name} is paused so the two never run together.")
     _LOGGER.warning("%s", sentence)
@@ -233,6 +286,13 @@ def watch_old(hass: HomeAssistant, coordinator: RoomwiseCoordinator) -> Callable
             return
         for a, r in _replacing(coordinator, GENTLE_COVER, entry.entry_id):
             hass.async_create_task(_pause(coordinator, a, r))
+        # a room enabled by hand after Roomwise's one was switched off: its ids go back too
+        for a in list(coordinator.config.automations.values()):
+            if a.enabled or a.id not in coordinator.config.cover_ids:
+                continue
+            for r in a.replaces:
+                if (r.kind, r.id) == (GENTLE_COVER, entry.entry_id):
+                    hass.async_create_task(_give_back_ids(hass, coordinator, a, r))
 
     unsubs = (hass.bus.async_listen(EVENT_STATE_CHANGED, _changed, event_filter=_is_automation),
               async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, _entry_changed))

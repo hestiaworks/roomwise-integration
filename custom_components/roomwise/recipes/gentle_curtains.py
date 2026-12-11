@@ -10,8 +10,9 @@ Form: `covers` — `[{entity, variant: "gentle"|"normal"}]`; `open_min`, `open_c
 `scale` (how the room counts: `open_is_100` or `closed_is_100`).
 
 Rows: `gentle.when` (the gentle cover is asked to move: `cover_asked`) and `gentle.move` (the
-Gentle move block, which sends the steps itself). Its outcomes (`done`, `stepped_aside`) lead to
-nothing here; a custom copy can hang rows under them.
+Gentle move block, which sends the steps itself), with the branches drawn under it: `open` →
+`gentle.open`, `close` → `gentle.close` — THEN rows with no action of their own (the block moves
+the curtains; the rows say which way). `done` and `stepped_aside` lead to nothing here.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from . import Field, RecipeDef, register
 
 ID = "gentle_curtains"
 WHEN, MOVE = "gentle.when", "gentle.move"
+OPEN_ROW, CLOSE_ROW = "gentle.open", "gentle.close"  # the branches drawn under the move
 NAME = "Gentle curtains"
 
 FIELDS = (
@@ -52,7 +54,10 @@ def build(form: Mapping, house: HouseSettings, name: str = "") -> tuple[Row, ...
     settings["covers"] = [dict(c) if isinstance(c, Mapping) else c for c in form.get("covers") or ()]
     return (
         Row(WHEN, "when", triggers=(Trigger("cover_asked"),)),
-        Row(MOVE, "block", block="gentle_move", settings=settings),
+        Row(MOVE, "block", block="gentle_move", settings=settings, branches={
+            "open": (Row(OPEN_ROW, "then"),),
+            "close": (Row(CLOSE_ROW, "then"),),
+        }),
     )
 
 
@@ -84,14 +89,24 @@ def _curtains(form: Mapping, names: Mapping[str, str]) -> str:
     return ", ".join(out) or "Curtains"
 
 
+_HOW = {"slow_start": "slow at first", "even": "evenly", "hold_then_open": "after a pause"}
+
+
+def _how(value) -> str:
+    return _HOW.get(value, value.replace("_", " ")) if isinstance(value, str) else "along its own curve"
+
+
 def describe(form: Mapping, names: Mapping[str, str]) -> list[Part]:
+    """"Living Room Curtains open over 20 min in short moves, slow at first · close over 10 min evenly"."""
     return [C(_curtains(form, names), "lt"), W("open over"), C(_min(_v(form, "open_min")), "num"),
-            W("· close over"), C(_min(_v(form, "close_min")), "num"), W("gently")]
+            W(f"in short moves, {_how(_v(form, 'open_curve'))} · close over"),
+            C(_min(_v(form, "close_min")), "num"), W(_how(_v(form, "close_curve")))]
 
 
 def tile() -> list[Part]:
-    return [P("Curtains"), W("open over"), C(_min(DEFAULTS["open_min"]), "num"), W("· close over"),
-            C(_min(DEFAULTS["close_min"]), "num"), W("gently")]
+    return [P("curtains"), W("open over"), C(_min(DEFAULTS["open_min"]), "num"),
+            W(f"in short moves, {_how(DEFAULTS['open_curve'])} · close over"),
+            C(_min(DEFAULTS["close_min"]), "num")]
 
 
 RECIPE = register(RecipeDef(ID, NAME, 1, FIELDS, build, describe, line, tile))

@@ -25,6 +25,11 @@ from .block import COMMANDED, SET_POSITION, STOP
 COVER = "cover"
 
 
+def cover_unique_id(automation_id: str) -> str:
+    """The unique id of a Gentle curtains automation's own cover entity."""
+    return f"roomwise_gentle_{automation_id}"
+
+
 def member_position(state: State | None) -> float | None:
     """A real curtain's reported position, or None when it has none."""
     if state is None:

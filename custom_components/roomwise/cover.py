@@ -29,7 +29,7 @@ from .coordinator import RoomwiseCoordinator
 from .engine import RunState
 from .gentle import block as gentle
 from .gentle.curve import OPEN
-from .gentle.mover import member_position
+from .gentle.mover import cover_unique_id, member_position
 from .model import Automation, Row
 from .recipes import gentle_curtains
 
@@ -38,10 +38,6 @@ BASE_FEATURES = (CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntit
 TILT_FEATURES = (CoverEntityFeature.OPEN_TILT | CoverEntityFeature.CLOSE_TILT | CoverEntityFeature.STOP_TILT
                  | CoverEntityFeature.SET_TILT_POSITION)
 ASKED_TO_STOP = "Asked to stop"
-
-
-def unique_id(automation_id: str) -> str:
-    return f"roomwise_gentle_{automation_id}"
 
 
 def _is_gentle(a: Automation) -> bool:
@@ -75,7 +71,7 @@ class RoomwiseGentleCover(CoverEntity):
         self._coordinator = coordinator
         self.automation_id = automation_id
         a = coordinator.config.automations[automation_id]
-        self._attr_unique_id = unique_id(automation_id)
+        self._attr_unique_id = cover_unique_id(automation_id)
         self._attr_name = f"{coordinator.area_name(a)} Curtains · gentle"
         self._members: tuple[str, ...] = ()
         self._members_unsub: CALLBACK_TYPE | None = None

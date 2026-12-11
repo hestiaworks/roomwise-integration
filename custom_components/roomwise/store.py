@@ -1,7 +1,7 @@
 """Everything Roomwise remembers across restarts, in three Home Assistant stores.
 
 - `roomwise`: house settings, per-light overrides, automations, imported ids,
-  gentle-cover rooms. Saved at once on every change from the page.
+  gentle-cover rooms, the entity ids a gentle cover took over. Saved at once on every change from the page.
 - `roomwise.runtime`: block memory, timers and pending actions per automation,
   holds, light steps, `last_seen`, `clean_stop`. Saved a second after a change;
   at once (awaited) when a long timer is set or Home Assistant stops.
@@ -82,6 +82,9 @@ class ConfigStore:
         self.automations: dict[str, Automation] = {}
         self.imported: set[str] = set()
         self.gentle_rooms: dict[str, str] = {}
+        # automation id → {"own": its gentle cover's own entity id, "old": the gentle_cover entity id
+        # it took over at the switch-over}
+        self.cover_ids: dict[str, dict[str, str]] = {}
 
     async def async_load(self) -> None:
         data = await self._store.async_load()
@@ -93,6 +96,7 @@ class ConfigStore:
         self.automations = {k: automation_from_dict(v) for k, v in (data.get("automations") or {}).items()}
         self.imported = set(data.get("imported") or ())
         self.gentle_rooms = dict(data.get("gentle_rooms") or {})
+        self.cover_ids = {k: dict(v) for k, v in (data.get("cover_ids") or {}).items()}
 
     def _data(self) -> dict[str, Any]:
         return {
@@ -101,6 +105,7 @@ class ConfigStore:
             "automations": {k: automation_to_dict(a) for k, a in self.automations.items()},
             "imported": sorted(self.imported),
             "gentle_rooms": dict(self.gentle_rooms),
+            "cover_ids": {k: dict(v) for k, v in self.cover_ids.items()},
         }
 
     async def async_save(self) -> None:

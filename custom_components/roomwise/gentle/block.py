@@ -5,7 +5,8 @@ The move of gentle_cover 0.5.2 as a block. Asked (a `trigger` whose data says `t
 before the first command and never revised — and sends each step on its timer `next`; curtains
 sharing a step get it in one command, so they stay together. Normal-variant curtains go to the
 target at once; asked by tilt (`tilt`: true, when `tilt_gentle` allows it) they move gently too.
-A new ask replaces the move. When the last step is sent the outcome is `done`.
+A new ask replaces the move. When a move starts the outcome is its direction (`open` or `close`,
+the branch the recipe draws); when the last step is sent it is `done`.
 
 It is asked through a `cover_asked` trigger (`matches`): the gentle cover entity and the `gentle`
 action send data with `to`, or `stop` (the move ends where it is; nothing more is sent).
@@ -166,7 +167,7 @@ def follow(moves: RoomMoves, owner: Hashable, before: Mapping, after: Mapping,
 
 class GentleMove:
     kind = "gentle_move"
-    outcomes: tuple[str, ...] = ("done", "stepped_aside")
+    outcomes: tuple[str, ...] = ("open", "close", "done", "stepped_aside")
 
     def watches(self, settings: Mapping) -> frozenset[str]:
         return frozenset(e for e, _ in _covers(settings))
@@ -245,10 +246,12 @@ class GentleMove:
             "plan": [[at, pos, ents] for at, groups in sorted(timeline.items()) for pos, ents in groups.items()],
             "started": ctx.now.isoformat(), "target": target, "direction": direction, "sent": 0, "at": {},
         }
+        asked_out = Outcome(direction)  # the move starts: its direction's branch runs
         if not timeline:
-            return Result({}, outcomes=(Outcome("done"),), commands=tuple(commands), cancel=(NEXT,), log=(line,))
+            return Result({}, outcomes=(asked_out, Outcome("done")), commands=tuple(commands), cancel=(NEXT,),
+                          log=(line,))
         res = self._advance(new, ctx)
-        return Result(res.memory, res.outcomes, tuple(commands) + res.commands, res.timers,
+        return Result(res.memory, (asked_out, *res.outcomes), tuple(commands) + res.commands, res.timers,
                       () if res.timers else (NEXT,), (line, *res.log))
 
     # --- stepping -------------------------------------------------------------------
