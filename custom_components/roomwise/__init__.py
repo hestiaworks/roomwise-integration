@@ -35,6 +35,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = RoomwiseCoordinator(hass, entry, config, runtime, history)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = Runtime(entry, config, runtime, history, coordinator)
     try:
+        await coordinator.async_import_old()  # at first setup and every start; new ones come in switched off
         await coordinator.async_start()
     except BaseException:
         # a failed setup is not unloaded: nothing of this entry may keep running

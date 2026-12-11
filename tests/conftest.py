@@ -9,8 +9,8 @@ Echo block from the engine tests registered for the test's length.
 from datetime import timedelta
 
 import pytest
-from homeassistant.core import HomeAssistant, ServiceCall
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.core import Context, HomeAssistant, ServiceCall
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.roomwise import blocks, runtime_of
 from custom_components.roomwise.blocks.base import Command, Result
@@ -172,6 +172,31 @@ async def start(hass: HomeAssistant):
 async def set_state(hass: HomeAssistant, entity_id: str, state: str, attrs=None, context=None) -> None:
     hass.states.async_set(entity_id, state, attrs, context=context)
     await hass.async_block_till_done()
+
+
+async def fire_time(hass: HomeAssistant) -> None:
+    """Time listeners due by the (frozen) clock run."""
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+
+async def turn_off_by_hand(hass: HomeAssistant, entity_id: str) -> None:
+    """Someone turns the light off in Home Assistant (a user's context)."""
+    old = hass.states.get(entity_id)
+    await set_state(hass, entity_id, "off", dict(old.attributes) if old else None, context=Context(user_id="someone"))
+
+
+async def reload(hass: HomeAssistant):
+    """Roomwise's entry reloaded; returns the new `Runtime`."""
+    rt = runtime_of(hass)
+    assert await hass.config_entries.async_reload(rt.entry.entry_id)
+    await hass.async_block_till_done()
+    return runtime_of(hass)
+
+
+async def restart_integration(hass: HomeAssistant):
+    """Roomwise stopped and started again (its stores as it left them); returns the new `Runtime`."""
+    return await reload(hass)
 
 
 async def fire_echo_off(hass: HomeAssistant, automation_id: str) -> None:

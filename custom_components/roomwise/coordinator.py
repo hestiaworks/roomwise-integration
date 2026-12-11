@@ -18,13 +18,15 @@ A held light turned off by hand drops all its holds, and each automation that
 held it is told (`by_hand=True`). Log lines become Activity entries; a run that
 acted without a line of its own gets one per command. At start, timers and timed
 actions that came due while Home Assistant was down fire first, in due order and
-marked late, then every automation gets `start`.
+marked late, then every automation gets `start`. Before that (every setup),
+`async_import_old` reads `automations.yaml` and adds what it recognises, switched off.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from datetime import date, datetime, timedelta
@@ -33,16 +35,22 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Context, Event, HomeAssistant, State, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_state_change_event
 from homeassistant.helpers.sun import get_astral_event_date
+from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 from homeassistant.util import dt as dt_util
+from homeassistant.util.yaml import load_yaml
 
-from . import engine, periods, recipes
+from . import engine, importer, periods, recipes
 from .activity import Entry, entry_of
 from .blocks.base import Command, Ctx, Link, LogLine, Reading
 from .engine import EngineInput, RunState
 from .holds import HoldBook
+from .importer import Imported
 from .house import HouseSettings, resolve
 from .model import Action, Automation, Row
 from .origin import OwnContexts, by_hand, classify
@@ -54,6 +62,8 @@ _LOGGER = logging.getLogger(__name__)
 LONG_TIMER = timedelta(seconds=60)  # a timer further off than this is saved at once
 LATE = "while Home Assistant was off"
 HOUSE_AREA = "House"
+AUTOMATIONS_FILE = "automations.yaml"
+HELPER_DOMAINS = ("input_boolean.", "counter.")
 _ON = ("light_on", "turn_on")
 _OFF = ("light_off", "turn_off")
 
@@ -258,6 +268,83 @@ class RoomwiseCoordinator:
         task = self.hass.async_create_task(coro)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+
+    # ---- the old automations --------------------------------------------------------------
+
+    async def async_import_old(self) -> list[Imported]:
+        """Old automations in `automations.yaml` that Roomwise recognises, added switched off.
+
+        Read only: the file and the old automations are left as they are. An old automation is
+        imported once (its id is kept in `ConfigStore.imported`; one Roomwise can't read yet is
+        not kept, so a later version picks it up). Seeds go into the runtime store."""
+        path = self.hass.config.path(AUTOMATIONS_FILE)
+        try:
+            configs = await self.hass.async_add_executor_job(_read_automations, path)
+        except HomeAssistantError as err:
+            _LOGGER.warning("Could not read %s, nothing imported: %s", path, err)
+            return []
+        configs = [c for c in configs if str(c.get("id", "")) not in self.config.imported]
+        if not configs:
+            return []
+        found = importer.import_all(
+            configs, self._automation_entities(), self._area_of, self._expand,
+            self.config.house, {},  # topic_to_device: from zigbee.py once it exists (Task 21)
+            self._helper_states(configs),
+        )
+        for imp in found:
+            a = imp.automation
+            aid, n = a.id, 2
+            while aid in self.config.automations:
+                aid, n = f"{a.id}_{n}", n + 1
+            self.config.automations[aid] = replace(a, id=aid)
+            self.config.imported.add(imp.ha_id)
+            for light, value in (imp.seed.get("lights") or {}).items():
+                self.runtime.lights[light] = dict(value)
+            if memory := imp.seed.get("memory"):
+                run = self.runtime.runs.get(aid, RunState.empty())
+                self.runtime.runs[aid] = replace(run, memory={**run.memory, **{k: dict(v) for k, v in memory.items()}})
+            _LOGGER.info("Imported %s as %s (switched off)%s", imp.alias, aid,
+                         f"; inputs ignored: {', '.join(imp.ignored_inputs)}" if imp.ignored_inputs else "")
+        if found:
+            await self.config.async_save()
+            await self.runtime.async_save_now()
+        return found
+
+    def _automation_entities(self) -> dict[str, str]:
+        """Old automation id (the registry's unique id) → its entity id."""
+        reg = er.async_get(self.hass)
+        return {e.unique_id: e.entity_id for e in reg.entities.values()
+                if e.domain == "automation" and e.platform == "automation"}
+
+    def _expand(self, target: dict) -> list[str]:
+        """A target (entities, devices, areas, floors, labels) as entity ids: those named first."""
+        selected = async_extract_referenced_entity_ids(self.hass, TargetSelection(target), expand_group=False)
+        named = target.get("entity_id") or []
+        named = [named] if isinstance(named, str) else [str(x) for x in named]
+        return [*named, *sorted((selected.referenced | selected.indirectly_referenced) - set(named))]
+
+    def _area_of(self, entity_ids: list[str]) -> str | None:
+        """The area most of these lights are in (their own area, else their device's)."""
+        ents, devs = er.async_get(self.hass), dr.async_get(self.hass)
+        found: list[str] = []
+        for eid in entity_ids:
+            entry = ents.async_get(eid)
+            if entry is None:
+                continue
+            area = entry.area_id
+            if area is None and entry.device_id and (device := devs.async_get(entry.device_id)) is not None:
+                area = device.area_id
+            if area is not None:
+                found.append(area)
+        return max(found, key=found.count) if found else None
+
+    def _helper_states(self, configs: list) -> dict[str, str]:
+        """Current states of the `input_boolean.*` / `counter.*` helpers the configs name."""
+        out: dict[str, str] = {}
+        for eid in _strings(configs):
+            if eid.startswith(HELPER_DOMAINS) and (state := self.hass.states.get(eid)) is not None:
+                out[eid] = state.state
+        return out
 
     # ---- changes from the page --------------------------------------------------------
 
@@ -523,6 +610,25 @@ class RoomwiseCoordinator:
             return HOUSE_AREA
         area = ar.async_get(self.hass).async_get_area(a.area_id)
         return area.name if area is not None else a.area_id
+
+
+def _read_automations(path: str) -> list[dict]:
+    """`automations.yaml` as a list of configs (none when the file is missing). In the executor."""
+    if not os.path.isfile(path):
+        return []
+    data = load_yaml(path)
+    return [c for c in data if isinstance(c, dict)] if isinstance(data, list) else []
+
+
+def _strings(value: Any) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        for v in value.values():
+            yield from _strings(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _strings(v)
 
 
 def _due(run: RunState, now: datetime) -> list[tuple[str, datetime]]:
