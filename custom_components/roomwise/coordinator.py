@@ -160,6 +160,7 @@ class RoomwiseCoordinator:
         self._stop_unsub: Callable[[], None] | None = None
         self._sun: dict[date, Sun] = {}
         self._stopped = False
+        self._catching_up = False  # restart catch-up running: no timer is armed
 
     @property
     def holds(self) -> HoldBook:
@@ -176,13 +177,23 @@ class RoomwiseCoordinator:
         self._rewatch()
         self._stop_unsub = self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._on_ha_stop)
         self._arm_period()
+        # Everything that came due while Home Assistant was down fires first, late, in one
+        # due order across automations; no timer is armed until it is done, or an overdue
+        # timer could fire on its own mid catch-up, not marked late.
         now = dt_util.utcnow()
-        for aid in list(self.config.automations):
-            run = self.runtime.runs.get(aid)
-            if run is not None:
-                for key in _due_keys(run, now):
-                    await self.async_run(aid, EngineInput("timer", key=key, late=True))
-            await self.async_run(aid, EngineInput("start"))
+        overdue = sorted(
+            (due, aid, key)
+            for aid in self.config.automations
+            for key, due in _due(self.runtime.runs.get(aid, RunState.empty()), now)
+        )
+        self._catching_up = True
+        try:
+            for _due_at, aid, key in overdue:
+                await self.async_run(aid, EngineInput("timer", key=key, late=True))
+            for aid in list(self.config.automations):
+                await self.async_run(aid, EngineInput("start"))
+        finally:
+            self._catching_up = False
         self._arm_timer()
         self.runtime.last_seen = dt_util.utcnow()
         await self.runtime.async_save_now()
@@ -350,7 +361,7 @@ class RoomwiseCoordinator:
                 self._spawn(self.async_run(aid, EngineInput("state", entity=eid, old=r_old, new=r_new, by_hand=hand)))
 
     def _arm_timer(self) -> None:
-        if self._stopped:
+        if self._stopped or self._catching_up:
             return
         dues = [engine.next_due(run) for aid, run in self.runtime.runs.items()
                 if (a := self.config.automations.get(aid)) is not None and a.enabled]
@@ -512,11 +523,15 @@ class RoomwiseCoordinator:
         return area.name if area is not None else a.area_id
 
 
+def _due(run: RunState, now: datetime) -> list[tuple[str, datetime]]:
+    """(key, due) of the timers and (not kept) timed actions due by `now`."""
+    out = [(k, t) for k, t in run.timers.items() if t <= now]
+    return out + [(k, p.due) for k, p in run.pending.items() if not p.kept and p.due <= now]
+
+
 def _due_keys(run: RunState, now: datetime) -> list[str]:
-    """Timer and (not kept) timed-action keys due by `now`, earliest first."""
-    due = [(t, k) for k, t in run.timers.items() if t <= now]
-    due += [(p.due, k) for k, p in run.pending.items() if not p.kept and p.due <= now]
-    return [k for _, k in sorted(due)]
+    """Keys due by `now`, earliest first."""
+    return [k for k, _ in sorted(_due(run, now), key=lambda kt: (kt[1], kt[0]))]
 
 
 def _long_timer_set(before: RunState, after: RunState, now: datetime) -> bool:

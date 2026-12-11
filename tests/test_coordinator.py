@@ -135,3 +135,27 @@ async def test_period_change_is_a_routine_line(hass, rw, freezer):
     await hass.async_block_till_done()
     day = [e for e in rw.history.entries(T0 - DAY, T0 + DAY) if e.what == "Day starts"]
     assert seen and day and not day[0].key
+
+
+async def test_catch_up_fires_every_overdue_timer_late_even_when_lights_are_slow(hass, hass_storage, freezer):
+    import asyncio
+
+    autos = tuple(echo_automation(f"echo_{x}", f"Echo {x.upper()}", f"binary_sensor.{x}") for x in "abc")
+    runtime_storage(hass_storage, automations=autos,
+                    timers={a.id: {"echo:late": T0 - m(3 - i)} for i, a in enumerate(autos)})
+    freezer.move_to(T0)
+    from .conftest import mock_services
+    mock_services(hass)
+    hass.states.async_set("light.a", "on", {"friendly_name": "Light A"})
+
+    async def slow_off(call):                                  # a real light answers after a few yields
+        for _ in range(3):
+            await asyncio.sleep(0)
+        hass.data["roomwise_test_calls"].append(call)
+        hass.states.async_set("light.a", "off", {"friendly_name": "Light A"}, context=call.context)
+
+    hass.services.async_register("light", "turn_off", slow_off)
+    rw = await start(hass)
+    lines = [e for e in rw.history.entries(T0 - DAY, T0 + DAY) if e.automation_id]
+    assert [e.automation_id for e in lines] == ["echo_a", "echo_b", "echo_c"]
+    assert all(e.key and e.why.endswith("while Home Assistant was off") for e in lines)
