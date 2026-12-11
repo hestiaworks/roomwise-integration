@@ -25,6 +25,7 @@ from . import blocks, periods, problems, recipes, sentence, trips
 from .activity import today_key
 from .blocks.humidity import LOOK_BACK_S, margin_of, samples_of
 from .blocks.pause import hhmm
+from .blocks.presence import _all_lights
 from .house import HouseSettings, own_keys
 from .model import Automation
 from .recipes import wall_switch
@@ -137,7 +138,7 @@ def _spark(samples, baseline: float, margin: float, now: datetime) -> tuple[str,
 def _live_of(co, a: Automation, rows, run, ctx, now: datetime, form: Mapping) -> dict:
     """The card's live part for an automation that is switched on."""
     out: dict[str, Any] = {"running": False, "held": False, "live": "", "live_sub": "", "short": "",
-                           "state": None, "dot": "on", "word": None, "spark": "", "spark_aria": "",
+                           "state": None, "dot": "on", "word": None, "idle": None, "spark": "", "spark_aria": "",
                            "hero": "", "hero_sub": "", "hero_cls": "", "facts": [], "extra": {}}
     picked = _primary(rows, run)
     if picked is None:
@@ -212,26 +213,54 @@ def _fan(out, co, a, row, mem, run, ctx, now, form, live) -> None:
         out["extra"] = {"clear": clear}
 
 
+def _seen(row, ctx, now: datetime) -> str:
+    """"someone there", "someone seen 2 min ago" (the last sensor to go clear), "nobody"."""
+    readings = [r for e in row.settings.get("sensors") or () if (r := ctx.states.get(e)) is not None]
+    if any(r.state == "on" for r in readings):
+        return "someone there"
+    last = max((r.changed for r in readings if r.changed is not None), default=None)
+    if last is None:
+        return "nobody"
+    mins = int((now - last).total_seconds() // 60)
+    return "someone seen just now" if mins < 1 else f"someone seen {mins} min ago" if mins < 60 else "nobody"
+
+
 def _presence(out, co, a, row, mem, run, ctx, now, form, live) -> None:
     if mem.get("paused") is not None:
         out.update(running=True, held=True, dot="warn", short="Left off by hand",
                    state=f"Left off by hand · {live['live_sub']}", word="someone there · light left off by hand")
     elif mem.get("lit"):
         pct = mem.get("pct")
-        out.update(running=True, word=f"lit {pct} %" if pct is not None else "lit")
-    elif out["live"] == "Off":
-        out["short"] = ""
+        seen = _seen(row, ctx, now)
+        out.update(running=True, word=(f"lit {pct} %" if pct is not None else "lit") + ("" if seen == "nobody" else f" · {seen}"))
+    else:
+        if out["live"] == "Off":
+            out["short"] = ""
+        lit = any((r := ctx.states.get(e)) is not None and r.state == "on" for e in _all_lights(row.settings))
+        seen = _seen(row, ctx, now)
+        out["idle"] = f"{'lit' if lit else 'dark'} · {'nobody' if seen.startswith('someone seen') else seen}"
 
 
 def _gentle(out, co, a, row, mem, run, ctx, now, form, live) -> None:
     if "gently" in out["live"]:
         out.update(running=True, state=f"{out['live']} · {out['live_sub']}", word=_first_lower(out["live"]))
+        return
+    # at rest: where the curtains are
+    said = {(ctx.states.get(c.get("entity")) or _NO_READING).state for c in form.get("covers") or () if isinstance(c, Mapping)}
+    if said == {"closed"}:
+        out["idle"] = "curtains closed"
+    elif said == {"open"}:
+        out["idle"] = "curtains open"
+    elif said & {"open", "closed"}:
+        out["idle"] = "curtains partly open"
 
 
 def _appliance(out, co, a, row, mem, run, ctx, now, form, live) -> None:
     if out["live"].startswith("Running since"):
         out.update(running=True, state=f"{out['live']} · {out['live_sub']}", word=_first_lower(out["live"]))
 
+
+_NO_READING = blocks.base.Reading("unknown")
 
 _HANDLERS = {"direction": _direction, "fan_rule": _fan, "presence_light": _presence, "gentle_move": _gentle,
              "appliance_cycle": _appliance}
@@ -296,18 +325,21 @@ def _card(co, a: Automation, rows, run, ctx, now: datetime) -> tuple[dict, dict]
     line = _line(a, form, rows, names)
     ran, today_n = _last_ran(co, a, now, ctx.tz)
     recipe = recipes.RECIPES[a.recipe.id].name if a.recipe is not None and a.recipe.id in recipes.RECIPES else "Your own steps"
-    card = {"id": a.id, "name": a.name, "recipe": recipe, "on": a.enabled, "old": old, "line": line,
-            "running": False, "live": "", "live_sub": "", "spark": "", "map": [], "quick": [], "short": "Off"}
-    live: dict[str, Any] = {"running": False, "state": None, "word": None, "dot": "on", "extra": {}}
+    card = {"id": a.id, "name": a.name, "recipe": recipe, "recipe_id": a.recipe.id if a.recipe is not None else None,
+            "on": a.enabled, "old": old, "line": line, "running": False, "held": False, "live": "", "live_sub": "",
+            "live_cls": "", "spark": "", "map": [], "quick": [], "short": "Off"}
+    live: dict[str, Any] = {"running": False, "held": False, "state": None, "word": None, "dot": "on", "extra": {}}
     if a.enabled:
         live = _live_of(co, a, rows, run, ctx, now, form)
         short = live["short"] if live["live"] not in ("", "Off") or live["running"] else ""
-        card.update(running=live["running"], live=live["live"], live_sub=live["live_sub"], spark=live["spark"],
+        card.update(running=live["running"], held=live["held"], live=live["live"], live_sub=live["live_sub"],
+                    live_cls=live["hero_cls"], spark=live["spark"],
                     spark_aria=live["spark_aria"], short=short or ran,
                     quick=quick(a, form, names))
         foot = ran or "Not run yet"
         if today_n and a.recipe is not None and a.recipe.id in ("staircase", "wall_switch"):
-            foot += f" · {today_n} {'times' if a.recipe.id == 'staircase' else 'presses'} today"
+            word = ("time", "times") if a.recipe.id == "staircase" else ("press", "presses")
+            foot += f" · {today_n} {word[today_n != 1]} today"
         card["foot"] = foot
         if a.recipe is not None and a.recipe.id == "wall_switch":
             card["map"] = [{"pos": p, "act": t} for p, t in wall_switch.map(form, names)]
@@ -340,9 +372,43 @@ def _chip(name: str, fan: bool = False) -> dict:
     return {"cls": "chip fn" if fan else "chip lt", "name": name}
 
 
-def _lane(a: Automation, form: Mapping, names: Mapping[str, str], room: str, h: HouseSettings) -> dict | None:
-    if a.recipe is None:
+_RUNS = ("light.", "fan.", "switch.")  # what Relations draws: what makes a light or a fan run
+
+
+def _own_lane(a: Automation, rows, names: Mapping[str, str], room: str) -> dict | None:
+    """Your own steps: what its WHEN rows watch → "Your own steps" → the lights and fans it switches."""
+    n = lambda e: names.get(e) or e  # noqa: E731
+    outs: list[str] = []
+    for r in _walk(rows):
+        if r.action is not None and r.action.kind in _SWITCHES:
+            outs += [t for t in r.action.targets if t.startswith(_RUNS) and t not in outs]
+    if not outs:
         return None
+    srcs, seen = [], set()
+    for when, _rest in sentence.lanes(rows):
+        for t in when.triggers:
+            key = t.entity or t.device_id or t.topic or t.kind
+            if key in seen:
+                continue
+            seen.add(key)
+            if t.kind == "button":
+                srcs.append(_node("button", n(t.device_id or t.topic or ""), " · ".join(x for x in (t.button, t.click) if x)))
+            elif t.entity:
+                cls = "sensor" if t.entity.startswith(("binary_sensor.", "sensor.")) else "event"
+                sub = {"on": "turns on", "off": "turns off"}.get(str(t.to), "changes")
+                srcs.append(_node(cls, n(t.entity), sub))
+            else:
+                srcs.append(_node("event", sentence._words(t.kind).capitalize(), t.at or ""))
+    return {"room": f"{room} · {a.name}", "srcs": srcs, "block": "Your own steps", "sub": f"{len(rows)} steps",
+            "outs": [_chip(n(e), not e.startswith("light.")) for e in outs], "open": a.id}
+
+
+_SWITCHES = ("light_on", "light_off", "toggle", "turn_on", "turn_off", "step")
+
+
+def _lane(a: Automation, form: Mapping, names: Mapping[str, str], room: str, h: HouseSettings, rows=()) -> dict | None:
+    if a.recipe is None:
+        return _own_lane(a, rows, names, room)
     n = lambda e: names.get(e) or e  # noqa: E731
     r = a.recipe.id
     srcs: list[dict] = []
@@ -382,7 +448,7 @@ def _lane(a: Automation, form: Mapping, names: Mapping[str, str], room: str, h: 
                 for e in [*(click or {}).get("targets", ()), *([click["light"]] if (click or {}).get("light") else [])]:
                     if e not in seen:
                         seen.append(e)
-        outs = [_chip(n(e)) for e in seen]
+        outs = [_chip(n(e), not e.startswith("light.")) for e in seen]  # a fan on a switch, too
     else:
         return None
     return {"room": f"{room} · {a.name}", "srcs": srcs, "block": block, "sub": sub, "outs": outs, "open": a.id}
@@ -403,18 +469,22 @@ def build_data(co, now: datetime) -> dict:
         rows = co.rows_of(a)
         card, live = _card(co, a, rows, runs.get(a.id), actx, now)
         room = co.area_name(a)
-        g = rooms.setdefault(room, {"room": room, "state": "", "cards": [], "_words": []})
+        g = rooms.setdefault(room, {"room": room, "state": "", "cards": [], "_words": [], "_idle": []})
         g["cards"].append(card)
         if live["word"]:
             g["_words"].append(live["word"])
+        if live.get("idle"):
+            g["_idle"].append(live["idle"])
         if a.enabled and live["state"]:
             now_rows.append({"id": a.id, "name": a.name, "room": room, "state": live["state"], "dot": live["dot"]})
         if a.enabled and (lane := _lane(a, recipes.effective_form(a, co.config.house), names_for(co, actx, rows), room,
-                                        co.config.house)):
+                                        co.config.house, rows)):
             relations.append(lane)
     areas = []
     for room, g in sorted(rooms.items(), key=lambda kv: kv[0] == "House"):
-        g["state"] = " · ".join(g.pop("_words")) or ("not about a room" if room == "House" else "")
+        # what is happening; else how the room is at rest ("dark · nobody"); the House is about no room
+        words, idle = g.pop("_words"), g.pop("_idle")
+        g["state"] = " · ".join(words or idle[:1]) or ("not about a room" if room == "House" else "")
         areas.append(g)
     period, until = _period_until(co, now, ctx)
     waiting = sum(1 for a in autos if a.enabled)

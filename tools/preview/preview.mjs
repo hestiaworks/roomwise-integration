@@ -93,12 +93,12 @@ for (const [name, ctx] of sizes) {
     const clipped = (el) => { for (let a = el.parentElement; a; a = a.parentElement) { const o = getComputedStyle(a).overflowX; if (o === "auto" || o === "scroll" || o === "hidden" || o === "clip") return a.closest(".bp") !== a; } return false; };
     const over = [...root.querySelectorAll("*")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > vw + 0.5 || r.left < -0.5) && !clipped(e); })
       .slice(0, 8).map((e) => `sticks out: ${e.tagName.toLowerCase()}.${[...e.classList].join(".")} ${Math.round(e.getBoundingClientRect().left)}…${Math.round(e.getBoundingClientRect().right)}`);
-    return { vw, scrollWidth: document.documentElement.scrollWidth, over, calls: window.PREVIEW_CALLS.map((c) => c.type) };
+    return { vw, scrollWidth: document.documentElement.scrollWidth, over, calls: window.PREVIEW_CALLS.map((c) => JSON.stringify(c)) };
   });
   await p.screenshot({ path: `${out}-${name}.png`, fullPage: true });
   console.log(name, `scrollWidth ${report.scrollWidth}`, `(screen ${report.vw})`);
   for (const line of report.over) console.log(" ", line);
-  if (report.calls.length) console.log("  calls:", report.calls.join(", "));
+  if (report.calls.length) for (const c of report.calls) console.log("  call", c);
   await context.close();
 }
 await browser.close();

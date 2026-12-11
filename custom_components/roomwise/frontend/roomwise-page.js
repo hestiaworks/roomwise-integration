@@ -1148,17 +1148,135 @@ class RoomwisePage extends HTMLElement {
     return `<div class="row tall"><span class="${cls}">${word}</span><div class="grow"><div>${esc(p.title)}</div><div class="sub">${esc(p.detail)}</div></div>${open}</div>`;
   }
 
+  // ---- Automations ----------------------------------------------------------------------------
+
   _automations() {
-    return "<main></main>";
+    const d = this._data;
+    const s = this._s;
+    const rooms = ["All", ...(d.areas || []).map((g) => g.room)];
+    const area = rooms.includes(s.area) ? s.area : "All";
+    const n = d.running_count || 0;
+    const filters = rooms.map((label) => `<button type="button" class="fbtn${label === area ? " on" : ""}" aria-pressed="${label === area}" data-act="area" data-v="${esc(label)}">${esc(label)}</button>`).join("");
+    const modes = ["List", "Relations"].map((m) => `<button class="${m === s.view ? "on" : ""}" aria-pressed="${m === s.view}" data-act="view" data-v="${m}">${m}</button>`).join("");
+    return `<main><div class="flt quiet" role="group" aria-label="Show">${filters}<button type="button" class="fbtn${s.run ? " on" : ""}" aria-pressed="${s.run}" data-act="run">● Running now · ${n}</button><span class="spacer"></span><div class="seg" role="group" aria-label="Show as">${modes}</div></div>${
+      s.view === "Relations" ? this._relations(area) : this._list(area)}</main>`;
   }
 
-  _settle() {}
+  _list(area) {
+    const groups = (this._data.areas || [])
+      .filter((g) => area === "All" || g.room === area)
+      .map((g) => ({ ...g, cards: this._s.run ? g.cards.filter((c) => c.running) : g.cards }))
+      .filter((g) => g.cards.length);
+    const empty = this._s.run ? `<div class="quiet-line"><b>Nothing running.</b></div>` : `<div class="quiet-line">No automations here yet.</div>`;
+    return `<section><div class="band">${groups.length ? groups.map((g) =>
+      `<div class="grp"><span>${esc(g.room)}</span><span class="gst">${esc(g.state)}</span></div>${g.cards.map((c) => this._row(c)).join("")}`).join("") : empty}</div></section>`;
+  }
 
-  _toggle(_id) {}
+  _row(c) {
+    const s = this._s;
+    const open = s.open === c.id;
+    const on = !!c.on;
+    // A light left off by hand is running (the filter counts it) but has no green bar.
+    const run = on && c.running && !c.held;
+    const line = (c.line || []).map((p) => `<span class="${esc(p.cls)}">${esc(p.text)}</span>`).join("");
+    const busy = s.busy === c.id ? " disabled" : "";
+    let html = `<div class="arow2${!on ? " isoff" : run ? " run" : ""}${open ? " isopen" : ""}">`
+      + `<button type="button" class="amain" aria-expanded="${open}" data-act="expand" data-v="${esc(c.id)}"><span class="l1"><b>${esc(c.name)}</b><small>${esc(c.recipe)}</small></span><span class="l2">${line}</span></button>`
+      + `<span class="ast${run ? " run" : ""}">${esc(c.short)}</span>`
+      + `<button class="tog${on ? " on" : ""}" role="switch" aria-checked="${on}" aria-label="${esc(c.name)}" data-act="tog" data-v="${esc(c.id)}"${busy}><span class="track"></span>${on ? "On" : "Off"}</button>`
+      + `<span class="chev" aria-hidden="true">${open ? "▾" : "›"}</span></div>`;
+    if (s.ask && s.ask.id === c.id) html += this._confirm(c);
+    if (open) html += this._expanded(c);
+    return html;
+  }
 
-  _switch(_id, _on, _old) {}
+  _confirm(c) {
+    // Old and new never both act: switching on turns the old one off in the same step; switching
+    // off offers to turn it back on (or to leave both off).
+    if (this._s.ask.mode === "on") {
+      return `<div class="confirm-row" role="alertdialog" aria-label="Switch on"><span class="grow"><b>Switch on ${esc(c.name)}?</b> The old automation “${esc(c.old)}” does the same job. It is turned off in the same step, so the two never run together.</span><button type="button" class="btn sm quiet" data-act="ask-no">Cancel</button><button type="button" class="btn sm primary" data-act="ask-yes">Switch on, turn the old one off</button></div>`;
+    }
+    return `<div class="confirm-row" role="alertdialog" aria-label="Switch off"><span class="grow"><b>Switch off ${esc(c.name)}?</b> The old automation “${esc(c.old)}” did the same job. It can be turned back on in the same step.</span><button type="button" class="btn sm quiet" data-act="ask-no">Cancel</button><button type="button" class="btn sm" data-act="ask-keep">Switch off, leave the old one off</button><button type="button" class="btn sm primary" data-act="ask-yes">Switch off, turn the old one on</button></div>`;
+  }
 
-  _quickStep(_id, _field, _dir) {}
+  _expanded(c) {
+    let h = "";
+    if (c.on && c.live) {
+      const spark = c.spark
+        ? `<svg class="spark" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="${esc(c.spark_aria)}"><line x1="0" x2="100" y1="66" y2="66" stroke="var(--c-fan)" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"></line><line x1="0" x2="100" y1="80" y2="80" stroke="var(--muted)" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"></line><polyline points="${esc(c.spark)}" fill="none" stroke="var(--c-down)" stroke-width="2" vector-effect="non-scaling-stroke"></polyline></svg>`
+        : "";
+      h += `<div class="card-live"><div class="lv"><b class="${esc(c.live_cls)}">${esc(c.live)}</b><small>${esc(c.live_sub)}</small></div>${spark}</div>`;
+    }
+    if ((c.map || []).length) {
+      h += `<div class="bmap" aria-label="What each button does">${c.map.map((b) => `<div class="bm"><b>${esc(b.pos)}</b><span>${esc(b.act)}</span></div>`).join("")}</div>`;
+    }
+    if ((c.quick || []).length) h += `<div class="card-q">${c.quick.map((q) => this._quick(c, q)).join("")}</div>`;
+    h += `<div class="aexp-f"><span class="grow small">${esc(c.foot)}</span><button type="button" class="btn sm" data-act="go" data-v="${esc(hashOf({ aid: c.id, part: "Steps" }))}">Steps</button><button type="button" class="btn sm" data-act="go" data-v="${esc(hashOf({ aid: c.id, part: "Now" }))}">Open</button></div>`;
+    return `<div class="aexp">${h}</div>`;
+  }
+
+  _quick(c, q) {
+    const key = `${c.id}|${q.field}`;
+    const v = this._s.qv[key] ?? q.val;
+    return `<span class="q"><span>${esc(q.label)}</span><span class="stp s"><button type="button" class="sb" aria-label="Less: ${esc(q.label)}" data-act="q" data-v="${esc(key)}|-1">−</button><input class="inp" value="${esc(v)}" aria-label="${esc(q.label)}, ${esc(q.unit)}" readonly><button type="button" class="sb" aria-label="More: ${esc(q.label)}" data-act="q" data-v="${esc(key)}|1">+</button></span><span>${esc(q.unit)}</span></span>`;
+  }
+
+  /** A quick stepper: the value goes in the unit it shows; the row shows it at once. */
+  async _quickStep(id, field, dir) {
+    const q = (this._card(id)?.quick || []).find((x) => x.field === field);
+    if (!q) return;
+    const key = `${id}|${field}`;
+    const cur = Number(this._s.qv[key] ?? q.val);
+    const pct = q.unit === "%";
+    const value = Math.min(pct ? 100 : Infinity, Math.max(pct ? 1 : 0, Math.round((cur + dir * Number(q.step || 1)) * 10) / 10));
+    if (!Number.isFinite(value) || value === cur) return;
+    this._s.qv[key] = value;
+    this._render();
+    const res = await this._ws({ type: "roomwise/automation/quick", automation_id: id, field, value });
+    if (!res || res.errors) {
+      if (res?.errors) this._error = Object.values(res.errors)[0];
+      if (this._s.qv[key] === value) delete this._s.qv[key];
+      this._render();
+    }
+  }
+
+  /** New data in: a stepper's value sent is dropped once the data says it too. */
+  _settle() {
+    for (const key of Object.keys(this._s.qv)) {
+      const [id, field] = key.split("|");
+      const q = (this._card(id)?.quick || []).find((x) => x.field === field);
+      if (!q || Number(q.val) === Number(this._s.qv[key])) delete this._s.qv[key];
+    }
+  }
+
+  _toggle(id) {
+    const c = this._card(id);
+    if (!c) return;
+    if (c.old) { this._set({ ask: { id, mode: c.on ? "off" : "on" } }); return; }
+    this._switch(id, !c.on, false);
+  }
+
+  async _switch(id, on, old) {
+    this._s.ask = null;
+    this._s.busy = id;
+    this._render();
+    await this._ws(on ? { type: "roomwise/automation/enable", automation_id: id, turn_old_off: old }
+      : { type: "roomwise/automation/disable", automation_id: id, turn_old_on: old });
+    this._s.busy = null;
+    this._render();
+  }
+
+  // ---- Relations: what makes each light and fan run --------------------------------------------
+
+  _relations(area) {
+    const lanes = (this._data.relations || []).filter((l) => area === "All" || l.room.startsWith(`${area} · `));
+    const go = (l) => `data-act="go" data-v="${esc(hashOf({ aid: l.open, part: "Settings" }))}"`;
+    const body = lanes.length ? lanes.map((l) => `<div class="grp">${esc(l.room)}</div><div class="rl"><div class="srcs">${
+      l.srcs.map((x) => `<button type="button" class="${esc(x.cls)}" ${go(l)}><b>${esc(x.name)}</b><small>${esc(x.sub)}</small></button>`).join("")}</div>${ARROW}<button type="button" class="node blk" ${go(l)}><b>${esc(l.block)}</b><small>${esc(l.sub)}</small></button>${ARROW}<div class="outs">${
+      l.outs.map((o) => `<button type="button" class="${esc(o.cls)}" ${go(l)}>${esc(o.name)}</button>`).join("")}</div></div>`).join("")
+      : `<div class="quiet-line">No light or fan is run by an automation here.</div>`;
+    return `<section><div class="band">${body}</div><div class="small" style="margin-top:10px">What makes each light and fan run. Click anything to open the automation that does it.</div></section>`;
+  }
 }
 
 customElements.get("ha-panel-roomwise-page") || customElements.define("ha-panel-roomwise-page", RoomwisePage);

@@ -164,7 +164,7 @@ def runs(autos):
         "hallway_light": RunState({"motion.presence": {"lit": True, "pct": 10}}, {}, {}),
     }
     for a, (t, button, click) in ((autos[1], ("00:31", "Bottom right", "single")), (autos[3], ("00:50", "Bottom", "single"))):
-        row = next(r for r in rows_of(a, HOUSE) if r.block == "button")
+        row = next(r for r in rows_of(a, HOUSE) if r.block == "button" and r.settings.get("button") == button)
         out[a.id] = RunState({row.id: {"at": iso(at(t)), "button": button, "click": click}}, {}, {})
     return out
 

@@ -301,3 +301,87 @@ def test_detail_off_custom_and_ha_start():
     d = automation_detail(co, "mine", NOW)
     assert d["recipe_note"] == "" and d["fields"] == [] and d["house_from"] == []
     assert [(p["text"]) for p in d["steps"][0]["parts"]] == ["Home Assistant starts", "· wait", "5 min"]
+
+
+# --- Task 33: what the Automations list needs beyond Task 29 ------------------------------------
+
+def test_card_says_its_recipe_its_colour_and_a_hold(data):
+    stairs, ward, hall = card(data, "Staircase lights"), card(data, "Wardrobe light"), card(data, "Hallway light")
+    assert (stairs["recipe_id"], stairs["live_cls"], stairs["held"]) == ("staircase", "down", False)
+    assert ward["held"] is True and ward["running"] is True       # held counts as running, drawn without the green bar
+    assert hall["held"] is False and hall["live_cls"] == ""
+    assert card(data, "Pantry light")["held"] is False
+
+
+def test_one_press_today():
+    co = drawn()
+    co.history._entries.append(Entry(at("00:31"), "staircase_down_switch", "Staircase", "Bottom right · single", "x", ""))
+    assert card(build_data(co, NOW), "Staircase Down Switch")["foot"] == "Last ran 00:31 · 1 press today"
+
+
+def _pantry_on(monkeypatch, **readings):
+    for e, r in readings.items():
+        monkeypatch.setitem(STATES, e, r)
+    co = drawn()
+    co.config.automations["pantry_light"] = replace(co.config.automations["pantry_light"], enabled=True)
+    return build_data(co, NOW)
+
+
+def test_area_words_of_an_idle_motion_light(monkeypatch):
+    assert area(_pantry_on(monkeypatch), "Pantry")["state"] == "dark · nobody"
+    d = _pantry_on(monkeypatch, **{"binary_sensor.pantry": Reading("on")})
+    assert area(d, "Pantry")["state"] == "dark · someone there"
+    d = _pantry_on(monkeypatch, **{"binary_sensor.pantry": Reading("off"), "light.pantry": Reading("on")})
+    assert area(d, "Pantry")["state"] == "lit · nobody"
+
+
+def test_area_words_of_a_lit_motion_light(monkeypatch):
+    monkeypatch.setitem(STATES, "binary_sensor.hallway", Reading("off", changed=at("01:08")))
+    assert area(build_data(drawn(), NOW), "Hallway")["state"] == "lit 10 % · someone seen 2 min ago"
+    monkeypatch.setitem(STATES, "binary_sensor.hallway", Reading("on", changed=at("01:08")))
+    assert area(build_data(drawn(), NOW), "Hallway")["state"] == "lit 10 % · someone there"
+
+
+def test_area_words_of_gentle_curtains_at_rest(monkeypatch):
+    monkeypatch.setitem(STATES, "cover.left", Reading("closed"))
+    monkeypatch.setitem(STATES, "cover.right", Reading("closed"))
+    gc = made("gentle_curtains", "Gentle curtains", {"covers": [{"entity": "cover.left", "variant": "gentle"},
+                                                                 {"entity": "cover.right", "variant": "gentle"}]},
+              "living_room")
+    d = build_data(make([gc], {}), NOW)
+    assert area(d, "Living Room")["state"] == "curtains closed"
+    monkeypatch.setitem(STATES, "cover.right", Reading("open"))
+    assert area(build_data(make([gc], {}), NOW), "Living Room")["state"] == "curtains partly open"
+
+
+def test_relations_lane_for_own_steps():
+    from custom_components.roomwise.model import Automation, Row, Trigger
+    mine = Automation("mine", "Pantry at night", area_id="pantry", enabled=True, rows=(
+        Row("w", "when", triggers=(Trigger("state", entity="binary_sensor.pantry", to="on"),)),
+        Row("t", "then", action=Action("light_on", ("light.pantry",))),
+        Row("n", "then", action=Action("notify", ("notify.phone",))),
+    ))
+    lane = next(l for l in build_data(make([mine], {}), NOW)["relations"] if l["open"] == "mine")
+    assert lane["room"] == "Pantry · Pantry at night" and lane["block"] == "Your own steps"
+    assert [(s["cls"], s["name"], s["sub"]) for s in lane["srcs"]] == [("node sensor", "Pantry Motion Sensor", "turns on")]
+    assert [o["name"] for o in lane["outs"]] == ["Pantry Light"]
+    quiet = Automation("q", "Tell me", enabled=True, rows=(
+        Row("w", "when", triggers=(Trigger("state", entity="binary_sensor.pantry", to="on"),)),
+        Row("n", "then", action=Action("notify", ("notify.phone",)))))
+    assert not [l for l in build_data(make([quiet], {}), NOW)["relations"] if l["open"] == "q"]  # no light, no fan
+
+
+def test_a_wall_switch_lane_draws_a_fan_as_a_fan():
+    sw = made("wall_switch", "Bath switch", {
+        "devices": [{"device_id": "dev2", "topic": "zigbee2mqtt/Bath/action"}],
+        "buttons": {"dev2|Right": {"single": {"do": "toggle", "targets": ["switch.bath_fan", "light.bath_led"]}}}}, "bathroom")
+    lane = next(l for l in build_data(make([sw], {}), NOW)["relations"] if l["open"] == sw.id)
+    assert [(o["name"], o["cls"]) for o in lane["outs"]] == [("Bathroom fan", "chip fn"), ("Bathroom LED", "chip lt")]
+
+
+def test_a_room_at_rest_is_said_only_when_nothing_happens_there():
+    light = made("motion_light", "Toilet light", {"sensors": ["binary_sensor.pantry"],
+                                                 "lights": {p: {"regular": ["light.toilet_led"], "dimmable": []} for p in periods.PERIODS}},
+                 "toilet")
+    co = make([*automations(), light], runs())
+    assert area(build_data(co, NOW), "Toilet")["state"] == "clearing the air · fan off at 01:19"

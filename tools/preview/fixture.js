@@ -90,6 +90,7 @@ window.RW_FIXTURE = {
       "id": "staircase_lights",
       "name": "Staircase lights",
       "recipe": "Staircase",
+      "recipe_id": "staircase",
       "on": true,
       "old": "",
       "line": [
@@ -111,8 +112,10 @@ window.RW_FIXTURE = {
        }
       ],
       "running": true,
+      "held": false,
       "live": "↓ Going down · 5.5 s · 2.4 m",
       "live_sub": "Stairs 10 % · Kitchen LED 40 % until 01:12 · today 1 up, 1 down",
+      "live_cls": "down",
       "spark": "",
       "map": [],
       "quick": [
@@ -157,6 +160,7 @@ window.RW_FIXTURE = {
       "id": "staircase_down_switch",
       "name": "Staircase Down Switch",
       "recipe": "Wall switch",
+      "recipe_id": "wall_switch",
       "on": true,
       "old": "",
       "line": [
@@ -170,8 +174,10 @@ window.RW_FIXTURE = {
        }
       ],
       "running": false,
+      "held": false,
       "live": "Last press 00:31",
-      "live_sub": "Bottom right, single → Kitchen LED, Kitchen Sink LED off",
+      "live_sub": "Bottom right, single → Staircase LED off",
+      "live_cls": "",
       "spark": "",
       "map": [
        {
@@ -190,7 +196,7 @@ window.RW_FIXTURE = {
       "quick": [],
       "short": "Last press 00:31",
       "spark_aria": "",
-      "foot": "Last ran 00:31 · 1 presses today"
+      "foot": "Last ran 00:31 · 1 press today"
      }
     ]
    },
@@ -202,6 +208,7 @@ window.RW_FIXTURE = {
       "id": "bath_fan",
       "name": "Bath fan",
       "recipe": "Fan",
+      "recipe_id": "fan",
       "on": true,
       "old": "",
       "line": [
@@ -243,8 +250,10 @@ window.RW_FIXTURE = {
        }
       ],
       "running": true,
+      "held": false,
       "live": "66 % → off at ≤ 56 % or 01:52",
       "live_sub": "On 18 min · 51 % before the bath",
+      "live_cls": "",
       "spark": "0,80 31.4,77.2 42.9,68.8 51.4,46.4 65.7,1.6 82.9,21.2 97.1,38 100,38",
       "map": [],
       "quick": [
@@ -281,6 +290,7 @@ window.RW_FIXTURE = {
       "id": "bathroom_switches",
       "name": "Bathroom switches",
       "recipe": "Wall switch",
+      "recipe_id": "wall_switch",
       "on": true,
       "old": "",
       "line": [
@@ -294,8 +304,10 @@ window.RW_FIXTURE = {
        }
       ],
       "running": false,
+      "held": false,
       "live": "Last press 00:50",
-      "live_sub": "Bottom, single → Bathroom Ceiling Light off",
+      "live_sub": "Bottom, single → Bathroom LED 10 %, Mirror LED off",
+      "live_cls": "",
       "spark": "",
       "map": [
        {
@@ -326,6 +338,7 @@ window.RW_FIXTURE = {
       "id": "toilet_fan",
       "name": "Toilet fan",
       "recipe": "Fan",
+      "recipe_id": "fan",
       "on": true,
       "old": "",
       "line": [
@@ -347,8 +360,10 @@ window.RW_FIXTURE = {
        }
       ],
       "running": true,
+      "held": false,
       "live": "Clearing the air · 9 min left",
       "live_sub": "Light off 01:04 · fan off at 01:19",
+      "live_cls": "",
       "spark": "",
       "map": [],
       "quick": [
@@ -377,6 +392,7 @@ window.RW_FIXTURE = {
       "id": "toilet_light",
       "name": "Toilet light",
       "recipe": "Motion light",
+      "recipe_id": "motion_light",
       "on": true,
       "old": "",
       "line": [
@@ -394,8 +410,10 @@ window.RW_FIXTURE = {
        }
       ],
       "running": false,
+      "held": false,
       "live": "Off",
       "live_sub": "",
+      "live_cls": "",
       "spark": "",
       "map": [],
       "quick": [
@@ -432,12 +450,13 @@ window.RW_FIXTURE = {
    },
    {
     "room": "Hallway",
-    "state": "lit 10 %",
+    "state": "lit 10 % · someone seen 2 min ago",
     "cards": [
      {
       "id": "hallway_light",
       "name": "Hallway light",
       "recipe": "Motion light",
+      "recipe_id": "motion_light",
       "on": true,
       "old": "",
       "line": [
@@ -455,8 +474,10 @@ window.RW_FIXTURE = {
        }
       ],
       "running": true,
+      "held": false,
       "live": "On · 10 %",
       "live_sub": "",
+      "live_cls": "",
       "spark": "",
       "map": [],
       "quick": [
@@ -499,6 +520,7 @@ window.RW_FIXTURE = {
       "id": "wardrobe_light",
       "name": "Wardrobe light",
       "recipe": "Motion light",
+      "recipe_id": "motion_light",
       "on": true,
       "old": "",
       "line": [
@@ -516,8 +538,10 @@ window.RW_FIXTURE = {
        }
       ],
       "running": true,
+      "held": true,
       "live": "Left off by hand at 00:58",
       "live_sub": "back once empty for 60 s",
+      "live_cls": "",
       "spark": "",
       "map": [],
       "quick": [
@@ -554,12 +578,13 @@ window.RW_FIXTURE = {
    },
    {
     "room": "Living Room",
-    "state": "",
+    "state": "curtains closed",
     "cards": [
      {
       "id": "gentle_curtains",
       "name": "Gentle curtains",
       "recipe": "Gentle curtains",
+      "recipe_id": "gentle_curtains",
       "on": true,
       "old": "",
       "line": [
@@ -581,8 +606,10 @@ window.RW_FIXTURE = {
        }
       ],
       "running": false,
+      "held": false,
       "live": "Not moving",
       "live_sub": "Opens over 20 min, slow start · closes over 10 min, even",
+      "live_cls": "",
       "spark": "",
       "map": [],
       "quick": [
@@ -617,6 +644,7 @@ window.RW_FIXTURE = {
       "id": "pantry_light",
       "name": "Pantry light",
       "recipe": "Motion light",
+      "recipe_id": "motion_light",
       "on": false,
       "old": "Pantry Light",
       "line": [
@@ -638,8 +666,10 @@ window.RW_FIXTURE = {
        }
       ],
       "running": false,
+      "held": false,
       "live": "",
       "live_sub": "",
+      "live_cls": "",
       "spark": "",
       "map": [],
       "quick": [],
@@ -656,6 +686,7 @@ window.RW_FIXTURE = {
       "id": "silent_battery_sensors",
       "name": "Silent battery sensors",
       "recipe": "Sensor watchdog",
+      "recipe_id": "watchdog",
       "on": true,
       "old": "",
       "line": [
@@ -673,8 +704,10 @@ window.RW_FIXTURE = {
        }
       ],
       "running": false,
+      "held": false,
       "live": "All reporting",
       "live_sub": "Watching 6 sensors · tells after 2 h",
+      "live_cls": "",
       "spark": "",
       "map": [],
       "quick": [
@@ -695,6 +728,7 @@ window.RW_FIXTURE = {
       "id": "washing_machine",
       "name": "Washing machine",
       "recipe": "Appliance finished",
+      "recipe_id": "appliance",
       "on": true,
       "old": "",
       "line": [
@@ -704,8 +738,10 @@ window.RW_FIXTURE = {
        }
       ],
       "running": false,
+      "held": false,
       "live": "Not running",
       "live_sub": "Tells you when a cycle starts or finishes",
+      "live_cls": "",
       "spark": "",
       "map": [],
       "quick": [],
@@ -821,7 +857,7 @@ window.RW_FIXTURE = {
       "name": "Mirror LED"
      },
      {
-      "cls": "chip lt",
+      "cls": "chip fn",
       "name": "Bathroom fan"
      }
     ],
@@ -1537,7 +1573,7 @@ window.RW_FIXTURE = {
     }
    ],
    "hero": "Last press 00:31",
-   "hero_sub": "Bottom right, single → Kitchen LED, Kitchen Sink LED off",
+   "hero_sub": "Bottom right, single → Staircase LED off",
    "hero_cls": "",
    "facts": [],
    "log": [
@@ -2270,7 +2306,7 @@ window.RW_FIXTURE = {
     }
    ],
    "hero": "Last press 00:50",
-   "hero_sub": "Bottom, single → Bathroom Ceiling Light off",
+   "hero_sub": "Bottom, single → Bathroom LED 10 %, Mirror LED off",
    "hero_cls": "",
    "facts": [],
    "log": [],
