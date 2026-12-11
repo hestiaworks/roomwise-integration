@@ -1,0 +1,482 @@
+"""The websocket API the sidebar page calls. Every command is admin-only, typed `roomwise/…`.
+
+- `subscribe`: the page's data (`view.build_data`, plus the house settings) now and after every
+  change; ends with the error `closed` when Roomwise unloads.
+- One automation: `automation/get`, `save` (form or rows, name, overrides: `{ok}` or
+  `{errors: {field | row id: words}}`), `quick` (one stepper of the expanded row, saved at once),
+  `create`, `enable` (error `old_on` with the old ones' `names`), `disable`, `edit_steps`, `delete`.
+- Settings: `house/get`, `house/save`, `lights/save` (a dimmable light's own steps and start-low).
+- `recipes` (the New automation tiles), `activity`, `trips`.
+- Pickers: `candidates {role}` (entities for a field, the areas, Zigbee2MQTT switches),
+  `switch/buttons`, `switch/listen` (each press on a switch, as it happens).
+
+An automation is named by `automation_id` (a message's own `id` is the websocket's). A command
+sent while Roomwise is not loaded gets the error `not_loaded`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, replace
+from datetime import date, datetime, time, timedelta
+from functools import wraps
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.components import websocket_api
+from homeassistant.components.websocket_api import messages
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
+
+from . import activity, moving, recipes, trips, view, zigbee
+from .const import DOMAIN
+from .house import HouseSettings, validate_house
+from .model import Automation, row_from_dict, validate_rows
+from .recipes import wall_switch
+
+ERR_NOT_LOADED = "not_loaded"
+ERR_CLOSED = "closed"
+NO_NAME = "Give it a name."
+ACTIVITY_DAYS = 14
+
+# A form's own checks, by recipe (the others take what their pickers allow).
+_FORM_CHECKS: dict[str, Callable[[Mapping], dict[str, str]]] = {wall_switch.ID: wall_switch.validate}
+
+# Picker role → (domains, device classes or None for any); "switch" lists Zigbee2MQTT switches.
+ROLES: dict[str, tuple[tuple[str, ...], tuple[str, ...] | None]] = {
+    "light": (("light",), None),
+    "presence": (("binary_sensor",), ("motion", "occupancy", "presence")),
+    "distance": (("sensor",), ("distance",)),
+    "humidity": (("sensor",), ("humidity",)),
+    "power": (("sensor",), ("power",)),
+    "voltage": (("sensor",), ("voltage",)),
+    "fan": (("fan", "switch"), None),
+    "plug": (("switch",), None),
+    "cover": (("cover",), None),
+    "select": (("select",), None),
+    "notify": (("notify",), None),
+    "sensor": (("sensor", "binary_sensor"), None),
+    "switch": ((), None),
+}
+PERSISTENT = {"entity_id": "persistent", "name": "Home Assistant notifications", "area": None}
+
+
+# --- plumbing ----------------------------------------------------------------------------
+
+def _command(schema: dict, *, is_async: bool = True):
+    """A Roomwise command: admin-only; the handler gets the coordinator (`not_loaded` without one)."""
+    def wrap(func):
+        @wraps(func)
+        async def run_async(hass, connection, msg):
+            if (co := _coordinator(hass, connection, msg)) is not None:
+                await func(hass, connection, msg, co)
+
+        @wraps(func)
+        def run(hass, connection, msg):
+            if (co := _coordinator(hass, connection, msg)) is not None:
+                func(hass, connection, msg, co)
+
+        handler = websocket_api.async_response(run_async) if is_async else callback(run)
+        return websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/{schema.pop('type')}", **schema})(
+            websocket_api.require_admin(handler))
+    return wrap
+
+
+def _coordinator(hass: HomeAssistant, connection, msg):
+    from . import runtime_of
+
+    rt = runtime_of(hass)
+    if rt is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "Roomwise is not loaded")
+        return None
+    return rt.coordinator
+
+
+def _automation(connection, msg, co) -> Automation | None:
+    a = co.config.automations.get(msg["automation_id"])
+    if a is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"There is no automation {msg['automation_id']}")
+    return a
+
+
+def _page(co) -> dict:
+    return {**co.data, "house": co.config.house.to_dict()}
+
+
+def _form_errors(recipe_id: str, form: Mapping) -> dict[str, str]:
+    check = _FORM_CHECKS.get(recipe_id)
+    return check(form) if check is not None else {}
+
+
+def _overrides(values: Mapping) -> dict[str, Any]:
+    """An automation's own settings as stored: `None` ("same as Settings") left out, also inside maps."""
+    out: dict[str, Any] = {}
+    for k, v in values.items():
+        if isinstance(v, Mapping):
+            v = {sk: sv for sk, sv in v.items() if sv is not None} or None
+        if v is not None:
+            out[k] = v
+    return out
+
+
+def _and(names: list[str]) -> str:
+    quoted = [f"‘{n}’" for n in names]
+    return quoted[0] if len(quoted) == 1 else ", ".join(quoted[:-1]) + " and " + quoted[-1]
+
+
+# --- the page's data -----------------------------------------------------------------------
+
+@_command({"type": "subscribe"}, is_async=False)
+def ws_subscribe(hass, connection, msg, co) -> None:
+    msg_id = msg["id"]
+
+    @callback
+    def push() -> None:
+        connection.send_event(msg_id, _page(co))
+
+    @callback
+    def closed() -> None:
+        if connection.subscriptions.pop(msg_id, None) is not None:
+            remove_listener()
+            connection.send_error(msg_id, ERR_CLOSED, "Roomwise was unloaded")
+
+    remove_listener = co.async_add_listener(push)
+    remove_stop = co.async_on_stop(closed)
+
+    @callback
+    def unsubscribe() -> None:
+        remove_listener()
+        remove_stop()
+
+    connection.subscriptions[msg_id] = unsubscribe
+    connection.send_result(msg_id)
+    push()
+
+
+# --- one automation --------------------------------------------------------------------------
+
+@_command({"type": "automation/get", vol.Required("automation_id"): str}, is_async=False)
+def ws_get(hass, connection, msg, co) -> None:
+    if (a := _automation(connection, msg, co)) is not None:
+        connection.send_result(msg["id"], view.automation_detail(co, a.id, dt_util.utcnow()))
+
+
+@_command({"type": "automation/save", vol.Required("automation_id"): str, vol.Exclusive("form", "what"): dict,
+           vol.Exclusive("rows", "what"): [dict], vol.Optional("name"): str, vol.Optional("overrides"): dict})
+async def ws_save(hass, connection, msg, co) -> None:
+    if (a := _automation(connection, msg, co)) is None:
+        return
+    errors: dict[str, str] = {}
+    new = a
+    if "name" in msg:
+        name = msg["name"].strip()
+        if name:
+            new = replace(new, name=name)
+        else:
+            errors["name"] = NO_NAME
+    if "overrides" in msg:
+        own = _overrides(msg["overrides"])
+        errors.update(validate_house(own))
+        new = replace(new, overrides=own)
+    if "form" in msg:
+        if a.recipe is None:
+            connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"{a.name} has its own steps, not a form")
+            return
+        form = {**a.recipe.form, **msg["form"]}
+        errors.update(_form_errors(a.recipe.id, form))
+        new = replace(new, recipe=replace(a.recipe, form=form))
+    if "rows" in msg:
+        try:
+            rows = tuple(row_from_dict(r) for r in msg["rows"])
+        except (KeyError, TypeError, ValueError) as err:
+            connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"A step can't be read: {err}")
+            return
+        for problem in validate_rows(rows, co.known()):
+            errors[problem.row_id] = f"{errors[problem.row_id]} {problem.text}" if problem.row_id in errors else problem.text
+        # changing a step keeps the automation's own version and drops the form
+        new = replace(new, rows=rows, recipe=None, made_from=a.recipe.id if a.recipe is not None else a.made_from)
+    if errors:
+        connection.send_result(msg["id"], {"errors": errors})
+        return
+    await co.async_put_automation(new)
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@_command({"type": "automation/quick", vol.Required("automation_id"): str, vol.Required("field"): str,
+           vol.Required("value"): vol.Any(int, float)})
+async def ws_quick(hass, connection, msg, co) -> None:
+    """One stepper of the expanded row: `value` in the unit it shows (minutes for a field kept in seconds)."""
+    if (a := _automation(connection, msg, co)) is None:
+        return
+    field = msg["field"]
+    steppers: dict[str, dict] = {}
+    if a.recipe is not None:
+        form = recipes.effective_form(a, co.config.house)
+        names = view.names_for(co, co.ctx(dt_util.utcnow(), a), co.rows_of(a))
+        steppers = {q["field"]: q for q in view.quick(a, form, names)}
+    if field not in steppers:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"{a.name} has no stepper {field}")
+        return
+    q = steppers[field]
+    value = msg["value"] * q["scale"]
+    value = int(value) if float(value).is_integer() else value
+    if q["unit"] == "%" and not 1 <= value <= 100:
+        connection.send_result(msg["id"], {"errors": {field: "From 1 to 100 %."}})
+        return
+    if value < 0:
+        connection.send_result(msg["id"], {"errors": {field: "Can't be less than zero."}})
+        return
+    key, _, sub = field.partition(".")
+    own = {**form[key], sub: value} if sub else value  # one of a map: the others as they run now
+    await co.async_put_automation(replace(a, recipe=replace(a.recipe, form={**a.recipe.form, key: own})))
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@_command({"type": "automation/create", vol.Required("recipe"): str, vol.Optional("area_id"): vol.Any(str, None),
+           vol.Optional("form", default=dict): dict, vol.Required("name"): str})
+async def ws_create(hass, connection, msg, co) -> None:
+    """A new automation from a recipe, switched off."""
+    if msg["recipe"] not in recipes.RECIPES:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"There is no recipe {msg['recipe']}")
+        return
+    name = msg["name"].strip()
+    errors = {} if name else {"name": NO_NAME}
+    errors.update(_form_errors(msg["recipe"], msg["form"]))
+    if errors:
+        connection.send_result(msg["id"], {"errors": errors})
+        return
+    a = recipes.new_from_recipe(msg["recipe"], msg.get("area_id"), msg["form"], name)
+    aid, n = a.id, 2
+    while aid in co.config.automations:
+        aid, n = f"{a.id}_{n}", n + 1
+    await co.async_put_automation(replace(a, id=aid))
+    connection.send_result(msg["id"], {"id": aid})
+
+
+@_command({"type": "automation/enable", vol.Required("automation_id"): str, vol.Optional("turn_old_off", default=False): bool})
+async def ws_enable(hass, connection, msg, co) -> None:
+    if _automation(connection, msg, co) is None:
+        return
+    try:
+        await moving.async_enable(hass, co, msg["automation_id"], msg["turn_old_off"])
+    except moving.OldStillOn as err:
+        out = messages.error_message(msg["id"], moving.OLD_ON,
+                                     f"{_and(err.names)} {'is' if len(err.names) == 1 else 'are'} still on")
+        out["error"]["names"] = err.names
+        connection.send_message(messages.message_to_json_bytes(out))
+        return
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, str(err))
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@_command({"type": "automation/disable", vol.Required("automation_id"): str, vol.Optional("turn_old_on", default=False): bool})
+async def ws_disable(hass, connection, msg, co) -> None:
+    if _automation(connection, msg, co) is None:
+        return
+    try:
+        await moving.async_disable(hass, co, msg["automation_id"], msg["turn_old_on"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, str(err))
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@_command({"type": "automation/edit_steps", vol.Required("automation_id"): str})
+async def ws_edit_steps(hass, connection, msg, co) -> None:
+    """The recipe's rows become the automation's own; the form goes (others made from it keep theirs)."""
+    if (a := _automation(connection, msg, co)) is None:
+        return
+    await co.async_put_automation(recipes.edit_steps(a, co.config.house))
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@_command({"type": "automation/delete", vol.Required("automation_id"): str})
+async def ws_delete(hass, connection, msg, co) -> None:
+    """Turns nothing off; the old automations it replaces are left as they are."""
+    if _automation(connection, msg, co) is None:
+        return
+    await moving.async_delete(hass, co, msg["automation_id"])
+    connection.send_result(msg["id"], {"ok": True})
+
+
+# --- Settings ------------------------------------------------------------------------------
+
+@_command({"type": "house/get"}, is_async=False)
+def ws_house_get(hass, connection, msg, co) -> None:
+    connection.send_result(msg["id"], {"house": co.config.house.to_dict(), "lights": dict(co.config.lights)})
+
+
+@_command({"type": "house/save", vol.Required("house"): dict})
+async def ws_house_save(hass, connection, msg, co) -> None:
+    if errors := validate_house(msg["house"]):
+        connection.send_result(msg["id"], {"errors": errors})
+        return
+    await co.async_set_house(HouseSettings.from_dict(msg["house"]))
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@_command({"type": "lights/save", vol.Required("entity"): str, vol.Optional("steps"): vol.Any([int], None),
+           vol.Optional("start_low"): vol.Any(dict, None)})
+async def ws_light_save(hass, connection, msg, co) -> None:
+    """A dimmable light's own brightness steps and start-low; `None` (or empty) for the switch's,
+    else the house's, again."""
+    own = dict(co.config.lights.get(msg["entity"]) or {})
+    errors: dict[str, str] = {}
+    for key in ("steps", "start_low"):
+        if key not in msg:
+            continue
+        if not msg[key]:
+            own.pop(key, None)
+        elif err := validate_house({key: msg[key]}).get(key):
+            errors[key] = err
+        else:
+            own[key] = list(msg[key]) if key == "steps" else dict(msg[key])
+    if errors:
+        connection.send_result(msg["id"], {"errors": errors})
+        return
+    await co.async_set_light(msg["entity"], own)
+    connection.send_result(msg["id"], {"ok": True})
+
+
+# --- recipes, activity, trips ---------------------------------------------------------------
+
+@_command({"type": "recipes"}, is_async=False)
+def ws_recipes(hass, connection, msg, co) -> None:
+    tiles = [{"id": r.id, "name": r.name, "tile": [{"text": p.text, "cls": p.cls} for p in r.tile()]}
+             for r in recipes.RECIPES.values()]
+    connection.send_result(msg["id"], {"tiles": tiles})
+
+
+@_command({"type": "activity", vol.Optional("day"): str, vol.Optional("everything", default=False): bool},
+          is_async=False)
+def ws_activity(hass, connection, msg, co) -> None:
+    """The last 14 days, or one day (`day`: its local date, for older days loaded on scroll)."""
+    now, tz = dt_util.utcnow(), dt_util.get_default_time_zone()
+    if "day" in msg:
+        try:
+            day = date.fromisoformat(msg["day"])
+        except ValueError:
+            connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"Not a day: {msg['day']}")
+            return
+        start = datetime.combine(day, time.min, tz)
+        entries = co.history.entries(start, datetime.combine(day + timedelta(days=1), time.min, tz))
+    else:
+        entries = co.history.entries(now - timedelta(days=ACTIVITY_DAYS), now + timedelta(days=1))
+    every = msg["everything"]
+    connection.send_result(msg["id"], {"days": activity.days(entries, now, tz, every),
+                                       "foot": activity.foot(entries, every)})
+
+
+@_command({"type": "trips", vol.Required("automation_id"): str, vol.Optional("hours", default=24): vol.Coerce(float)},
+          is_async=False)
+def ws_trips(hass, connection, msg, co) -> None:
+    if (a := _automation(connection, msg, co)) is None:
+        return
+    form = recipes.effective_form(a, co.config.house)
+    if "window_s" not in form:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"{a.name} is not a staircase")
+        return
+    now, tz = dt_util.utcnow(), dt_util.get_default_time_zone()
+    found = co.history.trips(a.id, now - timedelta(hours=msg["hours"]), now + timedelta(days=1))
+    window = form["window_s"]
+    connection.send_result(msg["id"], {
+        "summary": trips.summary(found, now, msg["hours"]), "dots": trips.dots(found, window),
+        "rows": trips.rows(found, tz), "calibration": trips.calibration_line(found, window, form.get("max_m")),
+    })
+
+
+# --- pickers and switches ----------------------------------------------------------------------
+
+def _area_id(hass: HomeAssistant, entity_id: str) -> str | None:
+    entry = er.async_get(hass).async_get(entity_id)
+    if entry is None:
+        return None
+    if entry.area_id is None and entry.device_id and (device := dr.async_get(hass).async_get(entry.device_id)):
+        return device.area_id
+    return entry.area_id
+
+
+def _entities(hass: HomeAssistant, role: str) -> list[dict]:
+    domains, classes = ROLES[role]
+    reg = er.async_get(hass)
+    out: list[dict] = []
+    for state in hass.states.async_all(domains):
+        entry = reg.async_get(state.entity_id)
+        if entry is not None and entry.platform == DOMAIN:
+            continue  # Roomwise's own gentle covers
+        if classes is not None and state.attributes.get("device_class") not in classes:
+            continue
+        out.append({"entity_id": state.entity_id, "name": state.name, "area": _area_id(hass, state.entity_id)})
+    if role == "notify":
+        out += [{"entity_id": f"notify.{s}", "name": s.replace("_", " "), "area": None}
+                for s in sorted(hass.services.async_services_for_domain("notify"))
+                if s != "send_message" and hass.states.get(f"notify.{s}") is None]
+        out.append(dict(PERSISTENT))
+    return sorted(out, key=lambda e: e["entity_id"])
+
+
+@_command({"type": "candidates", vol.Required("role"): str}, is_async=False)
+def ws_candidates(hass, connection, msg, co) -> None:
+    """What a field can pick: entities by role, the areas, and (role `switch`) Zigbee2MQTT switches."""
+    role = msg["role"]
+    if role not in ROLES:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"No such role: {role}")
+        return
+    areas = sorted(({"area_id": x.id, "name": x.name} for x in ar.async_get(hass).async_list_areas()),
+                   key=lambda x: x["name"].lower())
+    connection.send_result(msg["id"], {
+        "entities": [] if role == "switch" else _entities(hass, role),
+        "areas": areas,
+        "devices": zigbee.switch_devices(hass) if role == "switch" else [],
+    })
+
+
+@_command({"type": "switch/buttons", vol.Required("device_id"): str})
+async def ws_buttons(hass, connection, msg, co) -> None:
+    topic, clicks = await zigbee.async_buttons(hass, msg["device_id"])
+    connection.send_result(msg["id"], {"topic": topic, "buttons": [asdict(c) for c in clicks]})
+
+
+@_command({"type": "switch/listen", vol.Required("device_id"): str}, is_async=False)
+def ws_listen(hass, connection, msg, co) -> None:
+    """Each press on the switch, as `{button, click, at}` ("press one on the wall to find it here")."""
+    msg_id = msg["id"]
+
+    @callback
+    def pressed(click: zigbee.Click) -> None:
+        connection.send_event(msg_id, {"button": click.button, "click": click.click,
+                                       "at": dt_util.utcnow().isoformat()})
+
+    @callback
+    def closed() -> None:
+        if connection.subscriptions.pop(msg_id, None) is not None:
+            remove_listen()
+            connection.send_error(msg_id, ERR_CLOSED, "Roomwise was unloaded")
+
+    remove_listen = co.intake.listen(msg["device_id"], pressed)
+    remove_stop = co.async_on_stop(closed)
+
+    @callback
+    def unsubscribe() -> None:
+        remove_listen()
+        remove_stop()
+
+    connection.subscriptions[msg_id] = unsubscribe
+    connection.send_result(msg_id)
+
+
+COMMANDS = (ws_subscribe, ws_get, ws_save, ws_quick, ws_create, ws_enable, ws_disable, ws_edit_steps, ws_delete,
+            ws_house_get, ws_house_save, ws_light_save, ws_recipes, ws_activity, ws_trips, ws_candidates,
+            ws_buttons, ws_listen)
+
+
+@callback
+def async_register(hass: HomeAssistant) -> None:
+    for command in COMMANDS:
+        websocket_api.async_register_command(hass, command)

@@ -250,6 +250,29 @@ async def async_disable(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a
         raise failed[0]
 
 
+async def async_give_back(hass: HomeAssistant, coordinator, a: Automation) -> None:
+    """Every entity id this automation's gentle cover took over, given back (deleting it, or
+    uninstalling Roomwise). `coordinator` needs only `config`. The record goes either way: nothing
+    is left to try again later."""
+    for r in a.replaces:
+        if r.kind == GENTLE_COVER:
+            await _give_back_ids(hass, coordinator, a, r)
+    if coordinator.config.cover_ids.pop(a.id, None) is not None:
+        _LOGGER.warning("%s: its gentle cover could not give every entity id back", a.name)
+        await coordinator.config.async_save()
+
+
+async def async_delete(hass: HomeAssistant, coordinator: RoomwiseCoordinator, automation_id: str) -> None:
+    """Delete: switched off if on (nothing turned off), forgotten, its gentle cover's entity ids
+    given back and the cover itself removed. The old automations it replaces are left as they are."""
+    a = _automation(coordinator, automation_id)
+    await coordinator.async_remove_automation(automation_id)
+    await async_give_back(hass, coordinator, a)
+    reg = er.async_get(hass)
+    if (own := reg.async_get_entity_id("cover", DOMAIN, cover_unique_id(a.id))) is not None:
+        reg.async_remove(own)
+
+
 # --- The old one turned on again ---------------------------------------------------------
 
 def _replacing(coordinator: RoomwiseCoordinator, kind: str, old_id: str) -> list[tuple[Automation, Replaced]]:

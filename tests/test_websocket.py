@@ -1,0 +1,420 @@
+"""The websocket API the sidebar page calls: every command admin-only, under `roomwise/`.
+Made-up ids and names throughout."""
+
+from dataclasses import replace
+from datetime import timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
+
+from custom_components.roomwise.house import HouseSettings
+from custom_components.roomwise.importer import gentle_rooms
+from custom_components.roomwise.model import Automation, Row, Trigger, Action, row_to_dict
+from custom_components.roomwise.moving import async_enable
+from custom_components.roomwise.recipes import new_from_recipe, rows_of
+
+from .blocktest import T0
+from .conftest import TZ_NAME, config_storage, start
+from .test_gentle_curtains import (  # noqa: F401 - fixtures
+    ENTRY_ID,
+    GC,
+    GENTLE,
+    OLD,
+    _start as gentle_start,
+    gentle_auto,
+    gentle_cover_entry,
+    rw_gentle_import,
+)
+from .test_moving import PANTRY, PANTRY_A, _house as pantry_house
+from .test_zigbee import IEEE, TOPIC, rw_switch, z2m_switch  # noqa: F401 - fixtures
+
+HOUSE_DICT = HouseSettings().to_dict()
+PERIODS = ("day", "evening", "night")
+
+
+async def recv(ws) -> dict:
+    return await ws.receive_json(timeout=5)
+
+
+async def ask(ws, msg: dict) -> dict:
+    await ws.send_json_auto_id(msg)
+    return await recv(ws)
+
+
+def motion(name: str, sensor: str, light: str, enabled: bool = True) -> Automation:
+    a = new_from_recipe("motion_light", None, {
+        "sensors": [sensor], "lights": {p: {"regular": [light], "dimmable": []} for p in PERIODS}}, name)
+    return replace(a, enabled=enabled)
+
+
+@pytest.fixture
+async def rw_two_motion_lights(hass, hass_storage, freezer):
+    config_storage(hass_storage, motion("Toilet light", "binary_sensor.toilet", "light.a"),
+                   motion("Hallway light", "binary_sensor.hallway", "light.b"))
+    freezer.move_to(T0)
+    for sensor in ("binary_sensor.toilet", "binary_sensor.hallway"):
+        hass.states.async_set(sensor, "off")
+    return await start(hass)
+
+
+@pytest.fixture
+async def rw_with_old(hass, hass_storage, freezer):
+    config_storage(hass_storage, PANTRY_A)
+    freezer.move_to(T0)
+    pantry_house(hass)
+    return await start(hass)
+
+
+STAIRS = replace(new_from_recipe("staircase", None, {
+    "bottom": "binary_sensor.stairs_bottom", "top": "binary_sensor.stairs_top", "lights": ["light.a"]},
+    "Staircase"), enabled=True)
+
+
+@pytest.fixture
+async def rw_stairs(hass, hass_storage, freezer):
+    config_storage(hass_storage, STAIRS)
+    freezer.move_to(T0)
+    return await start(hass)
+
+
+@pytest.fixture
+async def rw_gentle(hass, hass_storage, freezer):
+    return await gentle_start(hass, hass_storage, freezer, gentle_auto())
+
+
+# --- the brief's tests -----------------------------------------------------------------------
+
+async def test_enable_with_old_on_returns_names(hass, rw_with_old, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/enable", "automation_id": PANTRY, "turn_old_off": False})
+    assert r["success"] is False and r["error"]["code"] == "old_on" and "Pantry Light" in r["error"]["message"]
+    assert r["error"]["names"] == ["Pantry Light"]
+
+
+async def test_save_returns_plain_word_errors(hass, rw, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/house/save", "house": {**HOUSE_DICT, "steps": [50]}})
+    assert r["result"] == {"errors": {"steps": "2 to 6 steps."}}
+
+
+async def test_non_admin_refused(hass, rw, hass_ws_client, hass_read_only_access_token):
+    ws = await hass_ws_client(hass, hass_read_only_access_token)
+    r = await ask(ws, {"type": "roomwise/house/get"})
+    assert r["success"] is False and r["error"]["code"] == "unauthorized"
+
+
+async def test_subscribe_pushes_on_change(hass, rw, freezer, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": "roomwise/subscribe"})
+    assert (await recv(ws))["success"] is True
+    first = await recv(ws)
+    await rw.coordinator.async_set_house(replace(rw.config.house, off_after_s=90))
+    second = await recv(ws)
+    assert first["type"] == second["type"] == "event" and second["event"] != first["event"]
+
+
+async def test_edit_steps_keeps_others(hass, rw_two_motion_lights, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/edit_steps", "automation_id": "toilet_light"})
+    assert r["success"] is True
+    assert rw_two_motion_lights.config.automations["toilet_light"].recipe is None
+    assert rw_two_motion_lights.config.automations["hallway_light"].recipe.id == "motion_light"
+
+
+# --- subscribe ---------------------------------------------------------------------------------
+
+async def test_subscribe_first_event_is_the_page_data(hass, rw, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    await ask(ws, {"type": "roomwise/subscribe"})
+    first = await recv(ws)
+    assert first["event"]["areas"][0]["cards"][0]["id"] == "echo_auto"
+    assert first["event"]["house"]["off_after_s"] == 60
+
+
+async def test_subscribe_closes_on_unload(hass, rw, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    await ask(ws, {"type": "roomwise/subscribe"})
+    await recv(ws)
+    assert await hass.config_entries.async_unload(rw.entry.entry_id)
+    r = await recv(ws)
+    assert r["success"] is False and r["error"]["code"] == "closed"
+
+
+async def test_not_loaded(hass, rw, hass_ws_client):
+    assert await hass.config_entries.async_unload(rw.entry.entry_id)
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/house/get"})
+    assert r["success"] is False and r["error"]["code"] == "not_loaded"
+
+
+# --- one automation ----------------------------------------------------------------------------
+
+async def test_get_returns_the_detail(hass, rw_two_motion_lights, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/get", "automation_id": "toilet_light"})
+    assert r["result"]["id"] == "toilet_light" and r["result"]["name"] == "Toilet light"
+    r = await ask(ws, {"type": "roomwise/automation/get", "automation_id": "nope"})
+    assert r["success"] is False and r["error"]["code"] == "not_found"
+
+
+async def test_save_form_name_and_overrides(hass, rw_two_motion_lights, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": "toilet_light", "name": "WC light",
+                       "form": {"off_after_s": 120}, "overrides": {"pause_s": 30, "guard": None}})
+    assert r["result"] == {"ok": True}
+    a = rw_two_motion_lights.config.automations["toilet_light"]
+    assert a.name == "WC light" and a.recipe.form["off_after_s"] == 120
+    assert a.recipe.form["sensors"] == ["binary_sensor.toilet"]   # the rest of the form kept
+    assert dict(a.overrides) == {"pause_s": 30}
+
+
+async def test_save_refuses_bad_overrides_and_name(hass, rw_two_motion_lights, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": "toilet_light", "name": " ",
+                       "overrides": {"pause_s": -1}})
+    assert r["result"] == {"errors": {"name": "Give it a name.", "pause_s": "Can't be less than zero."}}
+    assert rw_two_motion_lights.config.automations["toilet_light"].name == "Toilet light"
+
+
+async def test_saving_rows_makes_own_copy(hass, rw_two_motion_lights, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    rows = rows_of(rw_two_motion_lights.config.automations["toilet_light"], rw_two_motion_lights.config.house)
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": "toilet_light", "rows": [row_to_dict(x) for x in rows]})
+    assert r["result"] == {"ok": True}
+    a = rw_two_motion_lights.config.automations["toilet_light"]
+    assert a.recipe is None and a.made_from == "motion_light"
+    assert rw_two_motion_lights.config.automations["hallway_light"].recipe.id == "motion_light"
+
+
+async def test_saving_rows_with_a_problem_names_the_row(hass, rw_two_motion_lights, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    rows = [Row("w", "when", triggers=(Trigger("state", entity="binary_sensor.gone", to="on"),)),
+            Row("t", "then", action=Action("light_on", ("light.a",)))]
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": "toilet_light", "rows": [row_to_dict(x) for x in rows]})
+    assert list(r["result"]["errors"]) == ["w"]
+    assert rw_two_motion_lights.config.automations["toilet_light"].recipe is not None
+
+
+async def test_saving_a_wall_switch_checks_its_steps(hass, rw, hass_ws_client):
+    sw = new_from_recipe("wall_switch", None, {}, "Office switch")
+    await rw.coordinator.async_put_automation(sw)
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": sw.id, "form": {"steps": [50]}})
+    assert r["result"] == {"errors": {"steps": "2 to 6 steps."}}
+    assert rw.config.automations[sw.id].recipe.form["steps"] is None
+
+
+async def test_quick_sets_one_value_at_once(hass, rw_two_motion_lights, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/quick", "automation_id": "toilet_light", "field": "brightness.night", "value": 15})
+    assert r["result"] == {"ok": True}
+    assert rw_two_motion_lights.config.automations["toilet_light"].recipe.form["brightness"] == {
+        "day": 70, "evening": 30, "night": 15}
+
+
+async def test_quick_in_minutes_stores_seconds(hass, rw, hass_ws_client):
+    fan = new_from_recipe("fan", None, {"fan": "fan.bath", "light": "light.a"}, "Bath fan")
+    await rw.coordinator.async_put_automation(replace(fan, enabled=True))
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/quick", "automation_id": fan.id, "field": "after_s", "value": 10})
+    assert r["result"] == {"ok": True} and rw.config.automations[fan.id].recipe.form["after_s"] == 600
+    r = await ask(ws, {"type": "roomwise/automation/quick", "automation_id": fan.id, "field": "fan", "value": 1})
+    assert r["success"] is False and r["error"]["code"] == "invalid_format"
+
+
+async def test_create_from_a_recipe(hass, rw, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    form = {"sensors": ["binary_sensor.pantry"], "lights": {p: {"regular": ["light.a"], "dimmable": []} for p in PERIODS}}
+    r = await ask(ws, {"type": "roomwise/automation/create", "recipe": "motion_light", "area_id": None,
+                       "form": form, "name": "Echo"})
+    assert r["result"] == {"id": "echo"}
+    r = await ask(ws, {"type": "roomwise/automation/create", "recipe": "motion_light", "area_id": None,
+                       "form": form, "name": "Echo"})
+    assert r["result"] == {"id": "echo_2"}
+    a = rw.config.automations["echo_2"]
+    assert a.enabled is False and a.recipe.id == "motion_light" and a.recipe.form["sensors"] == ["binary_sensor.pantry"]
+
+
+async def test_create_refuses_a_bad_wall_switch(hass, rw, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/create", "recipe": "wall_switch", "area_id": None,
+                       "form": {"steps": [10, 5]}, "name": "Switch"})
+    assert r["result"] == {"errors": {"steps": "Each step brighter than the one before."}}
+    assert "switch" not in rw.config.automations
+    r = await ask(ws, {"type": "roomwise/automation/create", "recipe": "nope", "area_id": None, "form": {}, "name": "X"})
+    assert r["success"] is False and r["error"]["code"] == "not_found"
+
+
+async def test_enable_turning_old_off_and_disable(hass, rw_with_old, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/enable", "automation_id": PANTRY, "turn_old_off": True})
+    assert r["result"] == {"ok": True} and rw_with_old.config.automations[PANTRY].enabled
+    assert hass.states.get("automation.pantry_light").state == "off"
+    r = await ask(ws, {"type": "roomwise/automation/disable", "automation_id": PANTRY, "turn_old_on": True})
+    assert r["result"] == {"ok": True} and not rw_with_old.config.automations[PANTRY].enabled
+    assert hass.states.get("automation.pantry_light").state == "on"
+
+
+async def test_delete_turns_nothing_off(hass, rw_with_old, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    await ask(ws, {"type": "roomwise/automation/enable", "automation_id": PANTRY, "turn_old_off": True})
+    hass.states.async_set("light.pantry_light", "on")
+    r = await ask(ws, {"type": "roomwise/automation/delete", "automation_id": PANTRY})
+    assert r["result"] == {"ok": True} and PANTRY not in rw_with_old.config.automations
+    assert PANTRY not in rw_with_old.runtime.runs
+    assert hass.states.get("automation.pantry_light").state == "off"   # the old one untouched
+    assert hass.states.get("light.pantry_light").state == "on"
+
+
+# --- gentle curtains: the carry-overs ----------------------------------------------------------
+
+def _ids(hass):
+    reg = er.async_get(hass)
+    return (reg.async_get_entity_id("cover", "roomwise", f"roomwise_gentle_{GC}"),
+            reg.async_get_entity_id("cover", "gentle_cover", ENTRY_ID))
+
+
+async def test_delete_gives_the_ids_back_and_removes_its_cover(hass, rw_gentle_import, gentle_cover_entry, hass_ws_client):
+    await async_enable(hass, rw_gentle_import.coordinator, GC, turn_old_off=True)
+    await hass.async_block_till_done()
+    assert _ids(hass) == (OLD, f"{OLD}_gentle_cover")
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/delete", "automation_id": GC})
+    await hass.async_block_till_done()
+    assert r["result"] == {"ok": True}
+    assert _ids(hass) == (None, OLD) and rw_gentle_import.config.cover_ids == {}
+    assert hass.states.get(GENTLE) is None
+    assert hass.config_entries.async_get_entry(ENTRY_ID).disabled_by is not None   # the old room untouched
+
+
+async def test_uninstall_gives_the_ids_back(hass, rw_gentle_import, gentle_cover_entry):
+    await async_enable(hass, rw_gentle_import.coordinator, GC, turn_old_off=True)
+    await hass.async_block_till_done()
+    await hass.config_entries.async_remove(rw_gentle_import.entry.entry_id)
+    await hass.async_block_till_done()
+    assert er.async_get(hass).async_get_entity_id("cover", "gentle_cover", ENTRY_ID) == OLD
+
+
+async def test_saving_mid_move_stops_the_move_first(hass, rw_gentle, hass_ws_client):
+    await hass.services.async_call("cover", "open_cover", {"entity_id": GENTLE}, blocking=True)
+    await hass.async_block_till_done()
+    mem = rw_gentle.runtime.runs[GC].memory["gentle.move"]
+    assert mem.get("plan")
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": GC, "form": {"open_min": 30}})
+    assert r["result"] == {"ok": True}
+    run = rw_gentle.runtime.runs[GC]
+    assert not run.memory["gentle.move"].get("plan") and "gentle.move:next" not in run.timers
+    assert rw_gentle.config.automations[GC].recipe.form["open_min"] == 30
+
+
+def test_gentle_rooms_leaves_out_a_room_without_its_gentle_curtain():
+    entries = [{"entry_id": "e1", "title": "Bedroom", "data": {"covers": ["cover.a"]}, "options": {"gentle_enabled": False}},
+               {"entry_id": "e2", "title": "Office", "data": {"covers": ["cover.b"]}, "options": {}}]
+    assert gentle_rooms(entries, lambda title, covers: None) == {"office": "e2"}
+
+
+# --- house and lights --------------------------------------------------------------------------
+
+async def test_house_get_and_save(hass, rw, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/house/get"})
+    assert r["result"]["house"] == HOUSE_DICT and r["result"]["lights"] == {}
+    r = await ask(ws, {"type": "roomwise/house/save", "house": {**HOUSE_DICT, "off_after_s": 90}})
+    assert r["result"] == {"ok": True} and rw.config.house.off_after_s == 90
+
+
+async def test_lights_save(hass, rw, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/lights/save", "entity": "light.a", "steps": [10, 50, 100],
+                       "start_low": {"night": False}})
+    assert r["result"] == {"ok": True}
+    assert rw.config.lights["light.a"] == {"steps": [10, 50, 100], "start_low": {"night": False}}
+    r = await ask(ws, {"type": "roomwise/lights/save", "entity": "light.a", "steps": [10]})
+    assert r["result"] == {"errors": {"steps": "2 to 6 steps."}}
+    r = await ask(ws, {"type": "roomwise/lights/save", "entity": "light.a", "steps": None, "start_low": None})
+    assert r["result"] == {"ok": True} and "light.a" not in rw.config.lights
+
+
+# --- recipes, activity, trips ------------------------------------------------------------------
+
+async def test_recipes_are_tiles(hass, rw, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/recipes"})
+    tiles = {t["id"]: t for t in r["result"]["tiles"]}
+    assert tiles["motion_light"]["name"] == "Motion light" and tiles["motion_light"]["tile"]
+    assert {"staircase", "wall_switch", "gentle_curtains", "fan"} <= set(tiles)
+
+
+async def test_activity_days_and_foot(hass, rw, hass_ws_client):
+    from custom_components.roomwise.activity import Entry
+
+    rw.history.add(Entry(T0 - timedelta(minutes=5), "echo_auto", "House", "Light A turned on", "Echo", "x.", key=True))
+    rw.history.add(Entry(T0 - timedelta(minutes=4), "echo_auto", "House", "Routine", "Echo", "y.", key=False))
+    rw.history.add(Entry(T0 - timedelta(days=1), "echo_auto", "House", "Yesterday's", "Echo", "z.", key=True))
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/activity", "everything": False})
+    days = r["result"]["days"]
+    assert [d["day"] for d in days] == ["Today", "Yesterday"] and [x["what"] for x in days[0]["rows"]] == ["Light A turned on"]
+    assert r["result"]["foot"] == "1 routine entry left out · Everything shows them."
+    yesterday = (T0 - timedelta(days=1)).astimezone(ZoneInfo(TZ_NAME)).date().isoformat()
+    r = await ask(ws, {"type": "roomwise/activity", "everything": True, "day": yesterday})
+    assert [d["day"] for d in r["result"]["days"]] == ["Yesterday"]
+
+
+async def test_trips(hass, rw_stairs, hass_ws_client):
+    rw_stairs.history.add_trip(STAIRS.id, {"at": T0 - timedelta(hours=1), "dir": "up", "s": 6.0, "m": 1.2})
+    rw_stairs.history.add_trip(STAIRS.id, {"at": T0 - timedelta(hours=2), "dir": "down", "s": 12.0})
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/trips", "automation_id": STAIRS.id, "hours": 24})
+    res = r["result"]
+    assert res["summary"] == "1 up, 1 down, 0 at one end only"
+    assert len(res["dots"]) == 2 and len(res["rows"]) == 2
+    assert res["calibration"].startswith("With 2.6 m at the bottom: no trip missed")
+
+
+# --- pickers and switches ----------------------------------------------------------------------
+
+async def test_candidates_by_role(hass, rw, hass_ws_client):
+    ar.async_get(hass).async_create("Pantry")
+    hass.states.async_set("binary_sensor.pantry_motion", "off", {"device_class": "motion", "friendly_name": "Pantry Motion"})
+    hass.states.async_set("binary_sensor.door", "off", {"device_class": "door"})
+    hass.states.async_set("sensor.bath_humidity", "50", {"device_class": "humidity"})
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/candidates", "role": "presence"})
+    assert [e["entity_id"] for e in r["result"]["entities"]] == ["binary_sensor.pantry_motion"]
+    assert r["result"]["entities"][0]["name"] == "Pantry Motion"
+    assert {"area_id": "pantry", "name": "Pantry"} in r["result"]["areas"]
+    r = await ask(ws, {"type": "roomwise/candidates", "role": "humidity"})
+    assert [e["entity_id"] for e in r["result"]["entities"]] == ["sensor.bath_humidity"]
+    r = await ask(ws, {"type": "roomwise/candidates", "role": "light"})
+    assert [e["entity_id"] for e in r["result"]["entities"]] == ["light.a", "light.b"]
+    r = await ask(ws, {"type": "roomwise/candidates", "role": "nope"})
+    assert r["success"] is False and r["error"]["code"] == "invalid_format"
+
+
+async def test_candidates_switches_are_z2m_devices(hass, rw_switch, z2m_switch, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/candidates", "role": "switch"})
+    assert r["result"]["devices"] == [{"device_id": z2m_switch.id, "name": "Office Switch", "topic": TOPIC, "area": None}]
+
+
+async def test_switch_buttons(hass, rw_switch, z2m_switch, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/switch/buttons", "device_id": z2m_switch.id})
+    assert r["result"]["topic"] == TOPIC
+    assert {"button": "Top left", "click": "single", "payload": "single_left", "label": "Top left, single"} in r["result"]["buttons"]
+
+
+async def test_switch_listen_pushes_each_press(hass, rw_switch, z2m_switch, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/switch/listen", "device_id": z2m_switch.id})
+    assert r["success"] is True
+    async_fire_mqtt_message(hass, TOPIC, "double_left")
+    await hass.async_block_till_done()
+    ev = await recv(ws)
+    assert ev["type"] == "event" and ev["event"]["button"] == "Top left" and ev["event"]["click"] == "double"
+    assert ev["event"]["at"]

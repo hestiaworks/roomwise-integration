@@ -718,8 +718,9 @@ def gentle_curtains_form(data: Mapping, options: Mapping) -> dict:
 
 
 def gentle_rooms(entries: list[Mapping], area_of: Callable[[str, list[str]], str | None]) -> dict[str, str]:
-    """Room (its area id, else the room's name as a slug) → the gentle_cover entry id."""
-    return {_room_key(e, area_of): str(e["entry_id"]) for e in entries}
+    """Room (its area id, else the room's name as a slug) → the gentle_cover entry id. A room whose
+    gentle curtain is switched off is left out: it has nothing gentle to move over."""
+    return {_room_key(e, area_of): str(e["entry_id"]) for e in entries if _has_gentle(e)}
 
 
 def _room_key(entry: Mapping, area_of: Callable[[str, list[str]], str | None]) -> str:

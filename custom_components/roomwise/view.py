@@ -85,7 +85,7 @@ def _period_until(co, now: datetime, ctx) -> tuple[str, str]:
     return ctx.period, at.astimezone(ctx.tz).strftime("%H:%M")
 
 
-def _names_for(co, ctx, rows) -> Mapping[str, str]:
+def names_for(co, ctx, rows) -> Mapping[str, str]:
     """The names, plus `area:<entity_id>` for what a wall switch acts on ("kitchen lights off")."""
     extra: dict[str, str] = {}
     for r in _walk(rows):
@@ -254,7 +254,7 @@ def _q(field: str, label: str, val: float, unit: str, step: float, scale: float 
             "step": step, "scale": scale}
 
 
-def _quick(a: Automation, form: Mapping, names: Mapping[str, str]) -> list[dict]:
+def quick(a: Automation, form: Mapping, names: Mapping[str, str]) -> list[dict]:
     if a.recipe is None:
         return []
     r = a.recipe.id
@@ -291,7 +291,7 @@ def _line(a: Automation, form: Mapping, rows, names) -> list[dict]:
 def _card(co, a: Automation, rows, run, ctx, now: datetime) -> tuple[dict, dict]:
     h = co.config.house
     form = recipes.effective_form(a, h)
-    names = _names_for(co, ctx, rows)
+    names = names_for(co, ctx, rows)
     old = a.replaces[0].name if a.replaces else ""
     line = _line(a, form, rows, names)
     ran, today_n = _last_ran(co, a, now, ctx.tz)
@@ -304,7 +304,7 @@ def _card(co, a: Automation, rows, run, ctx, now: datetime) -> tuple[dict, dict]
         short = live["short"] if live["live"] not in ("", "Off") or live["running"] else ""
         card.update(running=live["running"], live=live["live"], live_sub=live["live_sub"], spark=live["spark"],
                     spark_aria=live["spark_aria"], short=short or ran,
-                    quick=_quick(a, form, names))
+                    quick=quick(a, form, names))
         foot = ran or "Not run yet"
         if today_n and a.recipe is not None and a.recipe.id in ("staircase", "wall_switch"):
             foot += f" · {today_n} {'times' if a.recipe.id == 'staircase' else 'presses'} today"
@@ -409,7 +409,7 @@ def build_data(co, now: datetime) -> dict:
             g["_words"].append(live["word"])
         if a.enabled and live["state"]:
             now_rows.append({"id": a.id, "name": a.name, "room": room, "state": live["state"], "dot": live["dot"]})
-        if a.enabled and (lane := _lane(a, recipes.effective_form(a, co.config.house), _names_for(co, actx, rows), room,
+        if a.enabled and (lane := _lane(a, recipes.effective_form(a, co.config.house), names_for(co, actx, rows), room,
                                         co.config.house)):
             relations.append(lane)
     areas = []
@@ -620,7 +620,7 @@ def automation_detail(co, automation_id: str, now: datetime) -> dict:
     ctx = co.ctx(now, a)
     rows = co.rows_of(a)
     form = recipes.effective_form(a, h)
-    names = _names_for(co, ctx, rows)
+    names = names_for(co, ctx, rows)
     run = co.runtime.runs.get(a.id)
     live = _live_of(co, a, rows, run, ctx, now, form) if a.enabled else {"hero": "Off", "hero_sub": "", "hero_cls": "",
                                                                         "facts": [], "extra": {}, "running": False}

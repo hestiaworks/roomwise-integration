@@ -487,8 +487,52 @@ class RoomwiseCoordinator:
     # ---- changes from the page --------------------------------------------------------
 
     async def async_put_automation(self, a: Automation) -> None:
-        self.config.automations[a.id] = a
-        await self.config.async_save()
+        """Saved, and run as saved from now on. One saved mid-move (a gentle move in flight, a
+        power-cycle in progress) whose rows change has its blocks' `stop` hook run on the rows it
+        had first — as a switch-off would — so nothing is left half-done by rows that are gone;
+        then, still on, it gets `switched_on` as after a switch-on."""
+        async with self._lock(a.id):
+            old = self.config.automations.get(a.id)
+            stop = (old is not None and old.enabled and not self._stopped and self._mid_move(old)
+                    and self.rows_of(old) != recipes.rows_of(a, self.config.house))
+            if stop:
+                await self._run_hook(old, engine.stop)
+            self.config.automations[a.id] = a
+            await self.config.async_save()
+            if stop and a.enabled:
+                await self._run_hook(a, engine.switched_on)
+        self._rewatch()
+        self._arm_timer()
+        self._notify()
+
+    def _mid_move(self, a: Automation) -> bool:
+        """A block of this automation is in the middle of something: a gentle move in flight, or a
+        power-cycle with its plug off."""
+        run = self.runtime.runs.get(a.id)
+        if run is None:
+            return False
+        for row in self.rows_of(a):
+            mem = run.memory.get(row.id) or {}
+            if row.kind == "block" and (gentle.moving(mem) or mem.get("in_progress")):
+                return True
+        return False
+
+    async def async_remove_automation(self, automation_id: str) -> None:
+        """Forgotten, with its memory, timers and timed actions. One that is on is switched off
+        first (its holds let go, its `stop` hook run): nothing is turned off but what a stop asks
+        for. `moving.async_delete` gives a gentle cover's entity ids back."""
+        a = self.config.automations.get(automation_id)
+        if a is None:
+            return
+        if a.enabled:
+            await self.async_switch_off(automation_id)
+        async with self._lock(automation_id):
+            self.config.automations.pop(automation_id, None)
+            self.runtime.runs.pop(automation_id, None)
+            await self.config.async_save()
+            await self.runtime.async_save_now()
+        self._end_plug_watch(automation_id)
+        self._fifo.pop(automation_id, None)
         self._rewatch()
         self._arm_timer()
         self._notify()
@@ -673,6 +717,16 @@ class RoomwiseCoordinator:
                 await self.async_notify(spec.targets, spec.name, spec.notice)
             except Exception as err:  # noqa: BLE001 - the key line is already there
                 _LOGGER.warning("%s: the plug-off notice failed: %s", a.name, err)
+        self._notify()
+
+    async def async_set_light(self, entity_id: str, own: Mapping[str, Any]) -> None:
+        """A light's own `steps` / `start_low` (`ConfigStore.lights`); empty: the switch's, else
+        the house's, again."""
+        if own:
+            self.config.lights[entity_id] = dict(own)
+        else:
+            self.config.lights.pop(entity_id, None)
+        await self.config.async_save()
         self._notify()
 
     async def async_set_house(self, h: HouseSettings) -> None:

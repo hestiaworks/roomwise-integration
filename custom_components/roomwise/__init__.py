@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
+from . import moving, websocket
 from .const import DOMAIN
 from .coordinator import RoomwiseCoordinator
 from .store import ConfigStore, HistoryStore, RuntimeStore
@@ -37,6 +39,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await store.async_load()
     coordinator = RoomwiseCoordinator(hass, entry, config, runtime, history)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = Runtime(entry, config, runtime, history, coordinator)
+    websocket.async_register(hass)
     try:
         await coordinator.async_import_old()  # at first setup and every start; new ones come in switched off
         await coordinator.async_import_gentle()  # the gentle_cover rooms, the same way
@@ -58,3 +61,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if rt is not None:
         await rt.coordinator.async_stop()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Uninstalled: each gentle cover gives back the entity id it took over (the old room's gentle
+    cover gets its own id again). Nothing else is touched: the old automations stay as they are."""
+    config = ConfigStore(hass)
+    await config.async_load()
+    holder = SimpleNamespace(config=config)
+    for aid in list(config.cover_ids):
+        if (a := config.automations.get(aid)) is not None:
+            await moving.async_give_back(hass, holder, a)

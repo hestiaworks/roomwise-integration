@@ -84,6 +84,21 @@ async def async_buttons(hass: HomeAssistant, device_id: str) -> tuple[str | None
     return topic, clicks
 
 
+def switch_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Every Zigbee2MQTT device with button clicks, for the switch picker: `{device_id, name,
+    topic, area}` by name (`area`: the area's id, or None)."""
+    reg = dr.async_get(hass)
+    seen: dict[str, dict[str, Any]] = {}
+    for t in _device_triggers(hass):
+        if t.device_id in seen or _click_of(t.subtype) is None:
+            continue
+        device = reg.async_get(t.device_id)
+        name = (device.name_by_user or device.name) if device is not None else None
+        seen[t.device_id] = {"device_id": t.device_id, "name": name or t.device_id, "topic": t.topic,
+                             "area": device.area_id if device is not None else None}
+    return sorted(seen.values(), key=lambda d: d["name"].lower())
+
+
 async def async_topic_to_device(hass: HomeAssistant) -> dict[str, str]:
     """Every known action topic → its device id (for the importer)."""
     return _topic_map(hass)

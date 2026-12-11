@@ -50,7 +50,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
 
     @callback
     def add_new() -> None:
-        """Every Gentle curtains automation has its cover (one made later gets it then)."""
+        """Every Gentle curtains automation has its cover (one made later gets it then; one deleted
+        and made again, a new one)."""
+        added.intersection_update(coordinator.config.automations)
         new = [RoomwiseGentleCover(coordinator, aid) for aid, a in coordinator.config.automations.items()
                if _is_gentle(a) and aid not in added]
         if new:
