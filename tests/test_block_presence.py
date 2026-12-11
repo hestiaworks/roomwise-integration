@@ -9,11 +9,14 @@ from custom_components.roomwise.house import HouseSettings
 from custom_components.roomwise.model import Automation, Row, Trigger
 
 from .blocktest import (
+    DISTANCE,
     SENSOR,
     T0,
     cmds,
+    distance,
     live,
     log,
+    m,
     memory,
     off,
     on,
@@ -25,6 +28,7 @@ from .blocktest import (
     state,
     timer,
     timers,
+    trigger,
     unavailable,
 )
 
@@ -86,7 +90,7 @@ def test_regular_by_day_dimmable_by_evening():   # Entryway: door switch light b
 
 def test_on_after_waits():
     r = run(TOILET, [sensor_on(T0)])            # occupied_delay 1 s
-    assert cmds(r) == [] and timers(r) == {"on": T0 + s(1)}
+    assert cmds(r) == [] and timers(r) == {"on": T0 + s(1), "guard": T0 + m(20)}   # + the stuck guard (Task 11)
 
 
 def test_manual_off_pause_until_empty():
@@ -169,10 +173,89 @@ def test_registered():
     assert PresenceLight.outcomes == ()
 
 
-def test_gates_stub():
+def test_gates_plain_readings():
     h = HouseSettings()
     assert [present(on(), T0, h), present(off(), T0, h), present(unavailable(), T0, h), present(None, T0, h)] == [
         True, False, False, False]
+
+
+# --- distance filter and ranges (Task 11) -------------------------------------------
+
+NEAR = _light("near_light", "Near light", "hallway", lights=_all(dimmable=["light.hallway_led"]),
+              distance_sensors=[DISTANCE], max_distance_m=2.6)
+STEPS = _light("steps_light", "Steps light", "hallway", lights=_all(dimmable=["light.hallway_led"]),
+               distance_sensors=[DISTANCE], ranges=[
+                   {"name": "Stairs Step", "from_m": 1.0, "to_m": 2.0,
+                    "lights": {"evening": {"regular": ["switch.step_lamp"], "dimmable": ["light.staircase_led"]}}}])
+
+
+def test_presence_counts_only_within_max_distance():
+    assert cmds(run(NEAR, [distance(3.9, "m"), sensor_on(T0)])) == []
+    assert cmds(run(NEAR, [distance(240, "cm"), sensor_on(T0)])) == [("light_on", ("light.hallway_led",), 10)]
+    assert cmds(run(NEAR, [sensor_on(T0)])) == [("light_on", ("light.hallway_led",), 10)]    # no reading: counts
+
+
+def test_walking_out_of_range_clears_and_back_keeps():
+    r = run(NEAR, [distance(1, "m"), sensor_on(T0), distance(3.9, "m", T0 + s(5))])
+    assert timers(r)["clear"] == T0 + s(65)
+    r = run(NEAR, [distance(1, "m"), sensor_on(T0), distance(3.9, "m", T0 + s(5)), distance(2, "m", T0 + s(30)),
+                   timer("clear", T0 + s(65))])
+    assert cmds(r) == [("light_on", ("light.hallway_led",), 10)] and "clear" not in timers(r)
+    r = run(NEAR, [distance(1, "m"), sensor_on(T0), distance(3.9, "m", T0 + s(5)), timer("clear", T0 + s(65))])
+    assert cmds(r)[-1] == ("light_off", ("light.hallway_led",), None)
+
+
+def test_range_adds_its_period_lights():
+    r = run(STEPS, [distance(1.5, "m"), sensor_on(T0)], period="evening")
+    assert cmds(r) == [("turn_on", ("switch.step_lamp",), None),
+                       ("light_on", ("light.hallway_led", "light.staircase_led"), 30)]
+    assert memory(r)["motion.presence"]["lit"] == ["switch.step_lamp", "light.hallway_led", "light.staircase_led"]
+    assert cmds(run(STEPS, [distance(2.5, "m"), sensor_on(T0)], period="evening")) == [
+        ("light_on", ("light.hallway_led",), 30)]                                   # outside the range
+    assert cmds(run(STEPS, [distance(1.5, "m"), sensor_on(T0)], period="night")) == [
+        ("light_on", ("light.hallway_led",), 10)]                                   # range has no night lights
+    assert cmds(run(STEPS, [sensor_on(T0)], period="evening")) == [("light_on", ("light.hallway_led",), 30)]
+
+
+def test_range_lights_turn_off_with_the_rest():
+    r = run(STEPS, [distance(1.5, "m"), sensor_on(T0), sensor_off(T0 + s(5)), timer("clear", T0 + s(65))],
+            period="evening")
+    assert cmds(r)[-2:] == [("light_off", ("light.hallway_led", "light.staircase_led"), None),
+                            ("turn_off", ("switch.step_lamp",), None)]
+
+
+def test_watches_distance_sensors_and_range_lights():
+    w = PresenceLight().watches(STEPS.rows[1].settings)
+    assert {DISTANCE, "light.staircase_led", "switch.step_lamp"} <= w
+
+
+# --- stuck guard (Task 11) ----------------------------------------------------------
+
+def test_guard_timer_follows_the_last_report():
+    r = run(PRESENCE, [sensor_on(T0)])
+    assert timers(r)["guard"] == T0 + m(20)
+    r = run(PRESENCE, [sensor_on(T0), state(SENSOR, on(T0, reported=T0 + m(10)), T0 + m(10), old=on(T0))])
+    assert timers(r)["guard"] == T0 + m(30)
+    r = run(PRESENCE, [sensor_on(T0), timer("guard", T0 + m(10)), sensor_off(T0 + m(15))])
+    assert "guard" not in timers(r)
+    assert "guard" not in timers(run(PRESENCE, [sensor_on(T0)], house=HouseSettings(guard=False)))
+
+
+def test_stuck_logged_once_and_kept_in_memory():
+    r = run(PRESENCE, [sensor_on(T0), timer("guard", T0 + m(20)), timer("clear", T0 + m(21))])
+    stuck_lines = [x for x in log(r) if "stuck" in x.what]
+    assert len(stuck_lines) == 1 and stuck_lines[0].key
+    assert stuck_lines[0].why == "No update for 20 min"
+    assert stuck_lines[0].sentence == "Hallway Motion Sensor stuck: no update for 20 min, treated as nobody there."
+    assert memory(r)["motion.presence"]["stuck"] == {SENSOR: (T0 + m(20)).isoformat()}
+    r = run(PRESENCE, [sensor_on(T0), timer("guard", T0 + m(20)), sensor_off(T0 + m(40))])
+    assert memory(r)["motion.presence"]["stuck"] == {}
+
+
+def test_stuck_sensor_never_lights():
+    r = run(PRESENCE, [state(SENSOR, off(T0), T0), trigger(SENSOR, on(T0 + m(30), reported=T0), T0 + m(30),
+                                                              old=off(T0))])
+    assert cmds(r) == []
 
 
 def test_pause_helpers():

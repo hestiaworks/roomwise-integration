@@ -7,10 +7,16 @@ for `off_after_s`, and only the lights it turned on; a light of `pause_lights`
 turned off by hand while someone is seen pauses it (see `pause.py`). Only an
 `off -> on` counts as someone arriving: `unavailable`/`unknown -> on` never does.
 
+Sensor gates (see `gates.py`): a sensor `on` with no report for the house's
+`guard_min` counts as nobody (timer `guard`, logged once per episode); with
+`max_distance_m` set, presence counts only while a distance sensor reads within it
+(no value counts); each of `ranges` `{name, from_m, to_m, lights: {period: {regular,
+dimmable}}}` whose distance holds a reading adds its period's lights when lighting.
+
 Settings: `{sensors, lights: {period: {regular, dimmable}}, ranges, distance_sensors,
-max_distance_m, pause_lights, on_after_s?, off_after_s?, brightness?}` (`ranges` and
-the distance filter come with Task 11). Memory: `{lit, clear_since, paused, seen_off,
-pct}` — `lit` is what this block asked for; the HoldBook decides whether an off happens.
+max_distance_m, pause_lights, on_after_s?, off_after_s?, brightness?}`. Memory: `{lit,
+clear_since, paused, seen_off, pct, stuck: {sensor: stuck since iso}}` — `lit` is what
+this block asked for; the HoldBook decides whether an off happens.
 """
 
 from __future__ import annotations
@@ -22,9 +28,9 @@ from typing import Any
 from ..model import Action
 from . import pause, register
 from .base import Command, Ctx, Input, Link, LogLine, Result, Timer
-from .gates import present
+from .gates import in_range, present, stuck_at, within
 
-ON, CLEAR = "on", "clear"
+ON, CLEAR, GUARD = "on", "clear", "guard"
 _NOT_A_READING = ("unavailable", "unknown")
 
 
@@ -33,12 +39,34 @@ def _lights(settings: Mapping, period: str) -> tuple[list[str], list[str]]:
     return list(p.get("regular") or ()), list(p.get("dimmable") or ())
 
 
+def _add(into: list[str], entities) -> None:
+    for e in entities or ():
+        if e not in into:
+            into.append(e)
+
+
+def _distances(settings: Mapping, ctx: Ctx) -> dict:
+    return {e: ctx.states.get(e) for e in settings.get("distance_sensors") or ()}
+
+
+def _period_lights(settings: Mapping, ctx: Ctx) -> tuple[list[str], list[str]]:
+    """The period's lights, plus those of every range whose distance holds a reading."""
+    regular, dimmable = _lights(settings, ctx.period)
+    distances = _distances(settings, ctx)
+    for rng in settings.get("ranges") or ():
+        if in_range(distances, rng["from_m"], rng["to_m"]):
+            p = (rng.get("lights") or {}).get(ctx.period) or {}
+            _add(regular, p.get("regular"))
+            _add(dimmable, p.get("dimmable"))
+    return regular, dimmable
+
+
 def _all_lights(settings: Mapping) -> list[str]:
     out: list[str] = []
-    for p in (settings.get("lights") or {}).values():
-        for e in [*(p.get("regular") or ()), *(p.get("dimmable") or ())]:
-            if e not in out:
-                out.append(e)
+    groups = [settings.get("lights") or {}, *((r.get("lights") or {}) for r in settings.get("ranges") or ())]
+    for lights in groups:
+        for p in lights.values():
+            _add(out, [*(p.get("regular") or ()), *(p.get("dimmable") or ())])
     return out
 
 
@@ -76,12 +104,15 @@ class PresenceLight:
         mem: dict = {"lit": [], "clear_since": None, "paused": None, "seen_off": {}, "pct": None,
                      **memory}
         mem["lit"], mem["seen_off"] = list(mem["lit"]), dict(mem["seen_off"])
+        mem["stuck"] = dict(mem.get("stuck") or {})
         sensors = list(settings.get("sensors", ()))
-        anyone = any(present(ctx.states.get(x), ctx.now, ctx.house) for x in sensors)
+        anyone = (any(present(ctx.states.get(x), ctx.now, ctx.house) for x in sensors)
+                  and within(_distances(settings, ctx), settings.get("max_distance_m")) is not False)
         commands: list[Command] = []
         lines: list[LogLine] = []
         timers: list[Timer] = []
         cancel: list[str] = []
+        self._guard(sensors, mem, ctx, lines, timers, cancel)
 
         if inp.kind in ("trigger", "state") and inp.entity in sensors and inp.new is not None:
             if self._arrived(mem, inp) and inp.kind == "trigger" and anyone:
@@ -127,7 +158,7 @@ class PresenceLight:
     def _light(self, settings, mem, ctx: Ctx, sensor: str, commands, lines) -> None:
         if pause.blocks(mem) or mem["lit"]:
             return
-        regular, dimmable = _lights(settings, ctx.period)
+        regular, dimmable = _period_lights(settings, ctx)
         pct = _pct(settings, ctx) if dimmable else None
         if regular:
             commands.append(Command(Action("turn_on", tuple(regular)), "Someone seen", holds=True))
@@ -168,6 +199,32 @@ class PresenceLight:
             mem.update(pause.start(mem, ctx.now, light, ctx.house.pause_s))
             cancel.append(ON)
             lines.append(pause.started_line(ctx, light, ctx.house.pause_s))
+
+    def _guard(self, sensors: list[str], mem: dict, ctx: Ctx, lines, timers, cancel) -> None:
+        """Note sensors that have gone stuck (one line each) and arm `guard` for the next one."""
+        nxt = None
+        for x in sensors:
+            at = stuck_at(ctx.states.get(x), ctx.house)
+            if at is None:
+                mem["stuck"].pop(x, None)
+            elif at > ctx.now:
+                mem["stuck"].pop(x, None)
+                nxt = at if nxt is None else min(nxt, at)
+            elif x not in mem["stuck"]:
+                mem["stuck"][x] = at.isoformat()
+                lines.append(self._stuck_line(ctx, x))
+        if nxt is None:
+            cancel.append(GUARD)
+        else:
+            timers.append(Timer(GUARD, nxt))
+
+    def _stuck_line(self, ctx: Ctx, sensor: str) -> LogLine:
+        name = pause.name_of(ctx, sensor)
+        what = f"{name} stuck — treated as nobody there"
+        why = f"No update for {ctx.house.guard_min} min"
+        return LogLine(ctx.now, what, why,
+                       f"{name} stuck: no update for {ctx.house.guard_min} min, treated as nobody there.",
+                       (Link("sensor", name, "stuck"), Link("blk", "Stuck guard", "nobody")), key=True)
 
     def _settle(self, settings, mem, anyone: bool, ctx: Ctx, timers, cancel) -> None:
         """Keep `clear_since` and the clear/pause timers in step with who is there."""

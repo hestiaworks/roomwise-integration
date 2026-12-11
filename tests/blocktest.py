@@ -25,6 +25,8 @@ from custom_components.roomwise.model import Automation
 TZ = ZoneInfo("Europe/Kyiv")
 UTC = timezone.utc
 SENSOR = "binary_sensor.motion"
+DISTANCE = "sensor.motion_distance"
+NAMES = {SENSOR: "Hallway Motion Sensor", DISTANCE: "Hallway Motion Sensor Distance"}
 
 
 def local(y: int, mo: int, d: int, h: int, mi: int) -> datetime:
@@ -51,12 +53,13 @@ def at(hhmm: str) -> datetime:
 
 # --- Readings ------------------------------------------------------------------
 
-def on(t: datetime | None = None) -> Reading:
-    return Reading("on", changed=t, reported=t)
+def on(t: datetime | None = None, reported: datetime | None = None) -> Reading:
+    """`reported` = when the sensor last reported (defaults to `t`)."""
+    return Reading("on", changed=t, reported=reported or t)
 
 
-def off(t: datetime | None = None) -> Reading:
-    return Reading("off", changed=t, reported=t)
+def off(t: datetime | None = None, reported: datetime | None = None) -> Reading:
+    return Reading("off", changed=t, reported=reported or t)
 
 
 def unavailable(t: datetime | None = None) -> Reading:
@@ -93,6 +96,11 @@ def trigger(entity: str, new: Reading, t: datetime, old: Reading | None = None, 
 
 def state(entity: str, new: Reading, t: datetime, old: Reading | None = None, by_hand: bool = False) -> Feed:
     return Feed(t, Input("state", entity=entity, old=old, new=new, by_hand=by_hand))
+
+
+def distance(v: float, unit: str, t: datetime = T0, entity: str = DISTANCE) -> Feed:
+    """The distance sensor reads `v` `unit`: a watched state change."""
+    return Feed(t, Input("state", entity=entity, new=num_r(v, unit, t)))
 
 
 def timer(name: str, t: datetime, late: bool = False) -> Feed:
@@ -145,7 +153,7 @@ class _Recorder:
 
 def _ctx(now: datetime, period: str, states: Mapping[str, Reading], house: HouseSettings,
          area: str = "") -> Ctx:
-    return Ctx(now=now, period=period, states=dict(states), house=house, names={}, area=area, tz=TZ)
+    return Ctx(now=now, period=period, states=dict(states), house=house, names=NAMES, area=area, tz=TZ)
 
 
 def _block_run(r: Run, feeds, period: str, house: HouseSettings, area: str) -> None:
