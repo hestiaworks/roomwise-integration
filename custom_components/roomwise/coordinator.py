@@ -51,15 +51,21 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_state_change_event
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_point_in_utc_time,
+    async_track_state_change_event,
+)
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml
 
-from . import engine, importer, moving, periods, recipes, zigbee
+from . import blocks, engine, importer, moving, periods, recipes, zigbee
 from .activity import Entry, entry_of
 from .blocks import steps
+from .blocks.recovery import TRIES as PLUG_TRIES
+from .blocks.recovery import TRY_EVERY as PLUG_EVERY
 from .blocks.base import Command, Ctx, Link, LogLine, Reading
 from .engine import EngineInput, RunState
 from .holds import HoldBook
@@ -176,6 +182,7 @@ class RoomwiseCoordinator:
         self._listeners: list[Callable[[], None]] = []
         self._on_stop: list[Callable[[], None]] = []
         self._tasks: set[asyncio.Task] = set()
+        self._plug_watches: dict[str, Callable[[], None]] = {}
         self._watched_by: dict[str, frozenset[str]] = {}
         self._watching: frozenset[str] = frozenset()
         self._watch_unsub: Callable[[], None] | None = None
@@ -262,6 +269,8 @@ class RoomwiseCoordinator:
         self._fifo.clear()
         for task in list(self._tasks):
             task.cancel()
+        for aid in list(self._plug_watches):
+            self._end_plug_watch(aid)
         self.runtime.last_seen = dt_util.utcnow()
         await self.runtime.async_save_now()
         await self.history.async_flush()
@@ -397,23 +406,40 @@ class RoomwiseCoordinator:
         self._arm_timer()
         self._notify()
 
+    async def async_seed_memory(self, automation_id: str, row_id: str, values: Mapping[str, Any]) -> None:
+        """Set some of a block's memory (saved at once)."""
+        async with self._lock(automation_id):
+            run = self.runtime.runs.get(automation_id, RunState.empty())
+            mem = {**(run.memory.get(row_id) or {}), **values}
+            self.runtime.runs[automation_id] = replace(run, memory={**run.memory, row_id: mem})
+            await self.runtime.async_save_now()
+
     async def async_switch_on(self, automation_id: str) -> None:
-        """On, and any pause cleared. `moving.async_enable` calls this once the old ones are off."""
+        """On, and any pause cleared. `moving.async_enable` calls this once the old ones are off.
+
+        No `start` is sent (blocks' memory may be stale from before the switch-off); only blocks
+        with a `switched_on` hook act — an in-progress power-cycle turns its plug back on."""
+        self._end_plug_watch(automation_id)
         a = self.config.automations[automation_id]
         await self.async_put_automation(replace(a, enabled=True, paused_reason=None))
-        # as at a Home Assistant start: what it remembers is acted on at once (an imported
-        # power-cycle in progress turns its plug back on)
-        await self.async_run(automation_id, EngineInput("start"))
+        async with self._lock(automation_id):
+            a = self.config.automations.get(automation_id)
+            if a is not None and a.enabled and not self._stopped:
+                await self._run_hook(a, engine.switched_on)
+        self._rewatch()
+        self._arm_timer()
+        self._notify()
 
     async def async_switch_off(self, automation_id: str, paused_reason: str | None = None) -> None:
         """Off: its holds let go, its timers and timed actions dropped; nothing is turned off —
-        except what a block's `stop` hook asks for first (a power-cycle's plug back on).
+        except what a block's `stop` hook asks for first (a power-cycle's plug back on). A plug
+        left in progress is then watched until it reads on (`_watch_plug`).
 
         Taken under the automation's lock, so a run already waiting finds it off."""
         async with self._lock(automation_id):
             a = self.config.automations[automation_id]
             if a.enabled:
-                await self._stop_blocks(a)
+                await self._run_hook(a, engine.stop)
             self.config.automations[automation_id] = replace(a, enabled=False, paused_reason=paused_reason)
             for light, owners in self.holds.to_dict().items():
                 if automation_id in owners:
@@ -422,16 +448,18 @@ class RoomwiseCoordinator:
                 self.runtime.runs[automation_id] = replace(run, timers={}, pending={})
             await self.config.async_save()
             await self.runtime.async_save_now()
+            if a.enabled:
+                self._watch_plugs(a)
         self._rewatch()
         self._arm_timer()
         self._notify()
 
-    async def _stop_blocks(self, a: Automation) -> None:
-        """Each block's `stop` hook, its commands carried out before the timers are dropped."""
+    async def _run_hook(self, a: Automation, hook: Callable[..., engine.Effects]) -> None:
+        """A block hook (`engine.stop` / `engine.switched_on`): its commands carried out at once."""
         now = dt_util.utcnow()
         before = self.runtime.runs.get(a.id, RunState.empty())
-        eff = engine.stop(a, self.rows_of(a), before, self._ctx(now, resolve(self.config.house, a.overrides),
-                                                                 self.area_name(a)))
+        eff = hook(a, self.rows_of(a), before, self._ctx(now, resolve(self.config.house, a.overrides),
+                                                          self.area_name(a)))
         self.runtime.runs[a.id] = eff.run
         if _cycle_changed(before, eff.run):
             await self.runtime.async_save_now()
@@ -440,9 +468,67 @@ class RoomwiseCoordinator:
             lines += await self._execute(a, cmd, now, False, did)
         if not eff.log:
             lines += did
+        self._say_lines(a, lines)
+
+    def _say_lines(self, a: Automation, lines: list[LogLine]) -> None:
         area = self.area_name(a)
         for line in lines:
             self.history.add(entry_of(line, a, area))
+
+    # ---- a plug left off by a switch-off ---------------------------------------------------
+
+    def _watch_plugs(self, a: Automation) -> None:
+        """After a stop: each block still `in_progress` has its plug watched, whatever `enabled` says."""
+        run = self.runtime.runs.get(a.id, RunState.empty())
+        for row in self.rows_of(a):
+            block = blocks.REGISTRY.get(row.block or "") if row.kind == "block" else None
+            watch = getattr(block, "plug_watch", None)
+            spec = watch(row.settings, run.memory.get(row.id, {})) if watch is not None else None
+            if spec is not None:
+                self._plug_watch_next(a.id, row.id, spec, tries=1)  # the stop hook sent the first
+
+    def _plug_watch_next(self, aid: str, row_id: str, spec, tries: int) -> None:
+        async def check(_now: datetime) -> None:
+            self._plug_watches.pop(aid, None)
+            await self._plug_check(aid, row_id, spec, tries)
+
+        self._plug_watches[aid] = async_call_later(self.hass, PLUG_EVERY, check)
+
+    def _end_plug_watch(self, aid: str) -> None:
+        if (unsub := self._plug_watches.pop(aid, None)) is not None:
+            unsub()
+
+    async def _plug_check(self, aid: str, row_id: str, spec, tries: int) -> None:
+        a = self.config.automations.get(aid)
+        if self._stopped or a is None or a.enabled:
+            return  # unloaded, removed, or switched on again (its own hook took over)
+        state = self.hass.states.get(spec.plug)
+        if state is not None and state.state == "on":
+            async with self._lock(aid):
+                run = self.runtime.runs.get(aid, RunState.empty())
+                mem = dict(run.memory.get(row_id) or {})
+                mem["in_progress"] = False
+                self.runtime.runs[aid] = replace(run, memory={**run.memory, row_id: mem})
+                await self.runtime.async_save_now()
+            self._notify()
+            return
+        now = dt_util.utcnow()
+        if tries < PLUG_TRIES:
+            did: list[LogLine] = []
+            lines = await self._execute(a, Command(Action("turn_on", (spec.plug,)), f"{spec.name}: plug back on"),
+                                        now, False, did)
+            self._say_lines(a, lines or did)
+            self._plug_watch_next(aid, row_id, spec, tries + 1)
+            return
+        why = f"Tried {PLUG_TRIES} times, 30 s apart"
+        self._say_lines(a, [LogLine(now, spec.line, why, f"{spec.line}: {why[:1].lower()}{why[1:]}.",
+                                    (Link("blk", a.name, "stopped"), Link("light no", spec.plug, "off")), key=True)])
+        if spec.targets:
+            try:
+                await self.async_notify(spec.targets, spec.name, spec.notice)
+            except Exception as err:  # noqa: BLE001 - the key line is already there
+                _LOGGER.warning("%s: the plug-off notice failed: %s", a.name, err)
+        self._notify()
 
     async def async_set_house(self, h: HouseSettings) -> None:
         self.config.house = h

@@ -1,6 +1,7 @@
 """The Power-cycle recovery recipe: a device stuck after a power glitch is power-cycled. Pure module.
 
-Form (the old `power_cycle_recovery` blueprint's inputs, units in the keys): `device_name`,
+Form (the old `power_cycle_recovery` blueprint's inputs, units in the keys; `in_progress_entity`
+is the old automation's helper, kept so it is not switched on mid-cycle): `device_name`,
 `plug_switch`, `power_sensor`, `voltage_sensor` (optional), `protection_power` (W, 0 = off),
 `confirm_min`, `min_voltage`, `max_voltage`, `auto_recovery`, `off_s`, `settle_min`,
 `max_attempts`, `reset_after_h`, `notify_targets`, `notify_recovered`.
@@ -11,11 +12,11 @@ which watches the plug and voltage too and switches the plug itself).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from ..blocks.recovery import DEFAULTS
 from ..house import HouseSettings
-from ..model import Row, Trigger
+from ..model import Automation, Row, Trigger
 from ..sentence import C, P, Part, W
 from . import Field, RecipeDef, register
 
@@ -38,6 +39,7 @@ FIELDS = (
     Field("reset_after_h", "number", DEFAULTS["reset_after_h"]),
     Field("notify_targets", "entities", []),
     Field("notify_recovered", "bool", DEFAULTS["notify_recovered"]),
+    Field("in_progress_entity", "entity", None),  # the old automation's helper (imported ones)
 )
 
 
@@ -55,6 +57,15 @@ def build(form: Mapping, house: HouseSettings, name: str = "") -> tuple[Row, ...
         Row(WHEN, "when", triggers=(Trigger("state", entity=power),)),
         Row(BLOCK, "block", block="power_cycle", settings=settings),
     )
+
+
+def old_cycling(a: Automation, state_of: Callable[[str], str | None]) -> bool:
+    """An imported recovery whose old automation's in-progress helper is on: the old one is
+    (or was, when it stopped) in the middle of a power-cycle."""
+    if a.recipe is None or a.recipe.id != ID:
+        return False
+    helper = a.recipe.form.get("in_progress_entity")
+    return bool(helper) and state_of(str(helper)) == "on"
 
 
 # --- Words ---------------------------------------------------------------------

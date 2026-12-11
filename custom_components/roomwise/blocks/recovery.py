@@ -27,6 +27,7 @@ iso|null, "reported": bool, "phase": "watching"|"off"|"on"|"settle", "tries": in
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -60,6 +61,22 @@ def _when(value: Any) -> datetime | None:
 
 def _shown(value: float) -> str:
     return f"{value:g}"
+
+
+def plug_off_text(name: str) -> str:
+    return f"⚠️ {name} plug is OFF and could not be turned back on. Check it now."
+
+
+@dataclass(frozen=True)
+class PlugWatch:
+    """A plug that must come back on while its automation is off: checked every 30 s, turned
+    on up to `TRIES` times; then `notice` goes to `targets` (title `name`) and `line` is logged."""
+
+    plug: str
+    targets: tuple[str, ...]
+    name: str
+    notice: str
+    line: str
 
 
 class _Step:
@@ -224,7 +241,7 @@ class _Step:
         else:
             self.mem.update(phase="watching", tries=0)  # in_progress stays: the next start tries again
             self.say("failed to turn the plug back on", f"Tried {TRIES} times, 30 s apart")
-            self.notify(f"⚠️ {self.name} plug is OFF and could not be turned back on. Check it now.")
+            self.notify(plug_off_text(self.name))
 
     def recovered(self) -> None:
         self.mem.update(phase="watching", stuck_since=None)
@@ -296,6 +313,11 @@ class Recovery:
         if not settings.get("plug_switch") or not settings.get("power_sensor"):
             return w.result()
         if inp.kind in ("trigger", "state"):
+            if (w.mem["in_progress"] and w.mem["phase"] != "off" and inp.entity == settings["plug_switch"]
+                    and inp.old is not None and str(inp.old.state).lower() in ("unavailable", "unknown")
+                    and inp.new is not None and inp.new.state == "off"):
+                # back from unavailable, still off: one more turn-on (it may have missed the last)
+                w.switch("turn_on", f"{w.name} plug back, still off: on again")
             if w.mem["phase"] == "on" and inp.entity == settings["plug_switch"] and w.plug_on():
                 w.back_on()
             elif w.mem["phase"] == "settle" and w.power_normal():
@@ -331,6 +353,22 @@ class Recovery:
             w.switch("turn_on", f"{w.name} power-cycle stopped: plug back on")
         w.mem.update(phase="watching", stuck_since=None, tries=0)
         return w.result()
+
+    def switched_on(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Result:
+        """Just switched on: as at a start (an in-progress cycle turns the plug back on first)."""
+        w = _Step(settings, memory, ctx)
+        if settings.get("plug_switch") and settings.get("power_sensor"):
+            w.started()
+        return w.result()
+
+    def plug_watch(self, settings: Mapping, memory: Mapping) -> PlugWatch | None:
+        """What the coordinator keeps checking after a stop left `in_progress` set (the
+        automation is off, so nothing else is watching the plug)."""
+        if not memory.get("in_progress") or not settings.get("plug_switch"):
+            return None
+        name = str(settings.get("device_name") or settings["plug_switch"])
+        return PlugWatch(str(settings["plug_switch"]), tuple(settings.get("notify_targets") or ()), name,
+                         plug_off_text(name), f"{name} failed to turn the plug back on")
 
     def live(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Mapping[str, Any]:
         w = _Step(settings, memory, ctx)

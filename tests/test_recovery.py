@@ -318,12 +318,14 @@ def test_stop_when_not_cycling_does_nothing():
 
 OLD = "automation.old_boiler_recovery"
 FAIL_NEXT_TURN_ON = "test_recovery_fail_next_turn_on"
+IGNORE_TURN_ONS = "test_recovery_ignore_turn_ons"  # how many turn-ons the plug answers without switching
+HELPER = "input_boolean.old_boiler_in_progress"
 
 
-async def _boiler(hass, hass_storage, freezer, enabled=True, memory=None):
+async def _boiler(hass, hass_storage, freezer, enabled=True, memory=None, old="off", helper="off"):
     from .conftest import config_storage, mock_services, start as start_roomwise
 
-    a = new_from_recipe("recovery", None, {**FORM, "confirm_min": 5}, "Boiler recovery")
+    a = new_from_recipe("recovery", None, {**FORM, "confirm_min": 5, "in_progress_entity": HELPER}, "Boiler recovery")
     config_storage(hass_storage, Automation(a.id, a.name, enabled=enabled, recipe=a.recipe,
                                             replaces=(Replaced("automation", OLD, "Old Boiler Recovery"),)))
     if memory is not None:
@@ -340,11 +342,14 @@ async def _boiler(hass, hass_storage, freezer, enabled=True, memory=None):
         if call.service == "turn_on" and FAIL_NEXT_TURN_ON in hass.data:
             del hass.data[FAIL_NEXT_TURN_ON]
             raise HomeAssistantError("plug did not answer")
+        if call.service == "turn_on" and hass.data.get(IGNORE_TURN_ONS, 0) > 0:
+            hass.data[IGNORE_TURN_ONS] -= 1
+            return  # says yes, stays off
         hass.states.async_set(PLUG, "on" if call.service == "turn_on" else "off", context=call.context)
 
     for service in ("turn_on", "turn_off"):
         hass.services.async_register("switch", service, switch)
-    for eid, st in ((PLUG, "on"), (POWER, "80"), (VOLTAGE, "230"), (OLD, "off")):
+    for eid, st in ((PLUG, "on"), (POWER, "80"), (VOLTAGE, "230"), (OLD, old), (HELPER, helper)):
         hass.states.async_set(eid, st)
     rt = await start_roomwise(hass)
     return rt, seen, a.id
@@ -441,3 +446,119 @@ async def test_enabling_an_imported_automation_mid_cycle_turns_the_plug_on_at_on
     await hass.async_block_till_done()
     assert seen[0][0] == "turn_on" and hass.states.get(PLUG).state == "on"
     assert rt.coordinator.runtime.runs[aid].memory["recovery.block"]["in_progress"] is False
+
+
+# --- Review fixes: the plug watch, switching on, the old one mid-cycle -------------------
+
+async def _tick(hass, freezer, at):
+    from .conftest import fire_time
+
+    freezer.move_to(at)
+    await fire_time(hass)
+
+
+async def test_a_plug_that_never_switches_is_tried_5_times_then_notified(hass, freezer, boiler):
+    from custom_components.roomwise.moving import async_disable
+
+    from .conftest import calls
+
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
+    hass.data[IGNORE_TURN_ONS] = 99
+    await async_disable(hass, rt.coordinator, aid, turn_old_on=False)
+    for k in range(1, 7):
+        await _tick(hass, freezer, T0 + m(5) + s(30 * k))
+    assert [c for c, _ in seen] == ["turn_off"] + ["turn_on"] * 5
+    assert calls(hass, "notify", "send_message") == [
+        {"entity_id": ["notify.phone"], "title": "Boiler", "message": NOTIFY_PLUG_OFF_TEXT}]
+    entries = rt.history.entries(T0 - m(60), T0 + m(60), aid)
+    assert any(e.what == "Boiler failed to turn the plug back on" and e.key for e in entries)
+    assert rt.coordinator.runtime.runs[aid].memory["recovery.block"]["in_progress"] is True
+    await _tick(hass, freezer, T0 + m(10))
+    assert len(seen) == 6  # the watch is over
+
+
+async def test_a_plug_that_switches_on_the_2nd_try_clears_in_progress(hass, freezer, boiler):
+    from custom_components.roomwise.moving import async_disable
+
+    from .conftest import calls
+
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
+    hass.data[IGNORE_TURN_ONS] = 1
+    await async_disable(hass, rt.coordinator, aid, turn_old_on=False)
+    await _tick(hass, freezer, T0 + m(5) + s(30))
+    assert hass.states.get(PLUG).state == "on"
+    await _tick(hass, freezer, T0 + m(5) + s(60))
+    assert [c for c, _ in seen] == ["turn_off", "turn_on", "turn_on"] and calls(hass, "notify", "send_message") == []
+    assert rt.coordinator.runtime.runs[aid].memory["recovery.block"]["in_progress"] is False
+    await _tick(hass, freezer, T0 + m(10))
+    assert len(seen) == 3
+
+
+async def test_the_plug_watch_ends_when_roomwise_is_unloaded(hass, freezer, boiler):
+    from custom_components.roomwise.moving import async_disable
+
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
+    hass.data[IGNORE_TURN_ONS] = 99
+    await async_disable(hass, rt.coordinator, aid, turn_old_on=False)
+    assert await hass.config_entries.async_unload(rt.entry.entry_id)
+    await _tick(hass, freezer, T0 + m(8))
+    assert [c for c, _ in seen] == ["turn_off", "turn_on"]
+
+
+async def test_switching_on_does_not_start_other_blocks_from_stale_memory(hass, hass_storage, freezer):
+    """A fan's countdown switched off mid-count and on hours later: nothing is turned off."""
+    from custom_components.roomwise.model import Action, Row, Trigger
+
+    from .conftest import calls, config_storage, start as start_roomwise
+
+    fan = Automation("fan_after", "Fan after", enabled=False, rows=(
+        Row("when", "when", triggers=(Trigger("state", entity="binary_sensor.door", to="on"),)),
+        Row("count", "block", block="countdown", settings={"after_s": 600},
+            branches={"done": (Row("off", "then", action=Action("turn_off", ("fan.bath",))),)}),
+    ))
+    config_storage(hass_storage, fan)
+    hass_storage["roomwise.runtime"] = {"version": 1, "minor_version": 1, "key": "roomwise.runtime", "data": {
+        "runs": {"fan_after": {"memory": {"count": {"ends": (T0 - m(120)).isoformat()}}, "timers": {}, "pending": {}}},
+        "holds": {}, "lights": {}, "last_seen": None, "clean_stop": True}}
+    freezer.move_to(T0)
+    rt = await start_roomwise(hass)
+    await rt.coordinator.async_switch_on("fan_after")
+    await _tick(hass, freezer, T0 + s(5))
+    assert calls(hass, "fan", "turn_off") == [] and rt.coordinator.runtime.runs["fan_after"].timers == {}
+
+
+async def test_enable_refused_while_the_old_one_is_power_cycling(hass, hass_storage, freezer):
+    from homeassistant.exceptions import HomeAssistantError as Refused
+
+    from custom_components.roomwise.moving import OLD_CYCLING, async_enable
+
+    from .conftest import calls
+
+    rt, seen, aid = await _boiler(hass, hass_storage, freezer, enabled=False, old="on", helper="on")
+    with pytest.raises(Refused, match="The old automation is power-cycling the plug — try again in a minute"):
+        await async_enable(hass, rt.coordinator, aid, turn_old_off=True)
+    assert OLD_CYCLING.startswith("The old automation")
+    assert calls(hass, "automation", "turn_off") == [] and rt.coordinator.config.automations[aid].enabled is False
+    assert seen == []
+
+
+async def test_enable_after_the_old_one_stopped_mid_cycle_turns_the_plug_on(hass, hass_storage, freezer):
+    from custom_components.roomwise.moving import async_enable
+
+    rt, seen, aid = await _boiler(hass, hass_storage, freezer, enabled=False, old="off", helper="on")
+    hass.states.async_set(PLUG, "off")
+    await async_enable(hass, rt.coordinator, aid, turn_old_off=True)
+    await hass.async_block_till_done()
+    assert seen[0][0] == "turn_on" and hass.states.get(PLUG).state == "on"
+
+
+def test_plug_back_from_unavailable_still_off_gets_one_more_turn_on():
+    mem = {"attempts": 1, "in_progress": True, "phase": "on", "tries": 2}
+    r = run(REC, [state(PLUG, Reading("off", changed=T0), T0, old=Reading("unavailable"))], memory=mem)
+    assert cmds(r) == [("turn_on", (PLUG,), None)] and memory(r)["tries"] == 2
+    off_window = {**mem, "phase": "off"}
+    assert cmds(run(REC, [state(PLUG, Reading("off", changed=T0), T0, old=Reading("unknown"))], memory=off_window)) == []
+    assert cmds(run(REC, [state(PLUG, Reading("off", changed=T0), T0, old=Reading("on"))], memory=mem)) == []

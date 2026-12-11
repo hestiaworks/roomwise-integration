@@ -336,6 +336,7 @@ def recovery_form(inputs: Mapping, helper_states: Mapping[str, str]) -> tuple[di
         "power_sensor": (_entities(inputs.get("power_sensor")) or [None])[0],
         "voltage_sensor": (_entities(inputs.get("voltage_sensor") or None) or [None])[0],
         "notify_targets": _entities(inputs.get("notify_targets")),
+        "in_progress_entity": _text(inputs.get("in_progress_entity")) or None,
     }
     for key, default in _RECOVERY_DEFAULTS.items():
         v = inputs.get(key)

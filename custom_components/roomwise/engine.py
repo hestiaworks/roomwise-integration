@@ -350,21 +350,35 @@ def handle(a: Automation, rows: tuple[Row, ...], run: RunState, inp: EngineInput
     return w.effects()
 
 
-def stop(a: Automation, rows: tuple[Row, ...], run: RunState, ctx: Ctx) -> Effects:
-    """The automation is being switched off: each block's optional `stop` hook says what must
-    still be done (sent at once, never delayed) and what its memory keeps. Timers are left for
-    the caller to drop."""
+def _hook(name: str, a: Automation, rows: tuple[Row, ...], run: RunState, ctx: Ctx) -> Effects:
+    """Each block's optional `name` hook: memory, timers, commands (sent at once) and lines."""
     w = _Walk(a, run, ctx)
     for r in rows:
         block = blocks.REGISTRY.get(r.block or "") if r.kind == "block" else None
-        hook = getattr(block, "stop", None)
+        hook = getattr(block, name, None)
         if hook is None:
             continue
         res = hook(r.settings, w.run.memory.get(r.id, {}), ctx)
         w.run.memory[r.id] = dict(res.memory)
+        for t in res.cancel:
+            w.run.timers.pop(f"{r.id}:{t}", None)
+        for t in res.timers:
+            w.run.timers[f"{r.id}:{t.name}"] = t.at
         w.commands.extend(res.commands)
         w.log.extend(res.log)
     return w.effects()
+
+
+def stop(a: Automation, rows: tuple[Row, ...], run: RunState, ctx: Ctx) -> Effects:
+    """The automation is being switched off: each block's optional `stop` hook says what must
+    still be done and what its memory keeps. Timers are left for the caller to drop."""
+    return _hook("stop", a, rows, run, ctx)
+
+
+def switched_on(a: Automation, rows: tuple[Row, ...], run: RunState, ctx: Ctx) -> Effects:
+    """The automation was just switched on: only blocks with a `switched_on` hook act (the
+    others' memory may be stale from before it was switched off, so they are not started)."""
+    return _hook("switched_on", a, rows, run, ctx)
 
 
 # --- What to listen to and when to wake ---------------------------------------

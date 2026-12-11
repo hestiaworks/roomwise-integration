@@ -137,5 +137,7 @@ class Block(Protocol):
     # Optional: `stop(settings, memory, ctx) -> Result` — the automation is being switched off
     # (or paused): its timers are about to be dropped. Commands to leave things safe (the
     # recovery block's plug back on), the memory as it should stay, key log lines.
+    # Optional: `switched_on(settings, memory, ctx) -> Result` — the automation was just switched
+    # on (no `start` is sent then: other blocks' memory may be stale).
     # Optional: `matches(settings, memory, trigger, inp, ctx) -> bool` — whether a trigger
     # kind the engine doesn't match itself (`rise`, `level`) fires on this state change.

@@ -23,6 +23,7 @@ from homeassistant.util import dt as dt_util
 from .activity import Entry
 from .blocks.base import Link
 from .model import Automation, Replaced
+from .recipes import recovery
 
 if TYPE_CHECKING:
     from .coordinator import RoomwiseCoordinator
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 OLD_ON = "old_on"
+OLD_CYCLING = "The old automation is power-cycling the plug — try again in a minute"
 
 
 class OldStillOn(Exception):
@@ -88,6 +90,10 @@ async def async_enable(hass: HomeAssistant, coordinator: RoomwiseCoordinator, au
     a = _automation(coordinator, automation_id)
     olds = [(r, _kind(r)) for r in a.replaces]
     on = [(r, k) for r, k in olds if k.is_on(hass, r)]
+    cycling = recovery.old_cycling(a, lambda e: (s.state if (s := hass.states.get(e)) is not None else None))
+    if cycling and on:
+        # turning the old one off now would end its run with the plug off
+        raise HomeAssistantError(OLD_CYCLING)
     if on and not turn_old_off:
         raise OldStillOn([r.name for r, _ in on])
     for r, k in on:
@@ -95,6 +101,9 @@ async def async_enable(hass: HomeAssistant, coordinator: RoomwiseCoordinator, au
         if k.is_on(hass, r):
             raise HomeAssistantError(f"‘{r.name}’ is still on, so {a.name} stays off")
         _LOGGER.info("%s: turned the old ‘%s’ off", a.name, r.name)
+    if cycling:
+        # the old one stopped mid-cycle while it was off: the plug may be off, so Roomwise takes over
+        await coordinator.async_seed_memory(automation_id, recovery.BLOCK, {"in_progress": True})
     await coordinator.async_switch_on(automation_id)
 
 
