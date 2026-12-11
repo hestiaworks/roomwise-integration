@@ -15,3 +15,4 @@ def register(block: Block) -> Block:
 
 # The blocks register themselves on import (after REGISTRY and register exist).
 from . import appliance, button, countdown, direction, fan, humidity, presence, recovery, watchdog  # noqa: E402,F401
+from ..gentle import block as _gentle_block  # noqa: E402,F401 - a block that lives with the gentle logic

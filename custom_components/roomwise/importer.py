@@ -379,9 +379,8 @@ def _kind_of(trigger: Mapping) -> str:
     return str(trigger.get("trigger") or trigger.get("platform") or "")
 
 
-# The trigger platform Home Assistant's own start comes from (two literals: the purity check
-# reads this module as text, and the word must not appear in a pure module).
-_HA_PLATFORM = "home" "assistant"
+# The trigger platform Home Assistant's own start comes from.
+_HA_PLATFORM = "homeassistant"
 
 
 def _is_ha_start(trigger: Mapping) -> bool:
