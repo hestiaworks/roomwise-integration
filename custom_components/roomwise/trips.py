@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta, timezone, tzinfo
 from math import floor
 
-_DIR = {"up": "↑ Up", "down": "↓ Down", "near": "One end"}
+_DIR = {"up": "Up", "down": "Down", "near": "One end"}  # the canvas's dot stands for the arrow
 
 
 def _num(v: float) -> str:
@@ -80,10 +80,10 @@ def rows(trips: Iterable[Mapping], tz: tzinfo = timezone.utc) -> list[dict]:
     out = []
     for t in sorted(trips, key=lambda x: x["at"], reverse=True):
         out.append({
-            "t": t["at"].astimezone(tz).strftime("%H:%M:%S"),
+            "t": t["at"].astimezone(tz).strftime("%H:%M"),
             "dir": _DIR[t["dir"]],
-            "dirCls": t["dir"] + (" ign" if t.get("ignored") else ""),
-            "s": f"{_num(t['s'])} s" if t.get("s") is not None else "—",
+            "dirCls": f"dir {t['dir']}",
+            "s": f"{t['s']:.1f} s" if t.get("s") is not None else "—",
             "m": f"{_num(t['m'])} m" if t.get("m") is not None else "—",
             "did": t.get("did", ""),
         })

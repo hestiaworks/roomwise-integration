@@ -15,7 +15,7 @@ are given only for trigger inputs — the window's one-end only when its first
 sensor came as one. Each outcome carries `data["period"]`: the period read at the
 first sensor (the stairs were lit by it).
 
-Settings: `{a, b, a_distance?, a_max_m, window_s}`. Memory: `{first: "a"|"b", at:
+Settings: `{a, b, a_distance?, a_max_m, window_s, did?}` (`did`: see `_did`). Memory: `{first: "a"|"b", at:
 iso, a_m, period, live}` while a passage is open (`live`: the first came as a
 trigger), plus `last`: the last trip that was not ignored (for the card).
 """
@@ -34,7 +34,8 @@ from .pause import hhmm, name_of
 WINDOW = "window"
 _FLIGHT = ("first", "at", "a_m", "period", "live")
 _END = {"a": "bottom", "b": "top"}
-_ARROW = {"up": "↑ Going up", "down": "↓ Going down"}
+_ARROW = {"up": "↑ Going up", "down": "↓ Going down", "near": "One end only"}
+_DID = {"up": "Going up", "down": "Going down", "one_end": "One end only"}
 
 
 def _window(settings: Mapping) -> float:
@@ -59,9 +60,16 @@ def _trip(at: datetime, dir_: str, s: float | None, m: float | None, did: str, i
     return {"at": at, "dir": dir_, "s": s, "m": m, "ignored": ignored, "did": did}
 
 
-def _did(dir_: str, first: str, gave: bool) -> str:
-    did = {"up": "Going up", "down": "Going down"}.get(dir_) or f"At the {_END[first]} only"
-    return did if gave else f"{did} · nothing done"
+def _did(settings: Mapping, outcome: str, period: str, gave: bool) -> str:
+    """A trip's "What it did". Seam for the recipe: `settings["did"]` maps an outcome to its
+    text, or to a text per period ("Stairs 10 %, Kitchen LED 40 % for 3 min"; one end:
+    "One end only · stairs lit 20 s"); without one, the outcome in words."""
+    if not gave:
+        return f"{period.capitalize()} · nothing to do"
+    own = (settings.get("did") or {}).get(outcome)
+    if isinstance(own, Mapping):
+        own = own.get(period)
+    return own or _DID[outcome]
 
 
 class Direction:
@@ -85,12 +93,12 @@ class Direction:
         if inp.kind == "start" and mem.get("first"):
             timers.append(Timer(WINDOW, datetime.fromisoformat(mem["at"]) + window))
         elif inp.kind == "timer" and inp.timer == WINDOW and mem.get("first"):
-            self._one_end(mem, out, trips)
+            self._one_end(settings, mem, out, trips)
         elif inp.kind in ("trigger", "state") and inp.entity in self.watches(settings) and self._arrived(inp):
             end = "a" if inp.entity == settings.get("a") else "b"
             live = inp.kind == "trigger"
             if mem.get("first") and ctx.now - datetime.fromisoformat(mem["at"]) > window:
-                self._one_end(mem, out, trips)  # its window passed while nobody could say so
+                self._one_end(settings, mem, out, trips)  # its window passed while nobody could say so
             if mem.get("first") and mem["first"] != end:
                 self._passage(settings, mem, live, ctx, out, trips)
                 cancel.append(WINDOW)
@@ -125,16 +133,16 @@ class Direction:
         at = datetime.fromisoformat(mem["at"])
         dir_ = "up" if mem["first"] == "a" else "down"
         m = mem.get("a_m") if dir_ == "up" else _bottom(settings, ctx)[0]
-        trip = _trip(at, dir_, round((ctx.now - at).total_seconds(), 1), m, _did(dir_, mem["first"], live))
+        trip = _trip(at, dir_, round((ctx.now - at).total_seconds(), 1), m, _did(settings, dir_, mem["period"], live))
         trips.append(trip)
         if live:
             out.append(Outcome(dir_, {"period": mem["period"]}))
         self._done(mem, trip)
 
-    def _one_end(self, mem: dict, out, trips) -> None:
+    def _one_end(self, settings, mem: dict, out, trips) -> None:
         live = bool(mem.get("live"))
         trip = _trip(datetime.fromisoformat(mem["at"]), "near", None, mem.get("a_m"),
-                     _did("near", mem["first"], live))
+                     _did(settings, "one_end", mem["period"], live))
         trips.append(trip)
         if live:
             out.append(Outcome("one_end", {"period": mem["period"]}))
@@ -145,12 +153,14 @@ class Direction:
             mem.pop(k, None)
         mem["last"] = {**trip, "at": trip["at"].isoformat()}
 
-    def _ignored_line(self, settings, ctx: Ctx, m: float | None, limit: str) -> LogLine:
-        name = name_of(ctx, settings["a"])
-        why = f"Farther than {limit} m" + (f" ({_num(m)} m)" if m is not None else "")
-        return LogLine(ctx.now, "Bottom reading ignored", why,
-                       f"Bottom reading ignored: {why[:1].lower() + why[1:]}.",
-                       (Link("sensor", name, "on"), Link("blk", "Distance filter", "ignored")), key=False)
+    def _ignored_line(self, settings, ctx: Ctx, m: float, limit: str) -> LogLine:
+        """As the canvas: the log view puts the automation's name in front of `what`."""
+        name, away = name_of(ctx, settings["a"]), f"{_num(m)} m"
+        return LogLine(ctx.now, f"Bottom sensor {away} away", f"Farther than {limit} m · ignored",
+                       f"The bottom sensor saw someone {away} away. It only counts within {limit} m, "
+                       "so this was someone walking past downstairs and nothing was lit.",
+                       (Link("sensor", name, away), Link("cond no", f"Within {limit} m", "no"),
+                        Link("light no", "Nothing lit", "")), key=False)
 
     # ---- what the card shows -------------------------------------------------------------
 
@@ -164,7 +174,7 @@ class Direction:
         last = memory.get("last")
         if not last:
             return {"live": "No trips yet", "live_sub": ""}
-        head = _ARROW.get(last["dir"]) or last["did"].split(" · ")[0]
+        head = _ARROW[last["dir"]]
         parts = [head, *((f"{_num(last['s'])} s",) if last.get("s") is not None else ()),
                  *((f"{_num(last['m'])} m",) if last.get("m") is not None else ())]
         return {"live": " · ".join(parts), "live_sub": f"at {hhmm(ctx, datetime.fromisoformat(last['at']))}"}

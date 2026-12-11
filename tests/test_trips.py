@@ -65,12 +65,12 @@ def test_dots_place_each_passage_against_the_window():
 
 
 def test_rows_as_drawn_newest_first():
-    r = rows([_trip(T0, "up", 4.8, 2.3, did="Going up"),
+    r = rows([_trip(T0, "up", 4, 2.3, did="Going up"),
               _trip(T0 + s(90), "down", 5.5, None, did="Going down"),
               _trip(T0 + s(200), "near", None, 3.9, True, "Ignored: farther than 2.6 m")], TZ)
     assert r == [
-        {"t": "01:03:20", "dir": "One end", "dirCls": "near ign", "s": "—", "m": "3.9 m",
+        {"t": "01:03", "dir": "One end", "dirCls": "dir near", "s": "—", "m": "3.9 m",
          "did": "Ignored: farther than 2.6 m"},
-        {"t": "01:01:30", "dir": "↓ Down", "dirCls": "down", "s": "5.5 s", "m": "—", "did": "Going down"},
-        {"t": "01:00:00", "dir": "↑ Up", "dirCls": "up", "s": "4.8 s", "m": "2.3 m", "did": "Going up"},
+        {"t": "01:01", "dir": "Down", "dirCls": "dir down", "s": "5.5 s", "m": "—", "did": "Going down"},
+        {"t": "01:00", "dir": "Up", "dirCls": "dir up", "s": "4.0 s", "m": "2.3 m", "did": "Going up"},
     ]

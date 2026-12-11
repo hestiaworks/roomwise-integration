@@ -76,7 +76,7 @@ def test_down_top_then_bottom(gap):
 def test_one_end_after_window():
     r = run(DIR, [a_on(T0, m_=2.2), timer("window", T0 + s(30))])
     assert outcomes(r) == ["one_end"] and trips(r)[-1]["dir"] == "near"
-    assert trips(r)[-1] == {"at": T0, "dir": "near", "s": None, "m": 2.2, "ignored": False, "did": "At the bottom only"}
+    assert trips(r)[-1] == {"at": T0, "dir": "near", "s": None, "m": 2.2, "ignored": False, "did": "One end only"}
 
 
 def test_window_armed_at_the_first_sensor():
@@ -98,7 +98,23 @@ def test_bottom_walk_past_beyond_2_6_m_ignored():
     r = run(DIR, [a_on(T0, m_=3.9)])
     assert outcomes(r) == [] and trips(r)[-1] == {"at": T0, "dir": "near", "s": None, "m": 3.9, "ignored": True, "did": "Ignored: farther than 2.6 m"}
     assert memory(r).get("first") is None and timers(r) == {}
-    assert [(x.what, x.key) for x in log(r)] == [("Bottom reading ignored", False)]
+    (line,) = log(r)
+    assert (line.what, line.why, line.key) == ("Bottom sensor 3.9 m away", "Farther than 2.6 m · ignored", False)
+    assert line.sentence == ("The bottom sensor saw someone 3.9 m away. It only counts within 2.6 m, "
+                             "so this was someone walking past downstairs and nothing was lit.")
+    assert [(c.cls, c.name, c.sub) for c in line.chain] == [
+        ("sensor", "binary_sensor.stairs_bottom_presence", "3.9 m"), ("cond no", "Within 2.6 m", "no"),
+        ("light no", "Nothing lit", "")]
+
+
+def test_trip_did_by_day_and_the_recipes_seam():
+    assert trips(run(DIR, [a_state(T0, m_=2.3, period="day"), b_state(T0 + s(3))]))[-1]["did"] == "Day · nothing to do"
+    assert trips(run(DIR, [a_on(T0, m_=2.3), b_on(T0 + s(3))]))[-1]["did"] == "Going up"
+    did = {"up": {"night": "Stairs 10 %", "evening": "Stairs 30 %"}, "one_end": "One end only · stairs lit 20 s"}
+    assert trips(run(DIR, [a_on(T0, m_=2.3, period="evening"), b_on(T0 + s(3))],
+                     settings={"did": did}))[-1]["did"] == "Stairs 30 %"
+    assert trips(run(DIR, [b_on(T0), timer("window", T0 + s(30))],
+                     settings={"did": did}))[-1]["did"] == "One end only · stairs lit 20 s"
 
 
 def test_ignored_bottom_then_top_is_a_new_first():
