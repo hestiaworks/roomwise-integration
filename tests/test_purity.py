@@ -51,6 +51,11 @@ def test_the_check_finds_every_kind_of_import():
 
 def test_pure_modules_import_no_home_assistant():
     present = [n for n in const.PURE_MODULES if (COMPONENT / f"{n.replace('.', '/')}.py").exists()]
-    for name in present:  # modules appear task by task; Task 39 asserts every one exists
+    for name in present:  # test_every_pure_module_exists checks none is missing
         src = (COMPONENT / f"{name.replace('.', '/')}.py").read_text()
         assert ha_imports(src) == [], name
+
+
+def test_every_pure_module_exists():
+    missing = [n for n in const.PURE_MODULES if not (COMPONENT / f"{n.replace('.', '/')}.py").exists()]
+    assert missing == []

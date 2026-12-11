@@ -161,9 +161,9 @@ def last_call_context(hass: HomeAssistant):
 # --- Starting and driving --------------------------------------------------------------
 
 async def start(hass: HomeAssistant):
-    """Roomwise set up against `light.a`/`light.b` (off) in Kyiv; returns its `Runtime`."""
+    """Roomwise set up against `light.a`/`light.b` (off) in the Europe/Kyiv time zone; returns its `Runtime`."""
     await hass.config.async_set_time_zone(TZ_NAME)
-    hass.config.latitude, hass.config.longitude = 50.45, 30.52  # Kyiv: sunrise ~07:50, sunset ~15:55
+    hass.config.latitude, hass.config.longitude = 50.00, 31.00  # open country, Europe/Kyiv: sunrise ~07:45, sunset ~15:55 in December
     mock_services(hass)
     for eid, name in LIGHTS.items():
         if hass.states.get(eid) is None:
