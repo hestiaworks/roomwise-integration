@@ -261,6 +261,8 @@ class _Step:
     # --- start ------------------------------------------------------------------
 
     def started(self) -> None:
+        if self.mem["in_progress"] and self.mem["phase"] == "watching" and self.plug_on():
+            self.mem["in_progress"] = False  # no cycle running and the plug is on: nothing to restore
         if self.mem["in_progress"]:
             self.drop("off", "settle", "confirm")
             self.mem.update(stuck_since=None, tries=0)
@@ -320,12 +322,14 @@ class Recovery:
         return w.result()
 
     def stop(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Result:
-        """Switched off or paused: its timers go, so a cycle in progress turns the plug back on now."""
+        """Switched off or paused: its timers go, so a cycle in progress turns the plug back on now.
+        `in_progress` stays until the plug is seen on (at the next start): a turn-on that fails
+        here is tried again then."""
         w = _Step(settings, memory, ctx)
         if w.mem["in_progress"] and settings.get("plug_switch"):
             w.say("power-cycle stopped by switching off, turning plug back on", "The plug is never left off")
             w.switch("turn_on", f"{w.name} power-cycle stopped: plug back on")
-        w.mem.update(in_progress=False, phase="watching", stuck_since=None, tries=0)
+        w.mem.update(phase="watching", stuck_since=None, tries=0)
         return w.result()
 
     def live(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Mapping[str, Any]:
@@ -340,7 +344,7 @@ class Recovery:
         if m["phase"] == "settle":
             return {"live": f"Checking · {attempt}",
                     "live_sub": f"Waiting {_shown(float(_get(settings, 'settle_min')))} min for {name} to start"}
-        if m["in_progress"]:
+        if m["in_progress"] and not w.plug_on():
             return {"live": "Plug is off", "live_sub": "Could not turn it back on: check it now"}
         if m["attempts"] >= limit and m["reported"]:
             return {"live": f"Limit reached · {limit} attempts",

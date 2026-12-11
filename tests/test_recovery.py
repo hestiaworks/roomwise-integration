@@ -10,6 +10,8 @@ from datetime import datetime
 
 import pytest
 
+from homeassistant.exceptions import HomeAssistantError
+
 from custom_components.roomwise.blocks.base import Reading
 from custom_components.roomwise.blocks.recovery import Recovery
 from custom_components.roomwise.engine import EngineInput
@@ -292,8 +294,19 @@ def test_import_all_makes_a_switched_off_house_automation_with_its_memory():
 def test_stop_mid_cycle_turns_the_plug_back_on():
     res = Recovery().stop(SETTINGS, {"attempts": 1, "in_progress": True, "phase": "off"}, run(REC, [start(T0)]).ctx)
     assert [(c.action.kind, c.action.targets) for c in res.commands] == [("turn_on", (PLUG,))]
-    assert res.memory["in_progress"] is False and res.memory["phase"] == "watching" and res.memory["attempts"] == 1
+    # in progress until the plug is seen on: a failed turn-on is tried again at the next start
+    assert res.memory["in_progress"] is True and res.memory["phase"] == "watching" and res.memory["attempts"] == 1
     assert res.log[0].what == "Boiler power-cycle stopped by switching off, turning plug back on" and res.log[0].key
+
+
+def test_a_start_after_a_stop_finding_the_plug_on_only_clears_in_progress():
+    r = run(REC, [plug(T0, "on"), start(T0)], memory={"attempts": 1, "in_progress": True, "phase": "watching"})
+    assert cmds(r) == [] and memory(r)["in_progress"] is False
+
+
+def test_a_start_after_a_stop_finding_the_plug_off_turns_it_on():
+    r = run(REC, [plug(T0, "off"), start(T0)], memory={"attempts": 1, "in_progress": True, "phase": "watching"})
+    assert cmds(r) == [("turn_on", (PLUG,), None)] and memory(r)["in_progress"] is True
 
 
 def test_stop_when_not_cycling_does_nothing():
@@ -304,6 +317,7 @@ def test_stop_when_not_cycling_does_nothing():
 # --- In Home Assistant: a power-cycle is saved before the plug is switched --------------
 
 OLD = "automation.old_boiler_recovery"
+FAIL_NEXT_TURN_ON = "test_recovery_fail_next_turn_on"
 
 
 async def _boiler(hass, hass_storage, freezer, enabled=True, memory=None):
@@ -323,6 +337,9 @@ async def _boiler(hass, hass_storage, freezer, enabled=True, memory=None):
     async def switch(call):
         run_ = hass_storage["roomwise.runtime"]["data"]["runs"].get(a.id, {})
         seen.append((call.service, run_.get("memory", {}).get("recovery.block", {}).get("in_progress")))
+        if call.service == "turn_on" and FAIL_NEXT_TURN_ON in hass.data:
+            del hass.data[FAIL_NEXT_TURN_ON]
+            raise HomeAssistantError("plug did not answer")
         hass.states.async_set(PLUG, "on" if call.service == "turn_on" else "off", context=call.context)
 
     for service in ("turn_on", "turn_off"):
@@ -367,9 +384,39 @@ async def test_switched_off_in_the_off_window_turns_the_plug_on_and_leaves_nothi
     await hass.async_block_till_done()
     assert [c for c, _ in seen] == ["turn_off", "turn_on"] and hass.states.get(PLUG).state == "on"
     run_ = rt.coordinator.runtime.runs[aid]
-    assert run_.timers == {} and run_.pending == {} and run_.memory["recovery.block"]["in_progress"] is False
+    assert run_.timers == {} and run_.pending == {}
     assert any(e.what == "Boiler power-cycle stopped by switching off, turning plug back on"
                for e in rt.history.entries(T0 - m(60), T0 + m(60), aid))
+
+
+async def test_a_failed_turn_on_at_switch_off_keeps_in_progress_and_the_next_start_turns_it_on(hass, freezer, boiler):
+    from custom_components.roomwise.moving import async_disable, async_enable
+
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
+    hass.data[FAIL_NEXT_TURN_ON] = True
+    await async_disable(hass, rt.coordinator, aid, turn_old_on=False)
+    await hass.async_block_till_done()
+    assert hass.states.get(PLUG).state == "off"
+    assert rt.coordinator.runtime.runs[aid].memory["recovery.block"]["in_progress"] is True
+    failed = [e for e in rt.history.entries(T0 - m(60), T0 + m(60), aid) if e.what.startswith("Couldn't")]
+    assert failed and failed[-1].key
+    await async_enable(hass, rt.coordinator, aid, turn_old_off=True)
+    await hass.async_block_till_done()
+    assert [c for c, _ in seen] == ["turn_off", "turn_on", "turn_on"] and hass.states.get(PLUG).state == "on"
+    assert rt.coordinator.runtime.runs[aid].memory["recovery.block"]["in_progress"] is False
+
+
+async def test_switched_on_again_after_a_stop_that_worked_only_clears_in_progress(hass, freezer, boiler):
+    from custom_components.roomwise.moving import async_disable, async_enable
+
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
+    await async_disable(hass, rt.coordinator, aid, turn_old_on=False)
+    await async_enable(hass, rt.coordinator, aid, turn_old_off=True)
+    await hass.async_block_till_done()
+    assert [c for c, _ in seen] == ["turn_off", "turn_on"]
+    assert rt.coordinator.runtime.runs[aid].memory["recovery.block"]["in_progress"] is False
 
 
 async def test_paused_by_the_old_automation_mid_cycle_turns_the_plug_on(hass, freezer, boiler):
