@@ -8794,7 +8794,7 @@ window.RW_FIXTURE = {
   const data = window.PREVIEW_PROBLEMS === "None" ? { ...F.data, problems: F.no_problems } : F.data;
   window.PREVIEW_CALLS = [];
   const answers = {
-    "roomwise/automation/get": (m) => F.details[m.automation_id],
+    "roomwise/automation/get": (m) => ({ ...F.details[m.automation_id], can_import: true }),
     "roomwise/automation/quick": () => ({ ok: true }),
     "roomwise/automation/enable": () => ({ ok: true }),
     "roomwise/automation/disable": () => ({ ok: true }),

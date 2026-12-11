@@ -1,6 +1,8 @@
 """Constants shared across Roomwise."""
 
 DOMAIN = "roomwise"
+# The entry's one choice, made when Roomwise is added: copy the old automations (switched off).
+IMPORT_OLD = "import_old"
 VERSION = "0.1.0"
 
 PAGE_COMPONENT = "roomwise-page"

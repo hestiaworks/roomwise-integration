@@ -205,7 +205,9 @@ def ws_subscribe(hass, connection, msg, co) -> None:
 @_command({"type": "automation/get", vol.Required("automation_id"): str}, is_async=False)
 def ws_get(hass, connection, msg, co) -> None:
     if (a := _automation(connection, msg, co)) is not None:
-        connection.send_result(msg["id"], view.automation_detail(co, a.id, dt_util.utcnow()))
+        # can_import: whether "Delete, import the old one again" can bring a copy back
+        connection.send_result(msg["id"], {**view.automation_detail(co, a.id, dt_util.utcnow()),
+                                           "can_import": co.imports_on})
 
 
 def _area_error(hass: HomeAssistant, area_id: str | None) -> dict[str, str]:

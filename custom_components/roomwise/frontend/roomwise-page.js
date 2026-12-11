@@ -1684,7 +1684,7 @@ class RoomwisePage extends HTMLElement {
     const ask = this._confirmDel;
     const busy = this._s.busy === d.id ? " disabled" : "";
     const back = d.on && d.old ? `<button type="button" class="btn sm"${busy} ${this._on(() => this._switch(d.id, false, true).then(() => this._loadDetail()))}>Switch off, turn the old one on</button>` : "";
-    const again = d.old ? `<button type="button" class="btn sm"${busy} ${this._on(() => this._delete(d, true))}>Delete, import the old one again</button>` : "";
+    const again = d.old && d.can_import ? `<button type="button" class="btn sm"${busy} ${this._on(() => this._delete(d, true))}>Delete, import the old one again</button>` : "";
     const confirm = ask ? `<div class="confirm-row" role="alertdialog" aria-label="Delete"><span class="grow"><b>Delete ${esc(d.name)}?</b> It is switched off first; the old automation stays as it is.${
       d.on && d.old ? ` To run “${esc(d.old)}” again, switch this off with “turn the old one on” first.` : ""}</span><button type="button" class="btn sm quiet" ${this._on(() => { this._confirmDel = false; this._render(); })}>Cancel</button>${back}${again}<button type="button" class="btn sm primary"${busy} ${this._on(() => this._delete(d, false))}>Delete</button></div>` : "";
     return `<section><div class="band"><div class="row"><div class="grow small">Deleting it can’t be undone.</div><button type="button" class="btn sm" aria-expanded="${!!ask}" ${this._on(() => { this._confirmDel = !ask; this._render(); })}>Delete automation</button></div>${confirm}</div></section>`;

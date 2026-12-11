@@ -120,12 +120,12 @@ def wake_up() -> Automation:
     ))
 
 
-async def _start(hass, hass_storage, freezer, *automations, at=T0, position=0):
+async def _start(hass, hass_storage, freezer, *automations, at=T0, position=0, import_old=True):
     if automations:
         config_storage(hass_storage, *automations)
     freezer.move_to(at)
     curtains = await _house(hass, position)
-    rt = await start(hass)
+    rt = await start(hass, import_old=import_old)
     rt.curtains = curtains
     return rt
 
@@ -480,6 +480,14 @@ async def test_import_carries_curves_durations_and_curtains(hass, rw_gentle_impo
     assert (form["open_min"], form["open_curve"], form["close_min"], form["close_curve"]) == (
         25, [[0, 0], [0.5, 20], [1, 100]], 10, "even")
     assert (form["every_s"], form["min_step"], form["tilt_gentle"], form["scale"]) == (120, 4, False, "open_is_100")
+
+
+async def test_rooms_are_read_but_not_copied_when_the_owner_said_no(hass, hass_storage, freezer, gentle_cover_entry):
+    """Owner's decision: without "copy my existing automations" no Gentle curtains automation is
+    made, but the room list (which the page needs) is read all the same."""
+    rt = await _start(hass, hass_storage, freezer, import_old=False)
+    assert rt.config.automations == {} and rt.config.gentle_rooms == {"living_room": ENTRY_ID}
+    assert hass.config_entries.async_get_entry(ENTRY_ID).disabled_by is None
 
 
 async def test_import_once_but_rooms_reread_at_every_start(hass, rw_gentle_import, gentle_cover_entry):

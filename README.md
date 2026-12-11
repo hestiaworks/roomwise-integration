@@ -21,16 +21,20 @@ It needs Home Assistant 2025.6 or newer.
 2. Add `https://github.com/hestiaworks/roomwise-integration` with the type
    **Integration**.
 3. Install **Roomwise**, then restart Home Assistant.
-4. **Settings → Devices & services → Add integration → Roomwise.** There is
-   nothing to fill in.
+4. **Settings → Devices & services → Add integration → Roomwise.** It asks
+   one thing: **Copy my existing automations and Gentle Cover rooms (switched
+   off)**, off unless you tick it. The answer can't be changed later (remove
+   and add Roomwise again to change it).
 
 A **Roomwise** item appears in the sidebar (for administrators). Everything is
 set up there.
 
-## First start: your old automations, switched off
+## Copies of your old automations, switched off
 
-On its first start Roomwise reads the automations you already have and makes a
-Roomwise automation for each one it recognises. The importer knows a specific
+Only if you ticked the box when adding Roomwise: it then reads the automations
+you already have and makes a Roomwise automation for each one it recognises.
+Left unticked, Roomwise copies nothing, ever; you make each automation under
+**New automation**. The importer knows a specific
 set of blueprints, by their **file names** and their inputs; anything else is
 left alone:
 
@@ -46,8 +50,8 @@ left alone:
   automation.
 
 Every imported automation starts **switched off**, and your old automations
-keep running untouched. Roomwise looks again at every start, so an old
-automation added later comes in too (each one only once). Anything Roomwise does not recognise is left alone and
+keep running untouched. With the box ticked Roomwise looks again at every
+start, so an old automation added later comes in too (each one only once). Anything Roomwise does not recognise is left alone and
 is not replaced; it keeps running until you turn it off yourself.
 
 Each old automation becomes one Roomwise automation of its own. Two old
@@ -83,7 +87,8 @@ automation does not switch the old Gentle Cover rooms back on. Move back first
 (switch it off with **Switch off, turn the old one on**), or turn the old one on
 by hand afterwards (Gentle Cover rooms under Settings → Devices & services →
 Gentle Cover). **Delete, import the old one again** makes a fresh, switched-off
-copy of the old automation it came from.
+copy of the old automation it came from (only when copies were chosen on adding
+Roomwise; otherwise it just deletes).
 
 **Before removing the Roomwise integration, switch each automation off with
 Switch off, turn the old one on.** Removing it gives the curtains' entity ids

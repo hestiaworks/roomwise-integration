@@ -42,8 +42,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = Runtime(entry, config, runtime, history, coordinator)
     websocket.async_register(hass)
     try:
-        await coordinator.async_import_old()  # at first setup and every start; new ones come in switched off
-        await coordinator.async_import_gentle()  # the gentle_cover rooms, the same way
+        # at every start, if the owner asked for copies when adding Roomwise: new ones, switched off
+        await coordinator.async_import_old()
+        await coordinator.async_import_gentle()  # the gentle_cover rooms are read either way
         await coordinator.async_start()
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         # Wall switches: MQTT is waited for in the background, never holding up setup (or a motion light)

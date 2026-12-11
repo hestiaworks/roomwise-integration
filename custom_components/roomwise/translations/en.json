@@ -3,7 +3,10 @@
     "step": {
       "user": {
         "title": "Roomwise",
-        "description": "Nothing to fill in here. Settings live on the Roomwise page."
+        "description": "Settings live on the Roomwise page. Roomwise can copy the automations you already have, and the rooms of Gentle Cover, as Roomwise automations: each copy starts switched off, and your old automations keep running until you move them over one at a time. This is asked only now.",
+        "data": {
+          "import_old": "Copy my existing automations and Gentle Cover rooms (switched off)"
+        }
       }
     },
     "abort": {

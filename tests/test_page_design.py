@@ -403,6 +403,7 @@ def test_settings_delete():   # I3
                  "this._deleteSection(d)", ">Delete automation</button>",
                  "<b>Delete ${esc(d.name)}?</b> It is switched off first; the old automation stays as it is.",
                  ">Switch off, turn the old one on</button>", ">Delete, import the old one again</button>",
+                 "const again = d.old && d.can_import ?",
                  'class="confirm-row" role="alertdialog" aria-label="Delete"', 'this._go("#automations")'):
         assert here in js, here
 

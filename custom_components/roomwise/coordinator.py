@@ -20,7 +20,8 @@ acted without a line of its own gets one per command. At start, timers and timed
 actions that came due while Home Assistant was down fire first, in due order and
 marked late, then every automation gets `start`. Before that (every setup),
 `async_import_old` reads `automations.yaml` and adds what it recognises, switched off, and
-`async_import_gentle` does the same for the rooms of the `gentle_cover` module.
+`async_import_gentle` does the same for the rooms of the `gentle_cover` module — both only when
+the owner ticked "copy my existing automations" on adding Roomwise (entry data `import_old`).
 While running, `moving.watch_old` pauses an automation whose old one is turned on again.
 
 Gentle moves: a `set_cover_position` step goes out as one call for the curtains sharing it, and
@@ -76,6 +77,7 @@ from .blocks import steps
 from .blocks.recovery import TRIES as PLUG_TRIES
 from .blocks.recovery import TRY_EVERY as PLUG_EVERY
 from .blocks.base import Command, Ctx, Link, LogLine, Reading
+from .const import IMPORT_OLD
 from .engine import EngineInput, RunState
 from .gentle import block as gentle
 from .gentle import mover
@@ -470,12 +472,20 @@ class RoomwiseCoordinator:
 
     # ---- the old automations --------------------------------------------------------------
 
+    @property
+    def imports_on(self) -> bool:
+        """Whether the owner asked, when adding Roomwise, for the old automations to be copied."""
+        return bool(self.entry.data.get(IMPORT_OLD))
+
     async def async_import_old(self) -> list[Imported]:
-        """Old automations in `automations.yaml` that Roomwise recognises, added switched off.
+        """Old automations in `automations.yaml` that Roomwise recognises, added switched off —
+        only if the owner asked for copies when adding Roomwise (`imports_on`).
 
         Read only: the file and the old automations are left as they are. An old automation is
         imported once (its id is kept in `ConfigStore.imported`; one Roomwise can't read yet is
         not kept, so a later version picks it up). Seeds go into the runtime store."""
+        if not self.imports_on:
+            return []
         path = self.hass.config.path(AUTOMATIONS_FILE)
         try:
             configs = await self.hass.async_add_executor_job(_read_automations, path)
@@ -524,7 +534,8 @@ class RoomwiseCoordinator:
         """The `gentle_cover` module's rooms (read only: their entries are left as they are).
 
         At every start the rooms are read again into `ConfigStore.gentle_rooms`; a room not seen
-        before becomes a Gentle curtains automation, switched off, replacing its entry."""
+        before becomes a Gentle curtains automation, switched off, replacing its entry — only with
+        `imports_on`; the rooms themselves are read either way (the page's room list needs them)."""
         try:
             entries = [{"entry_id": e.entry_id, "title": e.title, "data": dict(e.data), "options": dict(e.options)}
                        for e in self.hass.config_entries.async_entries(importer.GENTLE_COVER)]
@@ -532,7 +543,7 @@ class RoomwiseCoordinator:
             replaced = {r.id for a in self.config.automations.values() for r in a.replaces
                         if r.kind == importer.GENTLE_COVER}
             new = [e for e in entries if e["entry_id"] not in self.config.imported and e["entry_id"] not in replaced]
-            found = importer.gentle_cover_imports(new, self._room_area)
+            found = importer.gentle_cover_imports(new, self._room_area) if self.imports_on else []
         except Exception:  # noqa: BLE001 - a room Roomwise can't read must never stop Roomwise
             _LOGGER.exception("Could not read the gentle_cover rooms; nothing imported")
             return []
@@ -552,7 +563,10 @@ class RoomwiseCoordinator:
 
     async def async_import_again(self, a: Automation) -> list[str]:
         """The old automations (and gentle_cover rooms) a deleted automation replaced, imported
-        again at once, switched off. Returns the new automations' ids."""
+        again at once, switched off. Returns the new automations' ids: none when the owner chose
+        no copies when adding Roomwise."""
+        if not self.imports_on:
+            return []
         reg = er.async_get(self.hass)
         for r in a.replaces:
             entry = reg.async_get(r.id) if r.kind == "automation" else None

@@ -226,6 +226,34 @@ async def rw_with_old(hass, hass_storage, freezer, tmp_path):
     return await start(hass)
 
 
+@pytest.fixture
+async def rw_old_not_copied(hass, hass_storage, freezer, tmp_path):
+    """The same old automation, Roomwise added with "copy my existing automations" left off."""
+    hass.config.config_dir = str(tmp_path)
+    (tmp_path / "automations.yaml").write_text(yaml.safe_dump([OLD], sort_keys=False))
+    er.async_get(hass).async_get_or_create("automation", "automation", OLD["id"],
+                                           suggested_object_id="staircase_down_light")
+    hass.states.async_set("automation.staircase_down_light", "on")
+    freezer.move_to(T0)
+    return await start(hass, import_old=False)
+
+
+async def test_the_page_offers_import_again_only_when_copies_were_chosen(hass, rw_with_old, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": "roomwise/automation/get", "automation_id": stair_automation(rw_with_old).id})
+    assert (await ws.receive_json(timeout=5))["result"]["can_import"] is True
+
+
+async def test_nothing_is_copied_when_the_owner_said_no(hass, rw_old_not_copied):
+    """Owner's decision: no copies unless asked, at that start or any later one."""
+    rt = rw_old_not_copied
+    assert rt.config.automations == {} and rt.config.imported == set()
+    assert await rt.coordinator.async_import_old() == []
+    assert hass.states.get("automation.staircase_down_light").state == "on"   # left as it is
+    assert await rt.coordinator.async_import_again(
+        new_from_recipe("staircase", None, {}, "x")) == [] and rt.config.automations == {}
+
+
 def stair_automation(rw):
     return next(a for a in rw.config.automations.values() if a.recipe and a.recipe.id == "staircase")
 

@@ -160,15 +160,16 @@ def last_call_context(hass: HomeAssistant):
 
 # --- Starting and driving --------------------------------------------------------------
 
-async def start(hass: HomeAssistant):
-    """Roomwise set up against `light.a`/`light.b` (off) in the Europe/Kyiv time zone; returns its `Runtime`."""
+async def start(hass: HomeAssistant, *, import_old: bool = True):
+    """Roomwise set up against `light.a`/`light.b` (off) in the Europe/Kyiv time zone; returns its
+    `Runtime`. `import_old`: the "copy my existing automations" answer (on in most tests)."""
     await hass.config.async_set_time_zone(TZ_NAME)
     hass.config.latitude, hass.config.longitude = 50.00, 31.00  # open country, Europe/Kyiv: sunrise ~07:45, sunset ~15:55 in December
     mock_services(hass)
     for eid, name in LIGHTS.items():
         if hass.states.get(eid) is None:
             hass.states.async_set(eid, "off", {"friendly_name": name})
-    entry = MockConfigEntry(domain=DOMAIN, data={}, title="Roomwise")
+    entry = MockConfigEntry(domain=DOMAIN, data={"import_old": import_old}, title="Roomwise")
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
