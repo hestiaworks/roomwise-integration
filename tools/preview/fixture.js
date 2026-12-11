@@ -4080,6 +4080,1965 @@ window.RW_FIXTURE = {
    ],
    "house_from": []
   }
+ },
+ "recipes": [
+  {
+   "id": "appliance",
+   "name": "Appliance finished",
+   "tile": [
+    {
+     "text": "An appliance",
+     "cls": "chip ph"
+    },
+    {
+     "text": "finishes → tell",
+     "cls": "w"
+    },
+    {
+     "text": "someone",
+     "cls": "chip ph"
+    },
+    {
+     "text": "time, energy and cost",
+     "cls": "w"
+    }
+   ],
+   "fields": [
+    {
+     "key": "cycle_sensor",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "appliance_name",
+     "kind": "text",
+     "default": "",
+     "house_key": null
+    },
+    {
+     "key": "emoji",
+     "kind": "text",
+     "default": "🧺",
+     "house_key": null
+    },
+    {
+     "key": "currency",
+     "kind": "text",
+     "default": "UAH",
+     "house_key": null
+    },
+    {
+     "key": "notify_targets",
+     "kind": "entities",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "notify_start",
+     "kind": "bool",
+     "default": true,
+     "house_key": null
+    },
+    {
+     "key": "notify_finish",
+     "kind": "bool",
+     "default": true,
+     "house_key": null
+    }
+   ]
+  },
+  {
+   "id": "fan",
+   "name": "Fan",
+   "tile": [
+    {
+     "text": "By hand, or when",
+     "cls": "w"
+    },
+    {
+     "text": "humidity",
+     "cls": "chip ph"
+    },
+    {
+     "text": "rises",
+     "cls": "w"
+    },
+    {
+     "text": "8 %",
+     "cls": "chip num"
+    },
+    {
+     "text": "within",
+     "cls": "w"
+    },
+    {
+     "text": "10 min",
+     "cls": "chip num"
+    },
+    {
+     "text": "→",
+     "cls": "w"
+    },
+    {
+     "text": "fan",
+     "cls": "chip ph"
+    },
+    {
+     "text": "on · off at",
+     "cls": "w"
+    },
+    {
+     "text": "+5 %",
+     "cls": "chip num"
+    },
+    {
+     "text": "above before, or",
+     "cls": "w"
+    },
+    {
+     "text": "15 min",
+     "cls": "chip num"
+    },
+    {
+     "text": "after",
+     "cls": "w"
+    },
+    {
+     "text": "the light",
+     "cls": "chip ph"
+    },
+    {
+     "text": "goes off",
+     "cls": "w"
+    }
+   ],
+   "fields": [
+    {
+     "key": "fan",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "humidity",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "light",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "by_hand",
+     "kind": "bool",
+     "default": true,
+     "house_key": null
+    },
+    {
+     "key": "auto_rise_by",
+     "kind": "percent",
+     "default": 8,
+     "house_key": null
+    },
+    {
+     "key": "auto_within_s",
+     "kind": "seconds",
+     "default": 600,
+     "house_key": null
+    },
+    {
+     "key": "auto_level",
+     "kind": "percent",
+     "default": 75,
+     "house_key": null
+    },
+    {
+     "key": "margin",
+     "kind": "percent",
+     "default": 5,
+     "house_key": null
+    },
+    {
+     "key": "after_s",
+     "kind": "seconds",
+     "default": 900,
+     "house_key": null
+    },
+    {
+     "key": "max_s",
+     "kind": "seconds",
+     "default": 3600,
+     "house_key": null
+    },
+    {
+     "key": "handover_by",
+     "kind": "percent",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "handover_within_s",
+     "kind": "seconds",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "start_event",
+     "kind": "trigger",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "on_light_back",
+     "kind": "choice",
+     "default": "cancel",
+     "house_key": null
+    }
+   ]
+  },
+  {
+   "id": "gentle_curtains",
+   "name": "Gentle curtains",
+   "tile": [
+    {
+     "text": "curtains",
+     "cls": "chip ph"
+    },
+    {
+     "text": "open over",
+     "cls": "w"
+    },
+    {
+     "text": "20 min",
+     "cls": "chip num"
+    },
+    {
+     "text": "in short moves, slow at first · close over",
+     "cls": "w"
+    },
+    {
+     "text": "10 min",
+     "cls": "chip num"
+    }
+   ],
+   "fields": [
+    {
+     "key": "covers",
+     "kind": "covers",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "open_min",
+     "kind": "number",
+     "default": 20,
+     "house_key": null
+    },
+    {
+     "key": "open_curve",
+     "kind": "curve",
+     "default": "slow_start",
+     "house_key": null
+    },
+    {
+     "key": "close_min",
+     "kind": "number",
+     "default": 10,
+     "house_key": null
+    },
+    {
+     "key": "close_curve",
+     "kind": "curve",
+     "default": "even",
+     "house_key": null
+    },
+    {
+     "key": "every_s",
+     "kind": "number",
+     "default": 150,
+     "house_key": null
+    },
+    {
+     "key": "min_step",
+     "kind": "number",
+     "default": 5,
+     "house_key": null
+    },
+    {
+     "key": "tilt_gentle",
+     "kind": "bool",
+     "default": true,
+     "house_key": null
+    },
+    {
+     "key": "scale",
+     "kind": "choice",
+     "default": "open_is_100",
+     "house_key": null
+    }
+   ]
+  },
+  {
+   "id": "ha_start",
+   "name": "After Home Assistant starts",
+   "tile": [
+    {
+     "text": "Home Assistant starts → wait",
+     "cls": "w"
+    },
+    {
+     "text": "5 min",
+     "cls": "chip num"
+    },
+    {
+     "text": "→",
+     "cls": "w"
+    },
+    {
+     "text": "do something",
+     "cls": "chip ph"
+    }
+   ],
+   "fields": [
+    {
+     "key": "wait_min",
+     "kind": "number",
+     "default": 5,
+     "house_key": null
+    },
+    {
+     "key": "action",
+     "kind": "action",
+     "default": null,
+     "house_key": null
+    }
+   ]
+  },
+  {
+   "id": "motion_light",
+   "name": "Motion light",
+   "tile": [
+    {
+     "text": "While",
+     "cls": "w"
+    },
+    {
+     "text": "a sensor",
+     "cls": "chip ph"
+    },
+    {
+     "text": "sees someone →",
+     "cls": "w"
+    },
+    {
+     "text": "lights",
+     "cls": "chip ph"
+    },
+    {
+     "text": "by time of day · off after nobody for",
+     "cls": "w"
+    },
+    {
+     "text": "60 s",
+     "cls": "chip num"
+    }
+   ],
+   "fields": [
+    {
+     "key": "sensors",
+     "kind": "entities",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "lights",
+     "kind": "period_lights",
+     "default": {
+      "day": {
+       "regular": [],
+       "dimmable": []
+      },
+      "evening": {
+       "regular": [],
+       "dimmable": []
+      },
+      "night": {
+       "regular": [],
+       "dimmable": []
+      }
+     },
+     "house_key": null
+    },
+    {
+     "key": "distance_sensors",
+     "kind": "entities",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "max_distance_m",
+     "kind": "metres",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "ranges",
+     "kind": "ranges",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "pause_lights",
+     "kind": "entities",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "on_after_s",
+     "kind": "seconds",
+     "default": null,
+     "house_key": "on_after_s"
+    },
+    {
+     "key": "off_after_s",
+     "kind": "seconds",
+     "default": null,
+     "house_key": "off_after_s"
+    },
+    {
+     "key": "brightness",
+     "kind": "brightness",
+     "default": null,
+     "house_key": "brightness"
+    }
+   ]
+  },
+  {
+   "id": "recovery",
+   "name": "Power-cycle recovery",
+   "tile": [
+    {
+     "text": "A device",
+     "cls": "chip ph"
+    },
+    {
+     "text": "looks stuck → power-cycle",
+     "cls": "w"
+    },
+    {
+     "text": "its plug",
+     "cls": "chip ph"
+    },
+    {
+     "text": "at most",
+     "cls": "w"
+    },
+    {
+     "text": "3 attempts",
+     "cls": "chip num"
+    }
+   ],
+   "fields": [
+    {
+     "key": "device_name",
+     "kind": "text",
+     "default": "",
+     "house_key": null
+    },
+    {
+     "key": "plug_switch",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "power_sensor",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "voltage_sensor",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "protection_power",
+     "kind": "number",
+     "default": 0,
+     "house_key": null
+    },
+    {
+     "key": "confirm_min",
+     "kind": "number",
+     "default": 5,
+     "house_key": null
+    },
+    {
+     "key": "min_voltage",
+     "kind": "number",
+     "default": 207,
+     "house_key": null
+    },
+    {
+     "key": "max_voltage",
+     "kind": "number",
+     "default": 253,
+     "house_key": null
+    },
+    {
+     "key": "auto_recovery",
+     "kind": "bool",
+     "default": false,
+     "house_key": null
+    },
+    {
+     "key": "off_s",
+     "kind": "number",
+     "default": 15,
+     "house_key": null
+    },
+    {
+     "key": "settle_min",
+     "kind": "number",
+     "default": 3,
+     "house_key": null
+    },
+    {
+     "key": "max_attempts",
+     "kind": "number",
+     "default": 3,
+     "house_key": null
+    },
+    {
+     "key": "reset_after_h",
+     "kind": "number",
+     "default": 24,
+     "house_key": null
+    },
+    {
+     "key": "notify_targets",
+     "kind": "entities",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "notify_recovered",
+     "kind": "bool",
+     "default": false,
+     "house_key": null
+    },
+    {
+     "key": "in_progress_entity",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    }
+   ]
+  },
+  {
+   "id": "staircase",
+   "name": "Staircase",
+   "tile": [
+    {
+     "text": "Evening and night:",
+     "cls": "w"
+    },
+    {
+     "text": "bottom sensor",
+     "cls": "chip ph"
+    },
+    {
+     "text": "or",
+     "cls": "w"
+    },
+    {
+     "text": "top sensor",
+     "cls": "chip ph"
+    },
+    {
+     "text": "→",
+     "cls": "w"
+    },
+    {
+     "text": "stair lights",
+     "cls": "chip ph"
+    },
+    {
+     "text": "on · going down also",
+     "cls": "w"
+    },
+    {
+     "text": "a light below",
+     "cls": "chip ph"
+    },
+    {
+     "text": "for",
+     "cls": "w"
+    },
+    {
+     "text": "3 min",
+     "cls": "chip num"
+    }
+   ],
+   "fields": [
+    {
+     "key": "bottom",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "top",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "bottom_distance",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "max_m",
+     "kind": "metres",
+     "default": 2.6,
+     "house_key": null
+    },
+    {
+     "key": "window_s",
+     "kind": "seconds",
+     "default": 30,
+     "house_key": null
+    },
+    {
+     "key": "lights",
+     "kind": "entities",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "evening_pct",
+     "kind": "percent",
+     "default": null,
+     "house_key": "brightness.evening"
+    },
+    {
+     "key": "night_pct",
+     "kind": "percent",
+     "default": null,
+     "house_key": "brightness.night"
+    },
+    {
+     "key": "off_after_s",
+     "kind": "seconds",
+     "default": 10,
+     "house_key": null
+    },
+    {
+     "key": "one_end_s",
+     "kind": "seconds",
+     "default": 20,
+     "house_key": null
+    },
+    {
+     "key": "down_lights",
+     "kind": "entities",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "down_evening_pct",
+     "kind": "percent",
+     "default": 60,
+     "house_key": null
+    },
+    {
+     "key": "down_night_pct",
+     "kind": "percent",
+     "default": 40,
+     "house_key": null
+    },
+    {
+     "key": "down_for_s",
+     "kind": "seconds",
+     "default": 180,
+     "house_key": null
+    },
+    {
+     "key": "keep_on_while",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    }
+   ]
+  },
+  {
+   "id": "tariff",
+   "name": "Tariff sync",
+   "tile": [
+    {
+     "text": "A tariff",
+     "cls": "chip ph"
+    },
+    {
+     "text": "on →",
+     "cls": "w"
+    },
+    {
+     "text": "night",
+     "cls": "chip num"
+    },
+    {
+     "text": "off →",
+     "cls": "w"
+    },
+    {
+     "text": "day",
+     "cls": "chip num"
+    },
+    {
+     "text": "·",
+     "cls": "w"
+    },
+    {
+     "text": "selects",
+     "cls": "chip ph"
+    }
+   ],
+   "fields": [
+    {
+     "key": "source",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "selects",
+     "kind": "entities",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "on_option",
+     "kind": "text",
+     "default": "night",
+     "house_key": null
+    },
+    {
+     "key": "off_option",
+     "kind": "text",
+     "default": "day",
+     "house_key": null
+    },
+    {
+     "key": "at_start",
+     "kind": "bool",
+     "default": true,
+     "house_key": null
+    }
+   ]
+  },
+  {
+   "id": "wall_switch",
+   "name": "Wall switch",
+   "tile": [
+    {
+     "text": "Each button of",
+     "cls": "w"
+    },
+    {
+     "text": "a switch",
+     "cls": "chip ph"
+    },
+    {
+     "text": "→ toggle, on, off or brightness steps for",
+     "cls": "w"
+    },
+    {
+     "text": "lights",
+     "cls": "chip ph"
+    }
+   ],
+   "fields": [
+    {
+     "key": "devices",
+     "kind": "switches",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "buttons",
+     "kind": "buttons",
+     "default": {},
+     "house_key": null
+    },
+    {
+     "key": "steps",
+     "kind": "steps",
+     "default": null,
+     "house_key": "steps"
+    },
+    {
+     "key": "start_low",
+     "kind": "start_low",
+     "default": null,
+     "house_key": "start_low"
+    },
+    {
+     "key": "lights",
+     "kind": "light_settings",
+     "default": {},
+     "house_key": null
+    }
+   ]
+  },
+  {
+   "id": "watchdog",
+   "name": "Sensor watchdog",
+   "tile": [
+    {
+     "text": "A sensor",
+     "cls": "chip ph"
+    },
+    {
+     "text": "unavailable for",
+     "cls": "w"
+    },
+    {
+     "text": "2 h",
+     "cls": "chip num"
+    },
+    {
+     "text": "→ tell",
+     "cls": "w"
+    },
+    {
+     "text": "someone",
+     "cls": "chip ph"
+    }
+   ],
+   "fields": [
+    {
+     "key": "entities",
+     "kind": "entities",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "when",
+     "kind": "choice",
+     "default": "unavailable",
+     "house_key": null
+    },
+    {
+     "key": "for_min",
+     "kind": "number",
+     "default": 120,
+     "house_key": null
+    },
+    {
+     "key": "title",
+     "kind": "text",
+     "default": "Zigbee sensor stopped reporting",
+     "house_key": null
+    },
+    {
+     "key": "message",
+     "kind": "text",
+     "default": "{name} has been silent since {since}. Press the button on the device.",
+     "house_key": null
+    },
+    {
+     "key": "phone_message",
+     "kind": "text",
+     "default": "Check the disconnected sensors",
+     "house_key": null
+    },
+    {
+     "key": "notify_targets",
+     "kind": "entities",
+     "default": [
+      "persistent"
+     ],
+     "house_key": null
+    }
+   ]
+  }
+ ],
+ "candidates": {
+  "light": {
+   "entities": [
+    {
+     "entity_id": "light.bath_ceiling",
+     "name": "Bathroom Ceiling Light",
+     "area": "bathroom"
+    },
+    {
+     "entity_id": "light.bath_led",
+     "name": "Bathroom LED",
+     "area": "bathroom"
+    },
+    {
+     "entity_id": "light.hallway_led",
+     "name": "Hallway LED",
+     "area": "hallway"
+    },
+    {
+     "entity_id": "light.handrail_led",
+     "name": "Handrail LED",
+     "area": "staircase"
+    },
+    {
+     "entity_id": "light.kitchen_led",
+     "name": "Kitchen LED",
+     "area": "kitchen"
+    },
+    {
+     "entity_id": "light.kitchen_sink_led",
+     "name": "Kitchen Sink LED",
+     "area": "kitchen"
+    },
+    {
+     "entity_id": "light.mirror_led",
+     "name": "Mirror LED",
+     "area": "bathroom"
+    },
+    {
+     "entity_id": "light.pantry",
+     "name": "Pantry Light",
+     "area": "pantry"
+    },
+    {
+     "entity_id": "light.staircase_led",
+     "name": "Staircase LED",
+     "area": "staircase"
+    },
+    {
+     "entity_id": "light.toilet_led",
+     "name": "Toilet LED",
+     "area": "toilet"
+    },
+    {
+     "entity_id": "light.wardrobe_led",
+     "name": "Wardrobe LED",
+     "area": "wardrobe"
+    }
+   ],
+   "areas": [
+    {
+     "area_id": "bathroom",
+     "name": "Bathroom"
+    },
+    {
+     "area_id": "entryway",
+     "name": "Entryway"
+    },
+    {
+     "area_id": "hallway",
+     "name": "Hallway"
+    },
+    {
+     "area_id": "kitchen",
+     "name": "Kitchen"
+    },
+    {
+     "area_id": "living_room",
+     "name": "Living Room"
+    },
+    {
+     "area_id": "pantry",
+     "name": "Pantry"
+    },
+    {
+     "area_id": "staircase",
+     "name": "Staircase"
+    },
+    {
+     "area_id": "toilet",
+     "name": "Toilet"
+    },
+    {
+     "area_id": "wardrobe",
+     "name": "Wardrobe"
+    }
+   ],
+   "devices": []
+  },
+  "presence": {
+   "entities": [
+    {
+     "entity_id": "binary_sensor.entryway",
+     "name": "Entryway Motion Sensor",
+     "area": "entryway"
+    },
+    {
+     "entity_id": "binary_sensor.pantry",
+     "name": "Pantry Motion Sensor",
+     "area": "pantry"
+    },
+    {
+     "entity_id": "binary_sensor.stairs_bottom",
+     "name": "Staircase Down Motion Sensor",
+     "area": "staircase"
+    },
+    {
+     "entity_id": "binary_sensor.stairs_top",
+     "name": "Hallway Motion Sensor",
+     "area": "staircase"
+    },
+    {
+     "entity_id": "binary_sensor.toilet",
+     "name": "Toilet Presence Sensor",
+     "area": "toilet"
+    },
+    {
+     "entity_id": "binary_sensor.wardrobe",
+     "name": "Wardrobe Sensor",
+     "area": "wardrobe"
+    }
+   ],
+   "areas": [
+    {
+     "area_id": "bathroom",
+     "name": "Bathroom"
+    },
+    {
+     "area_id": "entryway",
+     "name": "Entryway"
+    },
+    {
+     "area_id": "hallway",
+     "name": "Hallway"
+    },
+    {
+     "area_id": "kitchen",
+     "name": "Kitchen"
+    },
+    {
+     "area_id": "living_room",
+     "name": "Living Room"
+    },
+    {
+     "area_id": "pantry",
+     "name": "Pantry"
+    },
+    {
+     "area_id": "staircase",
+     "name": "Staircase"
+    },
+    {
+     "area_id": "toilet",
+     "name": "Toilet"
+    },
+    {
+     "area_id": "wardrobe",
+     "name": "Wardrobe"
+    }
+   ],
+   "devices": []
+  },
+  "distance": {
+   "entities": [
+    {
+     "entity_id": "sensor.bath_humidity",
+     "name": "Bathroom Temp Sensor",
+     "area": "bathroom"
+    },
+    {
+     "entity_id": "sensor.room_1_temperature",
+     "name": "Room 1 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_2_temperature",
+     "name": "Room 2 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_3_temperature",
+     "name": "Room 3 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_4_temperature",
+     "name": "Room 4 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_5_temperature",
+     "name": "Room 5 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.stairs_bottom_distance",
+     "name": "Staircase Down Distance",
+     "area": "staircase"
+    },
+    {
+     "entity_id": "sensor.washer_cycle",
+     "name": "Washing machine",
+     "area": null
+    }
+   ],
+   "areas": [
+    {
+     "area_id": "bathroom",
+     "name": "Bathroom"
+    },
+    {
+     "area_id": "entryway",
+     "name": "Entryway"
+    },
+    {
+     "area_id": "hallway",
+     "name": "Hallway"
+    },
+    {
+     "area_id": "kitchen",
+     "name": "Kitchen"
+    },
+    {
+     "area_id": "living_room",
+     "name": "Living Room"
+    },
+    {
+     "area_id": "pantry",
+     "name": "Pantry"
+    },
+    {
+     "area_id": "staircase",
+     "name": "Staircase"
+    },
+    {
+     "area_id": "toilet",
+     "name": "Toilet"
+    },
+    {
+     "area_id": "wardrobe",
+     "name": "Wardrobe"
+    }
+   ],
+   "devices": []
+  },
+  "humidity": {
+   "entities": [
+    {
+     "entity_id": "sensor.bath_humidity",
+     "name": "Bathroom Temp Sensor",
+     "area": "bathroom"
+    },
+    {
+     "entity_id": "sensor.room_1_temperature",
+     "name": "Room 1 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_2_temperature",
+     "name": "Room 2 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_3_temperature",
+     "name": "Room 3 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_4_temperature",
+     "name": "Room 4 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_5_temperature",
+     "name": "Room 5 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.stairs_bottom_distance",
+     "name": "Staircase Down Distance",
+     "area": "staircase"
+    },
+    {
+     "entity_id": "sensor.washer_cycle",
+     "name": "Washing machine",
+     "area": null
+    }
+   ],
+   "areas": [
+    {
+     "area_id": "bathroom",
+     "name": "Bathroom"
+    },
+    {
+     "area_id": "entryway",
+     "name": "Entryway"
+    },
+    {
+     "area_id": "hallway",
+     "name": "Hallway"
+    },
+    {
+     "area_id": "kitchen",
+     "name": "Kitchen"
+    },
+    {
+     "area_id": "living_room",
+     "name": "Living Room"
+    },
+    {
+     "area_id": "pantry",
+     "name": "Pantry"
+    },
+    {
+     "area_id": "staircase",
+     "name": "Staircase"
+    },
+    {
+     "area_id": "toilet",
+     "name": "Toilet"
+    },
+    {
+     "area_id": "wardrobe",
+     "name": "Wardrobe"
+    }
+   ],
+   "devices": []
+  },
+  "fan": {
+   "entities": [
+    {
+     "entity_id": "switch.bath_fan",
+     "name": "Bathroom fan",
+     "area": "bathroom"
+    },
+    {
+     "entity_id": "switch.toilet_fan",
+     "name": "Toilet fan",
+     "area": "toilet"
+    }
+   ],
+   "areas": [
+    {
+     "area_id": "bathroom",
+     "name": "Bathroom"
+    },
+    {
+     "area_id": "entryway",
+     "name": "Entryway"
+    },
+    {
+     "area_id": "hallway",
+     "name": "Hallway"
+    },
+    {
+     "area_id": "kitchen",
+     "name": "Kitchen"
+    },
+    {
+     "area_id": "living_room",
+     "name": "Living Room"
+    },
+    {
+     "area_id": "pantry",
+     "name": "Pantry"
+    },
+    {
+     "area_id": "staircase",
+     "name": "Staircase"
+    },
+    {
+     "area_id": "toilet",
+     "name": "Toilet"
+    },
+    {
+     "area_id": "wardrobe",
+     "name": "Wardrobe"
+    }
+   ],
+   "devices": []
+  },
+  "plug": {
+   "entities": [
+    {
+     "entity_id": "switch.bath_fan",
+     "name": "Bathroom fan",
+     "area": "bathroom"
+    },
+    {
+     "entity_id": "switch.toilet_fan",
+     "name": "Toilet fan",
+     "area": "toilet"
+    }
+   ],
+   "areas": [
+    {
+     "area_id": "bathroom",
+     "name": "Bathroom"
+    },
+    {
+     "area_id": "entryway",
+     "name": "Entryway"
+    },
+    {
+     "area_id": "hallway",
+     "name": "Hallway"
+    },
+    {
+     "area_id": "kitchen",
+     "name": "Kitchen"
+    },
+    {
+     "area_id": "living_room",
+     "name": "Living Room"
+    },
+    {
+     "area_id": "pantry",
+     "name": "Pantry"
+    },
+    {
+     "area_id": "staircase",
+     "name": "Staircase"
+    },
+    {
+     "area_id": "toilet",
+     "name": "Toilet"
+    },
+    {
+     "area_id": "wardrobe",
+     "name": "Wardrobe"
+    }
+   ],
+   "devices": []
+  },
+  "cover": {
+   "entities": [
+    {
+     "entity_id": "cover.living_left",
+     "name": "Living Room Curtains Left",
+     "area": "living_room"
+    },
+    {
+     "entity_id": "cover.living_right",
+     "name": "Living Room Curtains Right",
+     "area": "living_room"
+    }
+   ],
+   "areas": [
+    {
+     "area_id": "bathroom",
+     "name": "Bathroom"
+    },
+    {
+     "area_id": "entryway",
+     "name": "Entryway"
+    },
+    {
+     "area_id": "hallway",
+     "name": "Hallway"
+    },
+    {
+     "area_id": "kitchen",
+     "name": "Kitchen"
+    },
+    {
+     "area_id": "living_room",
+     "name": "Living Room"
+    },
+    {
+     "area_id": "pantry",
+     "name": "Pantry"
+    },
+    {
+     "area_id": "staircase",
+     "name": "Staircase"
+    },
+    {
+     "area_id": "toilet",
+     "name": "Toilet"
+    },
+    {
+     "area_id": "wardrobe",
+     "name": "Wardrobe"
+    }
+   ],
+   "devices": []
+  },
+  "select": {
+   "entities": [],
+   "areas": [
+    {
+     "area_id": "bathroom",
+     "name": "Bathroom"
+    },
+    {
+     "area_id": "entryway",
+     "name": "Entryway"
+    },
+    {
+     "area_id": "hallway",
+     "name": "Hallway"
+    },
+    {
+     "area_id": "kitchen",
+     "name": "Kitchen"
+    },
+    {
+     "area_id": "living_room",
+     "name": "Living Room"
+    },
+    {
+     "area_id": "pantry",
+     "name": "Pantry"
+    },
+    {
+     "area_id": "staircase",
+     "name": "Staircase"
+    },
+    {
+     "area_id": "toilet",
+     "name": "Toilet"
+    },
+    {
+     "area_id": "wardrobe",
+     "name": "Wardrobe"
+    }
+   ],
+   "devices": []
+  },
+  "notify": {
+   "entities": [
+    {
+     "entity_id": "notify.phone",
+     "name": "Phone",
+     "area": null
+    }
+   ],
+   "areas": [
+    {
+     "area_id": "bathroom",
+     "name": "Bathroom"
+    },
+    {
+     "area_id": "entryway",
+     "name": "Entryway"
+    },
+    {
+     "area_id": "hallway",
+     "name": "Hallway"
+    },
+    {
+     "area_id": "kitchen",
+     "name": "Kitchen"
+    },
+    {
+     "area_id": "living_room",
+     "name": "Living Room"
+    },
+    {
+     "area_id": "pantry",
+     "name": "Pantry"
+    },
+    {
+     "area_id": "staircase",
+     "name": "Staircase"
+    },
+    {
+     "area_id": "toilet",
+     "name": "Toilet"
+    },
+    {
+     "area_id": "wardrobe",
+     "name": "Wardrobe"
+    }
+   ],
+   "devices": []
+  },
+  "sensor": {
+   "entities": [
+    {
+     "entity_id": "binary_sensor.entryway",
+     "name": "Entryway Motion Sensor",
+     "area": "entryway"
+    },
+    {
+     "entity_id": "binary_sensor.pantry",
+     "name": "Pantry Motion Sensor",
+     "area": "pantry"
+    },
+    {
+     "entity_id": "binary_sensor.stairs_bottom",
+     "name": "Staircase Down Motion Sensor",
+     "area": "staircase"
+    },
+    {
+     "entity_id": "binary_sensor.stairs_top",
+     "name": "Hallway Motion Sensor",
+     "area": "staircase"
+    },
+    {
+     "entity_id": "binary_sensor.toilet",
+     "name": "Toilet Presence Sensor",
+     "area": "toilet"
+    },
+    {
+     "entity_id": "binary_sensor.wardrobe",
+     "name": "Wardrobe Sensor",
+     "area": "wardrobe"
+    },
+    {
+     "entity_id": "sensor.bath_humidity",
+     "name": "Bathroom Temp Sensor",
+     "area": "bathroom"
+    },
+    {
+     "entity_id": "sensor.room_1_temperature",
+     "name": "Room 1 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_2_temperature",
+     "name": "Room 2 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_3_temperature",
+     "name": "Room 3 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_4_temperature",
+     "name": "Room 4 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_5_temperature",
+     "name": "Room 5 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.stairs_bottom_distance",
+     "name": "Staircase Down Distance",
+     "area": "staircase"
+    },
+    {
+     "entity_id": "sensor.washer_cycle",
+     "name": "Washing machine",
+     "area": null
+    }
+   ],
+   "areas": [
+    {
+     "area_id": "bathroom",
+     "name": "Bathroom"
+    },
+    {
+     "area_id": "entryway",
+     "name": "Entryway"
+    },
+    {
+     "area_id": "hallway",
+     "name": "Hallway"
+    },
+    {
+     "area_id": "kitchen",
+     "name": "Kitchen"
+    },
+    {
+     "area_id": "living_room",
+     "name": "Living Room"
+    },
+    {
+     "area_id": "pantry",
+     "name": "Pantry"
+    },
+    {
+     "area_id": "staircase",
+     "name": "Staircase"
+    },
+    {
+     "area_id": "toilet",
+     "name": "Toilet"
+    },
+    {
+     "area_id": "wardrobe",
+     "name": "Wardrobe"
+    }
+   ],
+   "devices": []
+  },
+  "power": {
+   "entities": [
+    {
+     "entity_id": "sensor.bath_humidity",
+     "name": "Bathroom Temp Sensor",
+     "area": "bathroom"
+    },
+    {
+     "entity_id": "sensor.room_1_temperature",
+     "name": "Room 1 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_2_temperature",
+     "name": "Room 2 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_3_temperature",
+     "name": "Room 3 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_4_temperature",
+     "name": "Room 4 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_5_temperature",
+     "name": "Room 5 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.stairs_bottom_distance",
+     "name": "Staircase Down Distance",
+     "area": "staircase"
+    },
+    {
+     "entity_id": "sensor.washer_cycle",
+     "name": "Washing machine",
+     "area": null
+    }
+   ],
+   "areas": [
+    {
+     "area_id": "bathroom",
+     "name": "Bathroom"
+    },
+    {
+     "area_id": "entryway",
+     "name": "Entryway"
+    },
+    {
+     "area_id": "hallway",
+     "name": "Hallway"
+    },
+    {
+     "area_id": "kitchen",
+     "name": "Kitchen"
+    },
+    {
+     "area_id": "living_room",
+     "name": "Living Room"
+    },
+    {
+     "area_id": "pantry",
+     "name": "Pantry"
+    },
+    {
+     "area_id": "staircase",
+     "name": "Staircase"
+    },
+    {
+     "area_id": "toilet",
+     "name": "Toilet"
+    },
+    {
+     "area_id": "wardrobe",
+     "name": "Wardrobe"
+    }
+   ],
+   "devices": []
+  },
+  "voltage": {
+   "entities": [
+    {
+     "entity_id": "sensor.bath_humidity",
+     "name": "Bathroom Temp Sensor",
+     "area": "bathroom"
+    },
+    {
+     "entity_id": "sensor.room_1_temperature",
+     "name": "Room 1 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_2_temperature",
+     "name": "Room 2 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_3_temperature",
+     "name": "Room 3 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_4_temperature",
+     "name": "Room 4 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.room_5_temperature",
+     "name": "Room 5 Temp Sensor",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.stairs_bottom_distance",
+     "name": "Staircase Down Distance",
+     "area": "staircase"
+    },
+    {
+     "entity_id": "sensor.washer_cycle",
+     "name": "Washing machine",
+     "area": null
+    }
+   ],
+   "areas": [
+    {
+     "area_id": "bathroom",
+     "name": "Bathroom"
+    },
+    {
+     "area_id": "entryway",
+     "name": "Entryway"
+    },
+    {
+     "area_id": "hallway",
+     "name": "Hallway"
+    },
+    {
+     "area_id": "kitchen",
+     "name": "Kitchen"
+    },
+    {
+     "area_id": "living_room",
+     "name": "Living Room"
+    },
+    {
+     "area_id": "pantry",
+     "name": "Pantry"
+    },
+    {
+     "area_id": "staircase",
+     "name": "Staircase"
+    },
+    {
+     "area_id": "toilet",
+     "name": "Toilet"
+    },
+    {
+     "area_id": "wardrobe",
+     "name": "Wardrobe"
+    }
+   ],
+   "devices": []
+  },
+  "switch": {
+   "entities": [],
+   "areas": [
+    {
+     "area_id": "bathroom",
+     "name": "Bathroom"
+    },
+    {
+     "area_id": "entryway",
+     "name": "Entryway"
+    },
+    {
+     "area_id": "hallway",
+     "name": "Hallway"
+    },
+    {
+     "area_id": "kitchen",
+     "name": "Kitchen"
+    },
+    {
+     "area_id": "living_room",
+     "name": "Living Room"
+    },
+    {
+     "area_id": "pantry",
+     "name": "Pantry"
+    },
+    {
+     "area_id": "staircase",
+     "name": "Staircase"
+    },
+    {
+     "area_id": "toilet",
+     "name": "Toilet"
+    },
+    {
+     "area_id": "wardrobe",
+     "name": "Wardrobe"
+    }
+   ],
+   "devices": [
+    {
+     "device_id": "dev1",
+     "name": "Staircase Down Switch",
+     "topic": "zigbee2mqtt/Staircase Down Switch/action",
+     "area": "staircase"
+    },
+    {
+     "device_id": "dev2",
+     "name": "Bathroom Inside Switch",
+     "topic": "zigbee2mqtt/Bathroom Inside Switch/action",
+     "area": "bathroom"
+    }
+   ]
+  }
+ },
+ "buttons": {
+  "dev1": {
+   "topic": "zigbee2mqtt/Staircase Down Switch/action",
+   "buttons": [
+    {
+     "button": "Top left",
+     "click": "single",
+     "payload": "top_left_single",
+     "label": "Top left · single"
+    },
+    {
+     "button": "Top left",
+     "click": "double",
+     "payload": "top_left_double",
+     "label": "Top left · double"
+    },
+    {
+     "button": "Top right",
+     "click": "single",
+     "payload": "top_right_single",
+     "label": "Top right · single"
+    },
+    {
+     "button": "Top right",
+     "click": "double",
+     "payload": "top_right_double",
+     "label": "Top right · double"
+    },
+    {
+     "button": "Bottom left",
+     "click": "single",
+     "payload": "bottom_left_single",
+     "label": "Bottom left · single"
+    },
+    {
+     "button": "Bottom left",
+     "click": "double",
+     "payload": "bottom_left_double",
+     "label": "Bottom left · double"
+    },
+    {
+     "button": "Bottom right",
+     "click": "single",
+     "payload": "bottom_right_single",
+     "label": "Bottom right · single"
+    },
+    {
+     "button": "Bottom right",
+     "click": "double",
+     "payload": "bottom_right_double",
+     "label": "Bottom right · double"
+    }
+   ]
+  },
+  "dev2": {
+   "topic": "zigbee2mqtt/Bathroom Inside Switch/action",
+   "buttons": [
+    {
+     "button": "Top",
+     "click": "single",
+     "payload": "top_single",
+     "label": "Top · single"
+    },
+    {
+     "button": "Top",
+     "click": "double",
+     "payload": "top_double",
+     "label": "Top · double"
+    },
+    {
+     "button": "Bottom",
+     "click": "single",
+     "payload": "bottom_single",
+     "label": "Bottom · single"
+    },
+    {
+     "button": "Bottom",
+     "click": "double",
+     "payload": "bottom_double",
+     "label": "Bottom · double"
+    },
+    {
+     "button": "Right",
+     "click": "single",
+     "payload": "right_single",
+     "label": "Right · single"
+    },
+    {
+     "button": "Right",
+     "click": "double",
+     "payload": "right_double",
+     "label": "Right · double"
+    }
+   ]
+  }
+ },
+ "house": {
+  "house": {
+   "day": {
+    "kind": "sunrise",
+    "time": "00:00",
+    "offset_min": 0
+   },
+   "evening": {
+    "kind": "sunset",
+    "time": "00:00",
+    "offset_min": 0
+   },
+   "night": {
+    "kind": "fixed",
+    "time": "23:00",
+    "offset_min": 0
+   },
+   "brightness": {
+    "day": 70,
+    "evening": 30,
+    "night": 10
+   },
+   "on_after_s": 0,
+   "off_after_s": 60,
+   "pause": true,
+   "pause_s": 60,
+   "guard": true,
+   "guard_min": 20,
+   "steps": [
+    5,
+    25,
+    50,
+    75,
+    100
+   ],
+   "start_low": {
+    "evening": false,
+    "night": true
+   }
+  },
+  "lights": {
+   "light.kitchen_led": {
+    "steps": [
+     10,
+     50,
+     100
+    ]
+   }
+  }
  }
 };
 (() => {
@@ -4091,11 +6050,22 @@ window.RW_FIXTURE = {
     "roomwise/automation/quick": () => ({ ok: true }),
     "roomwise/automation/enable": () => ({ ok: true }),
     "roomwise/automation/disable": () => ({ ok: true }),
+    "roomwise/automation/save": () => ({ ok: true }),
+    "roomwise/automation/create": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
+    "roomwise/recipes": () => ({ tiles: F.recipes }),
+    "roomwise/candidates": (m) => F.candidates[m.role],
+    "roomwise/house/get": () => F.house,
+    "roomwise/house/save": () => ({ ok: true }),
+    "roomwise/lights/save": () => ({ ok: true }),
+    "roomwise/switch/buttons": (m) => F.buttons[m.device_id],
   };
   window.PREVIEW_HASS = {
     language: "en", themes: { darkMode: true }, user: { is_admin: true },
     config: { time_zone: "Europe/Kyiv" },
-    connection: { subscribeMessage: async (cb, msg) => { window.__push = (patch) => cb({ ...data, ...(patch || {}) }); setTimeout(() => cb(data), 0); return () => {}; } },
+    connection: { subscribeMessage: async (cb, msg) => {
+      // switch/listen: a press on the wall a moment after the screen opens
+      if (msg.type === "roomwise/switch/listen") { window.PREVIEW_CALLS.push(msg); setTimeout(() => cb({ button: "Top right", click: "single", at: "2026-12-10T23:10:00+00:00" }), 300); return () => {}; }
+      window.__push = (patch) => cb({ ...data, ...(patch || {}) }); setTimeout(() => cb(data), 0); return () => {}; } },
     callWS: async (msg) => { window.PREVIEW_CALLS.push(msg); const a = answers[msg.type]; return typeof a === "function" ? a(msg) : a ?? {}; },
   };
 })();

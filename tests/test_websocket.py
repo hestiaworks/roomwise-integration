@@ -347,6 +347,10 @@ async def test_recipes_are_tiles(hass, rw, hass_ws_client):
     tiles = {t["id"]: t for t in r["result"]["tiles"]}
     assert tiles["motion_light"]["name"] == "Motion light" and tiles["motion_light"]["tile"]
     assert {"staircase", "wall_switch", "gentle_curtains", "fan"} <= set(tiles)
+    # a New automation draft starts from each field's default; house-linked ones say which setting
+    fields = {f["key"]: f for f in tiles["staircase"]["fields"]}
+    assert fields["window_s"] == {"key": "window_s", "kind": "seconds", "default": 30, "house_key": None}
+    assert fields["evening_pct"]["house_key"] == "brightness.evening" and fields["down_lights"]["default"] == []
 
 
 async def test_activity_days_and_foot(hass, rw, hass_ws_client):

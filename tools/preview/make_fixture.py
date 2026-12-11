@@ -29,7 +29,7 @@ from custom_components.roomwise.engine import RunState  # noqa: E402
 from custom_components.roomwise.house import HouseSettings  # noqa: E402
 from custom_components.roomwise.model import Action, Known, Replaced  # noqa: E402
 from custom_components.roomwise.periods import Sun  # noqa: E402
-from custom_components.roomwise.recipes import new_from_recipe, rows_of  # noqa: E402
+from custom_components.roomwise.recipes import RECIPES, new_from_recipe, rows_of  # noqa: E402
 from custom_components.roomwise.view import automation_detail, build_data  # noqa: E402
 
 TZ = ZoneInfo("Europe/Kyiv")
@@ -225,12 +225,53 @@ def coordinator(problems: bool):
         known=lambda: Known(entities=frozenset(NAMES), blocks={k: b.outcomes for k, b in blocks.REGISTRY.items()}))
 
 
+# What `roomwise/candidates` would list, by role: the made-up house's entities by domain.
+ROLE_DOMAINS = {"light": ("light",), "presence": ("binary_sensor",), "distance": ("sensor",), "humidity": ("sensor",),
+                "fan": ("switch", "fan"), "plug": ("switch",), "cover": ("cover",), "select": ("select",),
+                "notify": ("notify",), "sensor": ("sensor", "binary_sensor"), "power": ("sensor",), "voltage": ("sensor",),
+                "switch": ()}
+ENTITY_AREA = {"stairs": "staircase", "bath": "bathroom", "mirror": "bathroom", "toilet": "toilet", "wardrobe": "wardrobe",
+               "hallway": "hallway", "living": "living_room", "pantry": "pantry", "kitchen": "kitchen", "entryway": "entryway",
+               "staircase": "staircase", "handrail": "staircase"}
+
+
+def candidates() -> dict:
+    def area(e):
+        word = e.split(".", 1)[1].split("_")[0]
+        return ENTITY_AREA.get(word)
+    areas = sorted([{"area_id": k, "name": v} for k, v in {**AREAS, "kitchen": "Kitchen", "entryway": "Entryway"}.items()],
+                   key=lambda a: a["name"])
+    out = {}
+    for role, domains in ROLE_DOMAINS.items():
+        ents = [{"entity_id": e, "name": n, "area": area(e)} for e, n in NAMES.items() if e.split(".")[0] in domains]
+        devices = [{"device_id": "dev1", "name": "Staircase Down Switch", "topic": "zigbee2mqtt/Staircase Down Switch/action", "area": "staircase"},
+                   {"device_id": "dev2", "name": "Bathroom Inside Switch", "topic": "zigbee2mqtt/Bathroom Inside Switch/action", "area": "bathroom"}] if role == "switch" else []
+        out[role] = {"entities": sorted(ents, key=lambda x: x["entity_id"]), "areas": areas, "devices": devices}
+    return out
+
+
+def recipe_tiles() -> list:
+    return [{"id": r.id, "name": r.name, "tile": [{"text": p.text, "cls": p.cls} for p in r.tile()],
+             "fields": [{"key": f.key, "kind": f.kind, "default": f.default, "house_key": f.house_key} for f in r.fields]}
+            for r in RECIPES.values()]
+
+
+# What `switch/buttons` would read from each made-up switch: four buttons, single and double.
+BUTTONS = {dev: {"topic": f"zigbee2mqtt/{name}/action", "buttons": [
+    {"button": b, "click": c, "payload": f"{b.lower().replace(' ', '_')}_{c}", "label": f"{b} · {c}"}
+    for b in labels for c in ("single", "double")]}
+    for dev, name, labels in (("dev1", "Staircase Down Switch", ("Top left", "Top right", "Bottom left", "Bottom right")),
+                              ("dev2", "Bathroom Inside Switch", ("Top", "Bottom", "Right")))}
+
+
 def main() -> None:
     co = coordinator(problems=True)
     data = {**build_data(co, NOW), "house": HOUSE.to_dict()}
     quiet = build_data(coordinator(problems=False), NOW)
     details = {aid: automation_detail(co, aid, NOW) for aid in co.config.automations}
-    blob = json.dumps({"data": data, "no_problems": quiet["problems"], "details": details},
+    blob = json.dumps({"data": data, "no_problems": quiet["problems"], "details": details, "recipes": recipe_tiles(),
+                       "candidates": candidates(), "buttons": BUTTONS,
+                       "house": {"house": HOUSE.to_dict(), "lights": {"light.kitchen_led": {"steps": [10, 50, 100]}}}},
                       ensure_ascii=False, indent=1, default=str)
     out = Path(__file__).with_name("fixture.js")
     out.write_text(
@@ -251,11 +292,22 @@ FIXTURE_HASS = """(() => {
     "roomwise/automation/quick": () => ({ ok: true }),
     "roomwise/automation/enable": () => ({ ok: true }),
     "roomwise/automation/disable": () => ({ ok: true }),
+    "roomwise/automation/save": () => ({ ok: true }),
+    "roomwise/automation/create": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
+    "roomwise/recipes": () => ({ tiles: F.recipes }),
+    "roomwise/candidates": (m) => F.candidates[m.role],
+    "roomwise/house/get": () => F.house,
+    "roomwise/house/save": () => ({ ok: true }),
+    "roomwise/lights/save": () => ({ ok: true }),
+    "roomwise/switch/buttons": (m) => F.buttons[m.device_id],
   };
   window.PREVIEW_HASS = {
     language: "en", themes: { darkMode: true }, user: { is_admin: true },
     config: { time_zone: "Europe/Kyiv" },
-    connection: { subscribeMessage: async (cb, msg) => { window.__push = (patch) => cb({ ...data, ...(patch || {}) }); setTimeout(() => cb(data), 0); return () => {}; } },
+    connection: { subscribeMessage: async (cb, msg) => {
+      // switch/listen: a press on the wall a moment after the screen opens
+      if (msg.type === "roomwise/switch/listen") { window.PREVIEW_CALLS.push(msg); setTimeout(() => cb({ button: "Top right", click: "single", at: "2026-12-10T23:10:00+00:00" }), 300); return () => {}; }
+      window.__push = (patch) => cb({ ...data, ...(patch || {}) }); setTimeout(() => cb(data), 0); return () => {}; } },
     callWS: async (msg) => { window.PREVIEW_CALLS.push(msg); const a = answers[msg.type]; return typeof a === "function" ? a(msg) : a ?? {}; },
   };
 })();

@@ -122,3 +122,27 @@ def test_automations_talk_to_the_websocket():
                  'class="stp s"', 'class="aexp-f"', ">Steps</button>", ">Open</button>", 'class="confirm-row"',
                  'role="alertdialog"', "this._data.relations", 'class="node blk"', "c.held", "c.live_cls"):
         assert here in js, here
+
+
+# --- Task 34: New automation --------------------------------------------------------------------
+
+DECLS_34 = [
+    ".tiles2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}",
+    ".tilepick{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border:1px solid var(--line);background:var(--surface);color:var(--ink);text-align:left;cursor:pointer;min-width:0}",
+    ".tilepick > b{font:600 16px/1.25 Barlow}",
+    ".cards,.tiles2{grid-template-columns:minmax(0,1fr)}",
+]
+COPY_34 = ["1 · Where", "2 · What should it do", "— pick one; the dashed parts are what you fill in next", "Your own steps"]
+
+
+def test_new_automation_declarations_and_copy():
+    js = PAGE.read_text()
+    for d in DECLS_34 + COPY_34:
+        assert d in js, d
+
+
+def test_new_automation_talks_to_the_websocket():
+    js = PAGE.read_text()
+    for here in ('type: "roomwise/recipes"', 'type: "roomwise/automation/create"', 'class="tilepick"',
+                 'class="tiles2"', '"#new/"', 'role: "light"', '"House"'):
+        assert here in js, here

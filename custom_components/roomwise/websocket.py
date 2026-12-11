@@ -6,7 +6,7 @@
   `{errors: {field | row id: words}}`), `quick` (one stepper of the expanded row, saved at once),
   `create`, `enable` (error `old_on` with the old ones' `names`), `disable`, `edit_steps`, `delete`.
 - Settings: `house/get`, `house/save`, `lights/save` (a dimmable light's own steps and start-low).
-- `recipes` (the New automation tiles), `activity`, `trips`.
+- `recipes` (the New automation tiles, with each recipe's fields for a draft), `activity`, `trips`.
 - Pickers: `candidates {role}` (entities for a field, the areas, Zigbee2MQTT switches),
   `switch/buttons`, `switch/listen` (each press on a switch, as it happens).
 
@@ -348,7 +348,9 @@ async def ws_light_save(hass, connection, msg, co) -> None:
 
 @_command({"type": "recipes"}, is_async=False)
 def ws_recipes(hass, connection, msg, co) -> None:
-    tiles = [{"id": r.id, "name": r.name, "tile": [{"text": p.text, "cls": p.cls} for p in r.tile()]}
+    tiles = [{"id": r.id, "name": r.name, "tile": [{"text": p.text, "cls": p.cls} for p in r.tile()],
+              "fields": [{"key": f.key, "kind": f.kind, "default": f.default, "house_key": f.house_key}
+                         for f in r.fields]}
              for r in recipes.RECIPES.values()]
     connection.send_result(msg["id"], {"tiles": tiles})
 
