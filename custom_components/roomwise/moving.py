@@ -90,51 +90,77 @@ def _entry_is_on(hass: HomeAssistant, r: Replaced) -> bool:
 async def _entry_turn(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Automation,
                       r: Replaced, on: bool) -> None:
     """A gentle_cover room disabled (its curtains stop moving: the entry unloads), then its gentle
-    cover's entity id taken over; or the ids given back, then the room enabled again."""
+    cover's entity id taken over; or the ids given back, then the room enabled again. A takeover
+    that fails part way leaves the room as it was: ids given back, entry enabled, the error raised."""
     if on:
         await _give_back_ids(hass, coordinator, a, r)
     if hass.config_entries.async_get_entry(r.id) is None:
         return
     await hass.config_entries.async_set_disabled_by(r.id, None if on else ConfigEntryDisabler.USER)
-    if not on:
+    if on:
+        return
+    try:
         await _take_ids(hass, coordinator, a, r)
+    except Exception:
+        await _give_back_ids(hass, coordinator, a, r)
+        try:
+            await hass.config_entries.async_set_disabled_by(r.id, None)
+        except Exception:  # noqa: BLE001 - the takeover's failure is the one raised
+            _LOGGER.exception("%s: could not enable ‘%s’ again", a.name, r.name)
+        raise
 
 
 PARKED = "_gentle_cover"  # the old gentle cover's entity id while Roomwise's has taken it
 
 
-async def _take_ids(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Automation, r: Replaced) -> None:
-    """Roomwise's gentle cover takes the old one's entity id; the old one is parked beside it."""
+def _registry_ids(hass: HomeAssistant, a: Automation, r: Replaced) -> tuple[str | None, str | None]:
+    """(Roomwise's gentle cover, the old gentle cover): their entity ids now."""
     reg = er.async_get(hass)
-    old = reg.async_get_entity_id("cover", GENTLE_COVER, r.id)
-    own = reg.async_get_entity_id("cover", DOMAIN, cover_unique_id(a.id))
-    if old is None or own is None or a.id in coordinator.config.cover_ids:
+    return (reg.async_get_entity_id("cover", DOMAIN, cover_unique_id(a.id)),
+            reg.async_get_entity_id("cover", GENTLE_COVER, r.id))
+
+
+async def _take_ids(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Automation, r: Replaced) -> None:
+    """Roomwise's gentle cover takes the old one's entity id; the old one is parked beside it.
+    A record left from before (a restart before the registry saved) is finished, not skipped."""
+    own_now, old_now = _registry_ids(hass, a, r)
+    if own_now is None or old_now is None:
         return
-    # saved before renaming: a restart or a failure in between still knows what to give back
-    coordinator.config.cover_ids[a.id] = {"own": own, "old": old}
-    await coordinator.config.async_save()
-    reg.async_update_entity(old, new_entity_id=f"{old}{PARKED}")
-    reg.async_update_entity(own, new_entity_id=old)
-    _LOGGER.info("%s: its gentle cover is now %s (the old one is parked at %s%s)", a.name, old, old, PARKED)
+    ids = coordinator.config.cover_ids.get(a.id)
+    if ids is None:
+        # saved before renaming: a restart or a failure in between still knows what to give back
+        ids = {"own": own_now, "old": old_now}
+        coordinator.config.cover_ids[a.id] = ids
+        await coordinator.config.async_save()
+    reg = er.async_get(hass)
+    parked = f"{ids['old']}{PARKED}"
+    if old_now != parked:
+        reg.async_update_entity(old_now, new_entity_id=parked)
+    if own_now != ids["old"]:
+        reg.async_update_entity(own_now, new_entity_id=ids["old"])
+    _LOGGER.info("%s: its gentle cover is now %s (the old one is parked at %s)", a.name, ids["old"], parked)
 
 
 async def _give_back_ids(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Automation,
                          r: Replaced) -> None:
     """Roomwise's gentle cover back to its own entity id first, then the old one back to its id.
-    Each step is tried (a failure is logged): the old room must get its id whatever happens."""
-    ids = coordinator.config.cover_ids.pop(a.id, None)
+    Each step is tried (a failure is logged); the record is dropped only once both ids are back,
+    so a give-back that failed can be tried again."""
+    ids = coordinator.config.cover_ids.get(a.id)
     if ids is None:
         return
     reg = er.async_get(hass)
-    for platform, unique, wanted in (("roomwise", cover_unique_id(a.id), ids["own"]),
-                                     (GENTLE_COVER, r.id, ids["old"])):
-        current = reg.async_get_entity_id("cover", DOMAIN if platform == "roomwise" else platform, unique)
+    for index, wanted in ((0, ids["own"]), (1, ids["old"])):
+        current = _registry_ids(hass, a, r)[index]
         if current is None or current == wanted:
             continue
         try:
             reg.async_update_entity(current, new_entity_id=wanted)
         except Exception:  # noqa: BLE001 - the next rename is still tried
             _LOGGER.exception("%s: could not give %s back its entity id %s", a.name, current, wanted)
+    own_now, old_now = _registry_ids(hass, a, r)
+    if own_now in (None, ids["own"]) and old_now in (None, ids["old"]):
+        coordinator.config.cover_ids.pop(a.id, None)
     await coordinator.config.async_save()
 
 

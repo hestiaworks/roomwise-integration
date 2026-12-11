@@ -701,3 +701,62 @@ async def test_a_new_automation_keeps_its_own_id(hass, rw_gentle):
     await async_enable(hass, rw_gentle.coordinator, GC, turn_old_off=True)
     await hass.async_block_till_done()
     assert hass.states.get(GENTLE) is not None and rw_gentle.config.cover_ids == {}
+
+
+def _failing_rename(monkeypatch, when):
+    """The entity registry refuses the renames `when(current, new)` picks."""
+    real = er.EntityRegistry.async_update_entity
+
+    def update(self, entity_id, **kwargs):
+        if "new_entity_id" in kwargs and when(entity_id, kwargs["new_entity_id"]):
+            raise ValueError("refused")
+        return real(self, entity_id, **kwargs)
+
+    monkeypatch.setattr(er.EntityRegistry, "async_update_entity", update)
+
+
+async def test_takeover_failing_at_the_first_rename_leaves_the_room_on(hass, rw_gentle_import, gentle_cover_entry):
+    er.async_get(hass).async_get_or_create("cover", "other", "x", suggested_object_id="living_room_sunrise_gentle_cover")
+    with pytest.raises(ValueError):
+        await async_enable(hass, rw_gentle_import.coordinator, GC, turn_old_off=True)
+    await hass.async_block_till_done()
+    assert hass.config_entries.async_get_entry(ENTRY_ID).disabled_by is None
+    assert not rw_gentle_import.config.automations[GC].enabled
+    assert _ids(hass) == (GENTLE, OLD) and rw_gentle_import.config.cover_ids == {}
+
+
+async def test_takeover_failing_at_the_second_rename_leaves_the_room_on(hass, rw_gentle_import, gentle_cover_entry,
+                                                                       monkeypatch):
+    _failing_rename(monkeypatch, lambda current, new: current == GENTLE and new == OLD)
+    with pytest.raises(ValueError):
+        await async_enable(hass, rw_gentle_import.coordinator, GC, turn_old_off=True)
+    await hass.async_block_till_done()
+    assert hass.config_entries.async_get_entry(ENTRY_ID).disabled_by is None
+    assert not rw_gentle_import.config.automations[GC].enabled
+    assert _ids(hass) == (GENTLE, OLD) and rw_gentle_import.config.cover_ids == {}   # not left parked
+
+
+async def test_a_stale_record_does_not_block_the_takeover(hass, rw_gentle_import, gentle_cover_entry):
+    """Saved before a restart that lost the registry's renames: the takeover finishes them."""
+    rw_gentle_import.config.cover_ids[GC] = {"own": GENTLE, "old": OLD}
+    await async_enable(hass, rw_gentle_import.coordinator, GC, turn_old_off=True)
+    await hass.async_block_till_done()
+    assert _ids(hass) == (OLD, PARKED)
+    assert rw_gentle_import.config.cover_ids == {GC: {"own": GENTLE, "old": OLD}}
+
+
+async def test_a_failed_give_back_keeps_the_record_to_try_again(hass, rw_gentle_import, gentle_cover_entry,
+                                                               monkeypatch):
+    from custom_components.roomwise.moving import _give_back_ids
+    rt = rw_gentle_import
+    await async_enable(hass, rt.coordinator, GC, turn_old_off=True)
+    await hass.async_block_till_done()
+    _failing_rename(monkeypatch, lambda current, new: current == PARKED)
+    await async_disable(hass, rt.coordinator, GC, turn_old_on=True)
+    await hass.async_block_till_done()
+    assert _ids(hass) == (GENTLE, PARKED)
+    assert rt.config.cover_ids == {GC: {"own": GENTLE, "old": OLD}}          # kept: nothing is lost
+    monkeypatch.undo()
+    a = rt.config.automations[GC]
+    await _give_back_ids(hass, rt.coordinator, a, a.replaces[0])
+    assert _ids(hass) == (GENTLE, OLD) and rt.config.cover_ids == {}
