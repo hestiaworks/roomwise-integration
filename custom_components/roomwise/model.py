@@ -254,19 +254,30 @@ def _row_entities(r: Row) -> list[str]:
     return out
 
 
-def _times(r: Row) -> list[float]:
+def _times(r: Row) -> list[Any]:
     out = [t.for_s for t in r.triggers if t.for_s is not None]
     if r.action is not None:
         out += [x for x in (r.action.after_s, r.action.for_s) if x is not None]
     return out
 
 
+def _number(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
 def _check_row(r: Row, known: Known, problems: list[RowProblem]) -> None:
     for entity in _row_entities(r):
         if entity not in known.entities:
             problems.append(RowProblem(r.id, _gone(entity)))
-    if any(x < 0 for x in _times(r)):
+    times = _times(r)
+    if not all(_number(x) for x in times):
+        problems.append(RowProblem(r.id, "A time has to be a number."))
+    elif any(x < 0 for x in times):
         problems.append(RowProblem(r.id, "A time can't be less than zero."))
+    if r.kind not in ROW_KINDS:
+        problems.append(RowProblem(r.id, f"“{r.kind}” is not a kind of step."))
+    if r.action is not None and r.action.kind not in ACTION_KINDS:
+        problems.append(RowProblem(r.id, f"There is no “{_words(r.action.kind)}” action."))
     if r.kind == "block":
         if r.block not in known.blocks:
             problems.append(RowProblem(r.id, f"There is no “{r.block}” block."))

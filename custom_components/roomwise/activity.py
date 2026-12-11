@@ -10,6 +10,13 @@ from .model import Automation
 EVERYTHING_FOOT = "Everything, including time-of-day changes and ignored readings."
 
 
+def old_back_on(old_name: str, name: str) -> tuple[str, str, str]:
+    """An old automation turned on again, so its replacement is paused: the Activity line's
+    what, why and sentence — the sentence is also the Problem's detail (one text for both)."""
+    return (f"{name} paused", f"‘{old_name}’ was turned on again",
+            f"‘{old_name}’ was turned on again in Home Assistant. {name} is paused so the two never run together.")
+
+
 @dataclass(frozen=True)
 class Entry:
     at: datetime

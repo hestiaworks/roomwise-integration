@@ -37,7 +37,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
-from .activity import Entry
+from .activity import Entry, old_back_on
 from .blocks.base import Link
 from .const import DOMAIN
 from .gentle.mover import cover_unique_id
@@ -265,12 +265,10 @@ async def _pause(coordinator: RoomwiseCoordinator, a: Automation, r: Replaced) -
     await coordinator.async_switch_off(a.id, paused_reason=OLD_ON)
     if r.kind == GENTLE_COVER:  # the room is back: its gentle cover gets its entity id again
         await _give_back_ids(coordinator.hass, coordinator, a, r)
-    sentence = (f"‘{r.name}’ was turned on again in Home Assistant. "
-                f"{a.name} is paused so the two never run together.")
+    what, why, sentence = old_back_on(r.name, a.name)
     _LOGGER.warning("%s", sentence)
     coordinator.history.add(Entry(
-        dt_util.utcnow(), a.id, coordinator.area_name(a), f"{a.name} paused",
-        f"‘{r.name}’ was turned on again", sentence,
+        dt_util.utcnow(), a.id, coordinator.area_name(a), what, why, sentence,
         (Link("blk", r.name, "on again"), Link("blk", a.name, "paused")), key=True,
     ))
 

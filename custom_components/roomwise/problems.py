@@ -1,0 +1,209 @@
+"""Problems: the warnings at the top of the Now page. Pure module.
+
+`evaluate` looks at the automations that are switched on and says in plain words what is wrong:
+a presence sensor stuck on, a humidity sensor gone silent, a target that is missing or
+unavailable, a step that can't work, wall switches that can't be heard. Switched-off
+automations raise nothing — except the four things they can leave behind: an old automation
+turned on again (the replacement is paused), a power-cycle plug left off, a failed cover
+entity-id give-back, and (any automation's) failed calls still remembered.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Literal
+
+from . import blocks
+from .activity import old_back_on
+from .blocks.base import Reading
+from .blocks.gates import stuck_at
+from .blocks.presence import _all_lights
+from .blocks.watchdog import duration
+from .engine import RunState
+from .house import HouseSettings, resolve
+from .model import Automation, Known, Row, RowProblem, _gone, lanes, validate_rows
+
+SILENT_AFTER = timedelta(hours=2)  # a humidity sensor with no report for this long is silent
+MQTT_TITLE = "Wall switches can’t be heard: MQTT is not connected."
+_SEVERITY = ("critical", "warning", "info")
+_SWITCHING = ("light_on", "light_off", "toggle", "turn_on", "turn_off", "select", "step")
+PRESENCE = "presence_light"
+_HUMIDITY_BLOCKS = ("fan_rule", "humidity")
+
+
+@dataclass(frozen=True)
+class Problem:
+    key: str
+    severity: Literal["critical", "warning", "info"]
+    title: str
+    detail: str
+    automation_id: str | None
+    since: datetime | None
+
+
+def _walk(rows):
+    for r in rows:
+        yield r
+        for sub in r.branches.values():
+            yield from _walk(sub)
+
+
+def _blocks_of(rows):
+    for r in _walk(rows):
+        block = blocks.REGISTRY.get(r.block or "") if r.kind == "block" else None
+        if block is not None:
+            yield r, block
+
+
+def _targets(rows) -> list[str]:
+    out: list[str] = []
+    for r in _walk(rows):
+        if r.action is not None and r.action.kind in _SWITCHING:
+            out += [t for t in r.action.targets if t not in out]
+        elif r.block == PRESENCE:
+            out += [t for t in _all_lights(r.settings) if t not in out]
+    return out
+
+
+def _owns(rows, entity: str) -> bool:
+    for r in _walk(rows):
+        if entity in (t.entity for t in r.triggers) or (r.action is not None and entity in r.action.targets):
+            return True
+    return any(entity in block.watches(r.settings) for r, block in _blocks_of(rows))
+
+
+def _name(names: Mapping[str, str], entity: str) -> str:
+    return names.get(entity) or entity
+
+
+def _minutes(d: timedelta) -> str:
+    return f"{d.total_seconds() / 60:g}"
+
+
+def _stuck(a: Automation, rows, states, now, names, house) -> list[Problem]:
+    out = []
+    for r, block in _blocks_of(rows):
+        if r.block != PRESENCE:
+            continue
+        for sensor in r.settings.get("sensors") or ():
+            reading = states.get(sensor)
+            at = stuck_at(reading, house)
+            if at is None or at > now:
+                continue
+            out.append(Problem(
+                f"stuck:{a.id}:{sensor}", "warning",
+                f"{_name(names, sensor)} stuck for {duration(now - reading.reported)}",
+                f"Treated as nobody there, so {a.name} turned its lights off.", a.id, reading.reported))
+    return out
+
+
+def _silent(a: Automation, rows, states, now, names) -> list[Problem]:
+    out, seen = [], set()
+    for r, _ in _blocks_of(rows):
+        sensor = r.settings.get("humidity") if r.block in _HUMIDITY_BLOCKS else None
+        reading = states.get(sensor) if sensor else None
+        if reading is None or reading.reported is None or sensor in seen or now - reading.reported < SILENT_AFTER:
+            continue
+        seen.add(sensor)
+        limit = timedelta(seconds=float(r.settings.get("max_s") or 3600))
+        out.append(Problem(
+            f"silent:{a.id}:{sensor}", "warning",
+            f"{_name(names, sensor)} silent for {duration(now - reading.reported)}",
+            f"Until it reports again, {a.name} stops only at its {_minutes(limit)} min limit. "
+            "Press the sensor’s button if it stays silent.", a.id, reading.reported))
+    return out
+
+
+def _unavailable(a: Automation, rows, states, names) -> list[Problem]:
+    out = []
+    for target in _targets(rows):
+        reading = states.get(target)
+        if reading is not None and reading.state == "unavailable":
+            out.append(Problem(f"unavailable:{a.id}:{target}", "warning", f"{_name(names, target)} is unavailable",
+                               f"{a.name} can’t switch it until it is back.", a.id, reading.changed))
+    return out
+
+
+def _step_problems(a: Automation, rows, known: Known) -> list[Problem]:
+    found = list(validate_rows(rows, known))
+    for r, block in _blocks_of(rows):  # entities named inside a block's settings
+        found += [RowProblem(r.id, _gone(entity)) for entity in sorted(block.watches(r.settings))
+                  if entity not in known.entities and _gone(entity) not in (p.text for p in found)]
+    return [Problem(f"row:{a.id}:{p.row_id}:{p.text}", "warning", f"{a.name} can’t run as set up", p.text, a.id, None)
+            for p in found]
+
+
+def _has_buttons(rows) -> bool:
+    return any(t.kind == "button" for when, _ in lanes(rows) for t in when.triggers)
+
+
+def _old_on(a: Automation, states) -> Problem:
+    on = [r for r in a.replaces if (s := states.get(r.id)) is not None and s.state == "on"]
+    old = (on or list(a.replaces) or [None])[0]
+    what, _, sentence = old_back_on(old.name if old is not None else "The old automation", a.name)
+    return Problem(f"old_on:{a.id}", "warning", what, sentence, a.id, None)
+
+
+def _plug_left_off(a: Automation, rows, runs, states) -> list[Problem]:
+    run = runs.get(a.id)
+    out = []
+    for r, block in _blocks_of(rows):
+        watch = getattr(block, "plug_watch", None)
+        spec = watch(r.settings, run.memory.get(r.id, {}) if run is not None else {}) if watch else None
+        plug = states.get(spec.plug) if spec is not None else None
+        if spec is not None and (plug is None or plug.state != "on"):
+            out.append(Problem(
+                f"plug_off:{a.id}:{spec.plug}", "critical", f"{spec.name} plug is off",
+                f"{a.name} was switched off in the middle of a power-cycle and the plug did not come back on. "
+                "Check it now.", a.id, None))
+    return out
+
+
+def evaluate(automations: list[Automation] | tuple[Automation, ...],
+             rows_of: Callable[[Automation], tuple[Row, ...]],
+             runs: Mapping[str, RunState], states: Mapping[str, Reading], now: datetime,
+             names: Mapping[str, str], mqtt_ok: bool, known: Known, *,
+             house: HouseSettings | None = None,
+             failed: Mapping[str, tuple[datetime, str]] | None = None,
+             cover_ids: Mapping[str, Mapping[str, str]] | None = None) -> list[Problem]:
+    """What is wrong now, critical first. `rows_of` gives an automation's rows as it runs them;
+    `mqtt_ok` is `coordinator.buttons_heard is not False`; `failed` is `coordinator.failed`;
+    `cover_ids` is `ConfigStore.cover_ids` (a record is rightly there only while its automation is on)."""
+    house = house or HouseSettings()
+    out: list[Problem] = []
+    owned: list[tuple[Automation, tuple[Row, ...]]] = []
+    buttons = False
+    for a in automations:
+        rows = rows_of(a)
+        owned.append((a, rows))
+        if not a.enabled:
+            if a.paused_reason == "old_on":
+                out.append(_old_on(a, states))
+            out += _plug_left_off(a, rows, runs, states)
+            if a.id in (cover_ids or {}):
+                ids = cover_ids[a.id]
+                out.append(Problem(
+                    f"cover_ids:{a.id}", "warning", f"{a.name}: curtain entity ids not given back",
+                    f"{_name(names, ids.get('old', ''))} should be the old curtain again, but the swap failed and "
+                    "nothing retries it. Switch the room on again, or enable its old gentle_cover room.",
+                    a.id, None))
+            continue
+        h = resolve(house, a.overrides)
+        buttons = buttons or _has_buttons(rows)
+        out += _step_problems(a, rows, known)
+        out += _stuck(a, rows, states, now, names, h)
+        out += _silent(a, rows, states, now, names)
+        out += _unavailable(a, rows, states, names)
+    if buttons and not mqtt_ok:
+        out.append(Problem("mqtt", "warning", MQTT_TITLE,
+                           "Presses on the wall switches are not seen until MQTT is connected.", None, None))
+    for entity, (at, what) in (failed or {}).items():
+        owners = [a for a, rows in owned if _owns(rows, entity)]
+        if owners and not any(a.enabled for a in owners):
+            continue
+        out.append(Problem(f"failed:{entity}", "warning", what,
+                           "Home Assistant did not do it. This stays here until a later call to "
+                           f"{_name(names, entity)} works.", next((a.id for a in owners if a.enabled), None), at))
+    return sorted(out, key=lambda p: _SEVERITY.index(p.severity))
