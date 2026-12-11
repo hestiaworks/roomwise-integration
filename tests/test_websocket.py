@@ -546,3 +546,12 @@ async def test_quick_refuses_true_zero_and_out_of_range(hass, rw_stairs, hass_ws
         r = await ask(ws, {"type": "roomwise/automation/quick", "automation_id": STAIRS.id, "field": field, "value": value})
         assert "errors" in r.get("result", {}) or r["success"] is False, (field, value)
     assert rw_stairs.config.automations[STAIRS.id].recipe.form["window_s"] == 30
+
+
+async def test_trips_of_an_own_copy(hass, rw_stairs, hass_ws_client):
+    """Final review I6: trips belong to the Direction block, so Edit steps keeps them."""
+    ws = await hass_ws_client(hass)
+    await ask(ws, {"type": "roomwise/automation/edit_steps", "automation_id": STAIRS.id})
+    rw_stairs.history.add_trip(STAIRS.id, {"at": T0 - timedelta(hours=1), "dir": "up", "s": 6.0, "m": 1.2})
+    r = await ask(ws, {"type": "roomwise/trips", "automation_id": STAIRS.id, "hours": 24})
+    assert r["result"]["summary"] == "1 up, 0 down, 0 at one end only"

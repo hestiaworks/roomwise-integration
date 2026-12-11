@@ -516,8 +516,8 @@ def ws_activity(hass, connection, msg, co) -> None:
 def ws_trips(hass, connection, msg, co) -> None:
     if (a := _automation(connection, msg, co)) is None:
         return
-    form = recipes.effective_form(a, co.config.house)
-    if "window_s" not in form:
+    form = view.stair_form(co.rows_of(a), recipes.effective_form(a, co.config.house))
+    if form is None:  # trips are a Direction block's, an own copy's too
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"{a.name} is not a staircase")
         return
     now, tz = dt_util.utcnow(), dt_util.get_default_time_zone()

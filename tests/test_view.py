@@ -494,3 +494,26 @@ def test_recipe_note_in_the_canvas_words():
 def test_one_walk_past_is_singular():
     d = automation_detail(drawn(), "staircase_lights", NOW)
     assert {"k": "Today", "v": "1 up · 1 down · 1 walk-past ignored"} in d["facts"]
+
+
+def _own_copies():
+    """The drawn situation, with the staircase, the fans and a gentle curtain as own copies (Edit steps)."""
+    from custom_components.roomwise.recipes import edit_steps
+    autos = [edit_steps(a, HOUSE) if a.id in ("staircase_lights", "toilet_fan") else a for a in automations()]
+    co = drawn()
+    co.config.automations = {a.id: a for a in autos}
+    return co
+
+
+def test_an_own_copy_keeps_its_live_screens():
+    """Final review I6: the views read the block rows, not the (gone) recipe form."""
+    co = _own_copies()
+    d = build_data(co, NOW)
+    stairs = card(d, "Staircase lights")
+    assert stairs["running"] and stairs["short"] == "↓ Going down · until 01:12"
+    assert stairs["live_sub"] == "Stairs 10 % · Kitchen LED 40 % until 01:12 · today 1 up, 1 down"
+    detail = automation_detail(co, "staircase_lights", NOW)
+    assert detail["trip"]["window_s"] == 30 and detail["trip"]["last"]["first"]["name"] == "Hallway Motion Sensor"
+    assert {"k": "Staircase LED · Handrail LED", "v": "10 %"} in detail["facts"]
+    toilet = automation_detail(co, "toilet_fan", NOW)
+    assert toilet["cdown"]["total_min"] == 15.0

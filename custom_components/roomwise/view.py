@@ -27,7 +27,8 @@ from .blocks.humidity import LOOK_BACK_S, margin_of, samples_of
 from .blocks.pause import hhmm
 from .blocks.presence import _all_lights
 from .house import HouseSettings, own_keys
-from .model import Automation, row_to_dict
+from .gentle.block import covers_of
+from .model import Automation, lanes, row_to_dict
 from .recipes import wall_switch
 from .sentence import C, W
 
@@ -101,6 +102,28 @@ def names_for(co, ctx, rows) -> Mapping[str, str]:
 
 # --- one automation's live state ---------------------------------------------------------
 
+def stair_form(rows, form: Mapping) -> Mapping | None:
+    """What the staircase screens read, as the Staircase form names it: the form itself, or (an own
+    copy, your own steps) the Direction block's settings and the lights its lane and its "down"
+    branch turn on. None without a Direction block."""
+    row = next((r for r in _walk(rows) if r.kind == "block" and r.block == "direction"), None)
+    if row is None:
+        return None
+    if "window_s" in form:
+        return form
+    s = row.settings
+    lit = next((r.action for _w, lane in lanes(rows) if row in lane for r in lane
+                if r.kind == "then" and r.action is not None and r.action.kind == "light_on"), None)
+    down = next((r.action for r in row.branches.get("down", ()) if r.action is not None and r.action.kind == "light_on"), None)
+    pct = lambda act, p: act.brightness.get(p) if act is not None and isinstance(act.brightness, Mapping) else None  # noqa: E731
+    return {"bottom": s.get("a"), "top": s.get("b"), "bottom_distance": s.get("a_distance"), "max_m": s.get("a_max_m"),
+            "window_s": s.get("window_s"), "lights": list(lit.targets) if lit is not None else [],
+            "down_lights": list(down.targets) if down is not None else [],
+            "keep_on_while": down.keep_on_while if down is not None else None,
+            **{f"{p}_pct": pct(lit, p) for p in ("evening", "night")},
+            **{f"down_{p}_pct": pct(down, p) for p in ("evening", "night")}}
+
+
 def _primary(rows, run):
     """(row, block, memory) of the block whose live state the card shows: the first block with a
     `live`; of a wall switch's buttons, the one pressed last."""
@@ -152,7 +175,7 @@ def _live_of(co, a: Automation, rows, run, ctx, now: datetime, form: Mapping) ->
     out["short"] = out["live"]
     handler = _HANDLERS.get(block.kind)
     if handler is not None:
-        handler(out, co, a, row, mem, run, ctx, now, form, live)
+        handler(out, co, a, row, mem, run, ctx, now, stair_form(rows, form) or form, live)
     return out
 
 
@@ -183,7 +206,7 @@ def _direction(out, co, a, row, mem, run, ctx, now, form, live) -> None:
     day = co.history.trips(a.id, _day_start(now, tz), now + timedelta(days=1))
     real = [t for t in day if not t.get("ignored")]
     count = f"today {sum(t['dir'] == 'up' for t in real)} up, {sum(t['dir'] == 'down' for t in real)} down"
-    stairs_pct = f"Stairs {_g(form[f'{period}_pct'])} %" if lit_period else ""
+    stairs_pct = f"Stairs {_g(form[f'{period}_pct'])} %" if lit_period and form.get(f"{period}_pct") is not None else ""
     out.update(running=True, state=f"{_WORD[d]} · {what}", dot="down" if d == "down" else "on",
                short=f"{_ARROW[d]} · until {until}",
                live_sub=" · ".join(x for x in (stairs_pct, what, count) if x),
@@ -211,7 +234,7 @@ def _fan(out, co, a, row, mem, run, ctx, now, form, live) -> None:
         out.update(running=True, state=f"{live.get('hero', live['live'])} · {_first_lower(sub)}",
                    word=f"clearing the air · fan off at {hhmm(ctx, datetime.fromisoformat(ends))}" if ends
                    else "clearing the air")
-        out["extra"] = {"clear": clear}
+        out["extra"] = {"clear": clear, "after_s": row.settings.get("after_s")}
 
 
 def _seen(row, ctx, now: datetime) -> str:
@@ -247,7 +270,7 @@ def _gentle(out, co, a, row, mem, run, ctx, now, form, live) -> None:
         out.update(running=True, state=f"{out['live']} · {out['live_sub']}", word=_first_lower(out["live"]))
         return
     # at rest: where the curtains are
-    said = {(ctx.states.get(c.get("entity")) or _NO_READING).state for c in form.get("covers") or () if isinstance(c, Mapping)}
+    said = {(ctx.states.get(c) or _NO_READING).state for c in covers_of(row.settings)}
     if said == {"closed"}:
         out["idle"] = "curtains closed"
     elif said == {"open"}:
@@ -637,9 +660,9 @@ def _stair_facts(co, a, form, ctx, now, live) -> list[dict]:
     ignored = sum(1 for t in day if t.get("ignored"))
     n = lambda e: ctx.names.get(e) or e  # noqa: E731
     facts = [{"k": "Time of day", "v": f"{period.capitalize()} · until {until}"}]
-    if period in ("evening", "night"):
+    if period in ("evening", "night") and form.get(f"{period}_pct") is not None:
         facts.append({"k": " · ".join(n(e) for e in form.get("lights") or ()), "v": f"{form[f'{period}_pct']} %"})
-        if form.get("down_lights"):
+        if form.get("down_lights") and form.get(f"down_{period}_pct") is not None:
             facts.append({"k": " · ".join(n(e) for e in form["down_lights"]), "v": f"{form[f'down_{period}_pct']} %"})
     if form.get("keep_on_while"):
         r = ctx.states.get(form["keep_on_while"])
@@ -689,15 +712,17 @@ def automation_detail(co, automation_id: str, now: datetime) -> dict:
         does, fields, note = _parts(sentence.generic(a, rows, names)[0]), [], ""
     mem_of = lambda rid: dict(run.memory.get(rid, {})) if run is not None else {}  # noqa: E731
     facts, trip, cdown, chart = live["facts"], None, None, None
-    if a.recipe is not None and a.recipe.id == "staircase":
-        trip = _trip_view(co, a, mem_of("stairs.direction"), form, ctx, now)
-        facts = _stair_facts(co, a, form, ctx, now, live)
+    stairs = stair_form(rows, form)
+    if stairs is not None:
+        direction = next(r for r in _walk(rows) if r.kind == "block" and r.block == "direction")
+        trip = _trip_view(co, a, mem_of(direction.id), stairs, ctx, now)
+        facts = _stair_facts(co, a, stairs, ctx, now, live)
     extra = live.get("extra") or {}
     if extra.get("samples"):
         chart = _chart(extra, now, ctx.tz, extra.get("started"))
-    if extra.get("clear", {}).get("ends"):
+    if extra.get("clear", {}).get("ends") and extra.get("after_s"):
         ends = datetime.fromisoformat(extra["clear"]["ends"])
-        total = form["after_s"] / 60
+        total = extra["after_s"] / 60
         left = max(0, -(-int((ends - now).total_seconds()) // 60))
         gone = max(0, min(total, total - left))
         cdown = {"total_min": total, "left_min": left, "gone_min": gone, "pct": round(gone / total * 100, 1),
