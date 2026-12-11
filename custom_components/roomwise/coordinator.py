@@ -1,0 +1,557 @@
+"""Ties the pure engine to Home Assistant.
+
+Inputs: state changes of every entity an enabled automation watches (and of every
+held light), the earliest due timer (one point-in-time listener, re-armed after
+each run), and Roomwise's own start. Each goes to `engine.handle` through
+`async_run`, one at a time per automation (an `asyncio.Lock` is first come, first
+served), and the commands it gives are carried out in order:
+
+- holds: a holding on takes a hold; a holding off lets go and is skipped for any
+  light someone else still holds ("Light A stays on: Echo B still holds it"); a
+  non-holding off (a wall switch, a toggle to off) drops every hold on the light;
+- every service call runs under a fresh `Context` remembered in `own`, so the
+  change it makes is never taken for one made by hand;
+- a failed call logs a key line and is remembered in `failed` until a later call
+  to the same entity works.
+
+A held light turned off by hand drops all its holds, and each automation that
+held it is told (`by_hand=True`). Log lines become Activity entries; a run that
+acted without a line of its own gets one per command. At start, timers and timed
+actions that came due while Home Assistant was down fire first, in due order and
+marked late, then every automation gets `start`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import replace
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Context, Event, HomeAssistant, State, callback
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_state_change_event
+from homeassistant.helpers.sun import get_astral_event_date
+from homeassistant.util import dt as dt_util
+
+from . import engine, periods
+from .activity import Entry, entry_of
+from .blocks.base import Command, Ctx, Link, LogLine, Reading
+from .engine import EngineInput, RunState
+from .holds import HoldBook
+from .house import HouseSettings, resolve
+from .model import Action, Automation, Row
+from .origin import OwnContexts, by_hand, classify
+from .periods import Start, Sun
+from .store import ConfigStore, HistoryStore, RuntimeStore
+
+_LOGGER = logging.getLogger(__name__)
+
+LONG_TIMER = timedelta(seconds=60)  # a timer further off than this is saved at once
+LATE = "while Home Assistant was off"
+HOUSE_AREA = "House"
+_ON = ("light_on", "turn_on")
+_OFF = ("light_off", "turn_off")
+
+
+# --- Readings from Home Assistant ----------------------------------------------------
+
+def _reading(state: State | None) -> Reading | None:
+    if state is None:
+        return None
+    return Reading(state.state, dict(state.attributes), state.last_changed, state.last_reported)
+
+
+class _States(Mapping[str, Reading]):
+    """Home Assistant's states as Readings, read when asked."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._hass = hass
+
+    def __getitem__(self, entity_id: str) -> Reading:
+        reading = _reading(self._hass.states.get(entity_id))
+        if reading is None:
+            raise KeyError(entity_id)
+        return reading
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._hass.states.async_entity_ids())
+
+    def __len__(self) -> int:
+        return self._hass.states.async_entity_ids_count()
+
+
+class _Names(Mapping[str, str]):
+    """Entity id → its friendly name."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._hass = hass
+
+    def __getitem__(self, entity_id: str) -> str:
+        state = self._hass.states.get(entity_id)
+        if state is None:
+            raise KeyError(entity_id)
+        return state.name
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._hass.states.async_entity_ids())
+
+    def __len__(self) -> int:
+        return self._hass.states.async_entity_ids_count()
+
+
+# --- Words -------------------------------------------------------------------------------
+
+def _and(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _late(why: str) -> str:
+    if why.endswith(LATE):
+        return why
+    return f"{why} · due {LATE}" if why else f"Due {LATE}"
+
+
+def _start_words(start: Start) -> str:
+    if start.kind == "fixed":
+        return start.time
+    base = "Sunrise" if start.kind == "sunrise" else "Sunset"
+    if not start.offset_min:
+        return base
+    sign = "+" if start.offset_min > 0 else "−"
+    return f"{base} {sign} {abs(start.offset_min)} min"
+
+
+_DID = {"light_on": "turned on", "turn_on": "turned on", "light_off": "turned off",
+        "turn_off": "turned off", "toggle": "toggled", "select": "set", "notify": "notified",
+        "addon_restart": "restarted", "service": "called", "gentle": "moved"}
+_VERB = {"light_on": ("turn", "on"), "turn_on": ("turn", "on"), "light_off": ("turn", "off"),
+         "turn_off": ("turn", "off"), "toggle": ("toggle", ""), "select": ("set", ""),
+         "addon_restart": ("restart", ""), "service": ("call", ""), "gentle": ("move", "")}
+
+
+class RoomwiseCoordinator:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, config: ConfigStore,
+                 runtime: RuntimeStore, history: HistoryStore) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.config = config
+        self.runtime = runtime
+        self.history = history
+        self.own = OwnContexts()
+        self.data: dict[str, Any] = {}  # view.build_data (Task 29)
+        self.failed: dict[str, tuple[datetime, str]] = {}  # entity id → (when, what failed)
+        self._states = _States(hass)
+        self._names = _Names(hass)
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._listeners: list[Callable[[], None]] = []
+        self._on_stop: list[Callable[[], None]] = []
+        self._tasks: set[asyncio.Task] = set()
+        self._watched_by: dict[str, frozenset[str]] = {}
+        self._watching: frozenset[str] = frozenset()
+        self._watch_unsub: Callable[[], None] | None = None
+        self._timer_at: datetime | None = None
+        self._timer_unsub: Callable[[], None] | None = None
+        self._period_unsub: Callable[[], None] | None = None
+        self._stop_unsub: Callable[[], None] | None = None
+        self._sun: dict[date, Sun] = {}
+        self._stopped = False
+
+    @property
+    def holds(self) -> HoldBook:
+        return self.runtime.holds
+
+    def rows_of(self, a: Automation) -> tuple[Row, ...]:
+        """The rows an automation runs (recipe-linked ones are built from their form later)."""
+        return a.rows
+
+    # ---- life cycle -------------------------------------------------------------------
+
+    async def async_start(self) -> None:
+        self.runtime.clean_stop = False
+        self._rewatch()
+        self._stop_unsub = self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._on_ha_stop)
+        self._arm_period()
+        now = dt_util.utcnow()
+        for aid in list(self.config.automations):
+            run = self.runtime.runs.get(aid)
+            if run is not None:
+                for key in _due_keys(run, now):
+                    await self.async_run(aid, EngineInput("timer", key=key, late=True))
+            await self.async_run(aid, EngineInput("start"))
+        self._arm_timer()
+        self.runtime.last_seen = dt_util.utcnow()
+        await self.runtime.async_save_now()
+
+    def _unsubscribe(self) -> None:
+        for name in ("_watch_unsub", "_timer_unsub", "_period_unsub", "_stop_unsub"):
+            unsub = getattr(self, name)
+            if unsub is not None:
+                unsub()
+                setattr(self, name, None)
+        self._watching, self._timer_at = frozenset(), None
+
+    async def async_stop(self) -> None:
+        await self._halt()
+        self._listeners.clear()
+        for closer in list(self._on_stop):
+            closer()
+        self._on_stop.clear()
+
+    async def _on_ha_stop(self, _event: Event) -> None:
+        self._stop_unsub = None  # the bus forgets its listeners as it stops
+        self.runtime.clean_stop = True
+        await self._halt()
+
+    async def _halt(self) -> None:
+        if self._stopped:
+            return
+        self._stopped = True
+        self._unsubscribe()
+        for task in list(self._tasks):
+            task.cancel()
+        self.runtime.last_seen = dt_util.utcnow()
+        await self.runtime.async_save_now()
+        await self.history.async_flush()
+
+    @callback
+    def async_add_listener(self, update: Callable[[], None]) -> Callable[[], None]:
+        self._listeners.append(update)
+
+        def remove() -> None:
+            if update in self._listeners:
+                self._listeners.remove(update)
+
+        return remove
+
+    @callback
+    def async_on_stop(self, closer: Callable[[], None]) -> Callable[[], None]:
+        """Called when the coordinator stops (the entry unloads): lets the page's subscriptions end."""
+        self._on_stop.append(closer)
+
+        def remove() -> None:
+            if closer in self._on_stop:
+                self._on_stop.remove(closer)
+
+        return remove
+
+    def _notify(self) -> None:
+        for update in list(self._listeners):
+            update()
+
+    def _spawn(self, coro) -> None:
+        task = self.hass.async_create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    # ---- changes from the page --------------------------------------------------------
+
+    async def async_put_automation(self, a: Automation) -> None:
+        self.config.automations[a.id] = a
+        await self.config.async_save()
+        self._rewatch()
+        self._arm_timer()
+        self._notify()
+
+    async def async_set_house(self, h: HouseSettings) -> None:
+        self.config.house = h
+        await self.config.async_save()
+        self._arm_period()
+        self._notify()
+
+    # ---- the time of day --------------------------------------------------------------
+
+    def _sun_for(self, day: date) -> Sun:
+        sun = self._sun.get(day)
+        if sun is None:
+            rise = get_astral_event_date(self.hass, "sunrise", day)
+            down = get_astral_event_date(self.hass, "sunset", day)
+            tz = dt_util.get_default_time_zone()
+            midnight = datetime.combine(day, datetime.min.time(), tz)
+            # No sunrise or sunset that day (far north or south): 06:00 and 18:00 stand in.
+            sun = Sun(rise or midnight + timedelta(hours=6), down or midnight + timedelta(hours=18))
+            if len(self._sun) > 16:
+                self._sun.clear()
+            self._sun[day] = sun
+        return sun
+
+    @staticmethod
+    def _starts(h: HouseSettings) -> dict[str, Start]:
+        return {"day": h.day, "evening": h.evening, "night": h.night}
+
+    def _ctx(self, now: datetime, h: HouseSettings) -> Ctx:
+        tz = dt_util.get_default_time_zone()
+        period = periods.period_at(now, self._starts(h), self._sun_for, tz)
+        return Ctx(now=now, period=period, states=self._states, house=h, names=self._names)
+
+    def ctx(self, now: datetime) -> Ctx:
+        return self._ctx(now, self.config.house)
+
+    def _arm_period(self) -> None:
+        if self._period_unsub is not None:
+            self._period_unsub()
+            self._period_unsub = None
+        if self._stopped:
+            return
+        tz = dt_util.get_default_time_zone()
+        at = periods.next_change(dt_util.utcnow(), self._starts(self.config.house), self._sun_for, tz)
+        self._period_unsub = async_track_point_in_utc_time(self.hass, self._period_changed, at)
+
+    @callback
+    def _period_changed(self, now: datetime) -> None:
+        self._period_unsub = None
+        h = self.config.house
+        name = periods.period_at(now, self._starts(h), self._sun_for, dt_util.get_default_time_zone())
+        what = f"{name.capitalize()} starts"
+        self.history.add(Entry(now, None, HOUSE_AREA, what, _start_words(getattr(h, name)), f"{what}.", key=False))
+        self._arm_period()
+        self._notify()
+
+    # ---- listening ----------------------------------------------------------------------
+
+    def _rewatch(self) -> None:
+        self._watched_by = {
+            aid: engine.watched(a, self.rows_of(a))
+            for aid, a in self.config.automations.items() if a.enabled
+        }
+        wanted = frozenset().union(*self._watched_by.values(), self.holds.to_dict())
+        if wanted == self._watching or self._stopped:
+            return
+        if self._watch_unsub is not None:
+            self._watch_unsub()
+            self._watch_unsub = None
+        self._watching = wanted
+        if wanted:
+            self._watch_unsub = async_track_state_change_event(self.hass, sorted(wanted), self._changed)
+
+    @callback
+    def _changed(self, event: Event) -> None:
+        eid = event.data["entity_id"]
+        old, new = event.data.get("old_state"), event.data.get("new_state")
+        if new is None or (old is not None and old.state == new.state):
+            return  # removed, or only its attributes changed
+        c = new.context
+        hand = by_hand(classify(c.id, c.parent_id, c.user_id, self.own))
+        r_old, r_new = _reading(old), _reading(new)
+        owners: tuple[str, ...] = ()
+        if hand and new.state == "off":
+            owners = self.holds.drop_all(eid)
+            if owners:
+                self.runtime.save_soon()
+        for aid in owners:
+            if aid in self.config.automations:
+                self._spawn(self.async_run(aid, EngineInput("state", entity=eid, old=r_old, new=r_new, by_hand=True)))
+        for aid, ids in self._watched_by.items():
+            if aid not in owners and eid in ids:
+                self._spawn(self.async_run(aid, EngineInput("state", entity=eid, old=r_old, new=r_new, by_hand=hand)))
+
+    def _arm_timer(self) -> None:
+        if self._stopped:
+            return
+        dues = [engine.next_due(run) for aid, run in self.runtime.runs.items()
+                if (a := self.config.automations.get(aid)) is not None and a.enabled]
+        at = min((d for d in dues if d is not None), default=None)
+        if at == self._timer_at:
+            return
+        if self._timer_unsub is not None:
+            self._timer_unsub()
+            self._timer_unsub = None
+        self._timer_at = at
+        if at is not None:
+            self._timer_unsub = async_track_point_in_utc_time(self.hass, self._timer_fired, at)
+
+    @callback
+    def _timer_fired(self, _now: datetime) -> None:
+        self._timer_unsub, self._timer_at = None, None
+        self._spawn(self._fire_due())
+
+    async def _fire_due(self) -> None:
+        now = dt_util.utcnow()
+        for aid in list(self.runtime.runs):
+            for key in _due_keys(self.runtime.runs.get(aid, RunState.empty()), now):
+                await self.async_run(aid, EngineInput("timer", key=key))
+        self._arm_timer()
+
+    # ---- running --------------------------------------------------------------------------
+
+    def _lock(self, aid: str) -> asyncio.Lock:
+        return self._locks.setdefault(aid, asyncio.Lock())
+
+    async def async_run(self, automation_id: str, inp: EngineInput) -> None:
+        a = self.config.automations.get(automation_id)
+        if a is None:
+            return
+        async with self._lock(automation_id):
+            if self._stopped:
+                return
+            now = dt_util.utcnow()
+            before = self.runtime.runs.get(automation_id, RunState.empty())
+            eff = engine.handle(a, self.rows_of(a), before, inp, self._ctx(now, resolve(self.config.house, a.overrides)))
+            self.runtime.runs[automation_id] = eff.run
+            lines = list(eff.log)
+            did: list[LogLine] = []
+            pressed = inp.kind == "button"  # a wall-switch run counts as by hand
+            for cmd in eff.commands:
+                lines += await self._execute(a, cmd, now, pressed, did)
+            if not eff.log:
+                lines += did
+            area = self._area_name(a)
+            for line in lines:
+                if inp.late:
+                    line = replace(line, why=_late(line.why), key=True)
+                self.history.add(entry_of(line, a, area))
+            for trip in eff.trips:
+                self.history.add_trip(automation_id, trip)
+            self.runtime.last_seen = now
+            if _long_timer_set(before, eff.run, now):
+                await self.runtime.async_save_now()
+            else:
+                self.runtime.save_soon()
+        self._rewatch()
+        self._arm_timer()
+        self._notify()
+
+    async def _execute(self, a: Automation, cmd: Command, now: datetime, pressed: bool,
+                       did: list[LogLine]) -> list[LogLine]:
+        """One command through the holds, then to Home Assistant. Returns the lines it says."""
+        act = cmd.action
+        targets = list(act.targets)
+        lines: list[LogLine] = []
+        if act.kind in _OFF:
+            if cmd.holds:
+                send = []
+                for t in targets:
+                    self.holds.release(t, a.id)
+                    if left := self.holds.holders(t):
+                        lines.append(self._stays_on(a, t, left, cmd.why, now))
+                    else:
+                        send.append(t)
+                targets = send
+            else:
+                for t in targets:
+                    self.holds.drop_all(t)
+        elif act.kind == "toggle":
+            for t in targets:
+                if (s := self.hass.states.get(t)) is not None and s.state == "on":
+                    self.holds.drop_all(t)  # a toggle to off, like any switch off
+        elif act.kind in _ON and cmd.holds:
+            for t in targets:
+                self.holds.hold(t, a.id, now)
+        if not targets:
+            return lines
+        act = replace(act, targets=tuple(targets))
+        try:
+            await self._call(a, act, pressed)
+        except Exception as err:  # noqa: BLE001 - any failure is reported, never raised into the run
+            _LOGGER.warning("%s: %s %s failed: %s", a.name, act.kind, ", ".join(targets), err)
+            verb, sub = _VERB.get(act.kind, (act.kind.replace("_", " "), ""))
+            names = _and([self._name(t) for t in targets])
+            what = f"Couldn't {verb} {names}" + (f" {sub}" if sub else "")
+            for t in targets:
+                self.failed[t] = (now, what)
+            lines.append(LogLine(now, what, str(err) or type(err).__name__, f"{what}: {err}.",
+                                 (Link("blk", a.name, "asked"), Link("light no", names, "failed")), key=True))
+            return lines
+        for t in targets:
+            self.failed.pop(t, None)
+        names = _and([self._name(t) for t in targets])
+        what = f"{names} {_DID.get(act.kind, 'done')}"
+        did.append(LogLine(now, what, cmd.why, f"{what}.", (Link("light", names, _DID.get(act.kind, "")),), key=False))
+        return lines
+
+    def _stays_on(self, a: Automation, light: str, left: tuple[str, ...], why: str, now: datetime) -> LogLine:
+        names = _and([self.config.automations[o].name if o in self.config.automations else o for o in left])
+        verb = "holds" if len(left) == 1 else "hold"
+        light_name = self._name(light)
+        return LogLine(
+            now, f"{light_name} stays on: {names} still {verb} it", why,
+            f"{light_name} stayed on: {names} still {verb} it.",
+            (Link("blk", a.name, "let go"), Link("light", light_name, "stays on")), key=True,
+        )
+
+    async def _call(self, a: Automation, act: Action, pressed: bool) -> None:
+        if act.kind == "notify":
+            await self.async_notify(act.targets, str(act.params.get("title", "")), str(act.params.get("message", "")))
+            return
+        for domain, service, data in _services(act):
+            context = Context()
+            self.own.add(context.id, a.id, by_hand=pressed)
+            await self.hass.services.async_call(domain, service, data, blocking=True, context=context)
+
+    # ---- notify --------------------------------------------------------------------------
+
+    async def async_notify(self, targets: tuple[str, ...], title: str, message: str) -> None:
+        """`notify.*` entities → `notify.send_message`; `notify.<service>` names → that legacy
+        service; `"persistent"` → a persistent notification."""
+        for target in targets:
+            if target == "persistent":
+                call = ("persistent_notification", "create", {"title": title, "message": message})
+            else:
+                name = target.removeprefix("notify.")
+                legacy = self.hass.states.get(f"notify.{name}") is None and self.hass.services.has_service("notify", name)
+                call = (("notify", name, {"title": title, "message": message}) if legacy else
+                        ("notify", "send_message", {"entity_id": [f"notify.{name}"], "title": title, "message": message}))
+            try:
+                await self.hass.services.async_call(*call, blocking=True)
+            except Exception as err:  # noqa: BLE001 - one target failing must not stop the rest
+                _LOGGER.warning("Notify %s failed: %s", target, err)
+
+    # ---- names ---------------------------------------------------------------------------
+
+    def _name(self, entity_id: str) -> str:
+        return self._names.get(entity_id, entity_id)
+
+    def _area_name(self, a: Automation) -> str:
+        if a.area_id is None:
+            return HOUSE_AREA
+        area = ar.async_get(self.hass).async_get_area(a.area_id)
+        return area.name if area is not None else a.area_id
+
+
+def _due_keys(run: RunState, now: datetime) -> list[str]:
+    """Timer and (not kept) timed-action keys due by `now`, earliest first."""
+    due = [(t, k) for k, t in run.timers.items() if t <= now]
+    due += [(p.due, k) for k, p in run.pending.items() if not p.kept and p.due <= now]
+    return [k for _, k in sorted(due)]
+
+
+def _long_timer_set(before: RunState, after: RunState, now: datetime) -> bool:
+    new = {k: t for k, t in after.timers.items() if before.timers.get(k) != t}
+    new |= {k: p.due for k, p in after.pending.items() if before.pending.get(k) != p and not p.kept}
+    return any(t - now > LONG_TIMER for t in new.values())
+
+
+def _by_domain(ids) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for eid in ids:
+        out.setdefault(eid.split(".", 1)[0], []).append(eid)
+    return out
+
+
+def _services(act: Action) -> list[tuple[str, str, dict]]:
+    ids = list(act.targets)
+    if act.kind == "light_on":
+        data: dict[str, Any] = {"entity_id": ids}
+        if isinstance(act.brightness, int):
+            data["brightness_pct"] = act.brightness
+        return [("light", "turn_on", data)]
+    if act.kind == "light_off":
+        return [("light", "turn_off", {"entity_id": ids})]
+    if act.kind in ("turn_on", "turn_off", "toggle"):
+        return [(d, act.kind, {"entity_id": e}) for d, e in _by_domain(ids).items()]
+    if act.kind == "select":
+        return [("select", "select_option", {"entity_id": ids, "option": act.params.get("option")})]
+    if act.kind == "addon_restart":
+        return [("hassio", "addon_restart", {"addon": slug}) for slug in ids]
+    if act.kind == "service":
+        domain, _, service = str(act.params.get("service", "")).partition(".")
+        data = dict(act.params.get("data") or {})
+        if ids:
+            data["entity_id"] = ids
+        return [(domain, service, data)]
+    _LOGGER.debug("No service for a %s action yet", act.kind)  # "gentle" arrives with Task 26
+    return []

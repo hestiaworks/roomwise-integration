@@ -1,8 +1,29 @@
-"""pytest-homeassistant-custom-component needs custom integrations enabled."""
+"""Shared Home Assistant fixtures and helpers.
 
-import asyncio
+pytest-homeassistant-custom-component needs custom integrations enabled. The helpers
+below start Roomwise against plain light states whose `light.*` services are recorded
+(and set the light's state under the call's context, as a real light would), with the
+Echo block from the engine tests registered for the test's length.
+"""
+
+from datetime import timedelta
 
 import pytest
+from homeassistant.core import HomeAssistant, ServiceCall
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.roomwise import blocks, runtime_of
+from custom_components.roomwise.blocks.base import Command, Result
+from custom_components.roomwise.const import DOMAIN
+from custom_components.roomwise.engine import EngineInput
+from custom_components.roomwise.model import Action, Automation, Row, Trigger, automation_to_dict
+
+from .blocktest import T0
+from .test_engine import Echo
+
+TZ_NAME = "Europe/Kyiv"
+DAY = timedelta(days=1)
+LIGHTS = {"light.a": "Light A", "light.b": "Light B"}
 
 
 @pytest.fixture(autouse=True)
@@ -27,3 +48,155 @@ def _start_the_dns_resolvers_thread():
         yield
     finally:
         channel.cancel()
+
+
+# --- The Echo block, holding its light -----------------------------------------------
+
+class LightEcho(Echo):
+    """Task 4's Echo turning `light.a` on (holding it) on trigger and off (letting go) on `late`."""
+
+    def __init__(self):
+        super().__init__(light="light.a")
+
+    def step(self, settings, memory, inp, ctx):
+        res = super().step(settings, memory, inp, ctx)
+        if inp.kind == "timer" and inp.timer == "late":
+            off = Command(Action("light_off", ("light.a",)), "Echo", holds=True)
+            return Result(res.memory, outcomes=res.outcomes, commands=(off,))
+        return res
+
+
+@pytest.fixture
+def echo_block():
+    """Registers `LightEcho` as "echo" for one test (the engine tests keep their own Echo)."""
+    saved = blocks.REGISTRY.get("echo")
+    blocks.register(LightEcho())
+    yield
+    if saved is not None:
+        blocks.register(saved)
+
+
+def echo_automation(id_="echo_auto", name="Echo", sensor="binary_sensor.a", **settings) -> Automation:
+    return Automation(
+        id=id_, name=name, enabled=True,
+        rows=(
+            Row("when", "when", triggers=(Trigger("state", entity=sensor, to="on"),)),
+            Row("echo", "block", block="echo", settings=settings),
+        ),
+    )
+
+
+# --- Storage ---------------------------------------------------------------------------
+
+def _stored(key: str, data: dict) -> dict:
+    return {"version": 1, "minor_version": 1, "key": key, "data": data}
+
+
+def config_storage(hass_storage, *automations: Automation) -> None:
+    hass_storage["roomwise"] = _stored("roomwise", {
+        "automations": {a.id: automation_to_dict(a) for a in automations},
+    })
+
+
+def runtime_storage(hass_storage, timers=None, holds=None, automations=None) -> None:
+    """Runtime as Roomwise saved it; the config store gets `automations` (default: the Echo)."""
+    if "roomwise" not in hass_storage or automations is not None:
+        config_storage(hass_storage, *(automations or (echo_automation(),)))
+    runs = {aid: {"memory": {}, "timers": {k: t.isoformat() for k, t in ts.items()}, "pending": {}}
+            for aid, ts in (timers or {}).items()}
+    book = {light: {o: (T0 - timedelta(minutes=5)).isoformat() for o in owners}
+            for light, owners in (holds or {}).items()}
+    hass_storage["roomwise.runtime"] = _stored("roomwise.runtime", {
+        "runs": runs, "holds": book, "lights": {}, "last_seen": None, "clean_stop": True,
+    })
+
+
+# --- Services --------------------------------------------------------------------------
+
+_CALLS = "roomwise_test_calls"
+
+
+def _record(hass: HomeAssistant, call: ServiceCall) -> None:
+    hass.data[_CALLS].append(call)
+
+
+def mock_services(hass: HomeAssistant) -> None:
+    """Record light, notify and persistent-notification calls; lights follow their calls."""
+    if _CALLS in hass.data:
+        return
+    hass.data[_CALLS] = []
+
+    async def light(call: ServiceCall) -> None:
+        _record(hass, call)
+        ids = call.data["entity_id"]
+        for eid in [ids] if isinstance(ids, str) else ids:
+            old = hass.states.get(eid)
+            attrs = dict(old.attributes) if old else {}
+            hass.states.async_set(eid, "on" if call.service == "turn_on" else "off", attrs, context=call.context)
+
+    async def other(call: ServiceCall) -> None:
+        _record(hass, call)
+
+    for service in ("turn_on", "turn_off"):
+        hass.services.async_register("light", service, light)
+    for domain, service in (("notify", "send_message"), ("notify", "mobile_app_phone"),
+                            ("persistent_notification", "create")):
+        hass.services.async_register(domain, service, other)
+
+
+def calls(hass: HomeAssistant, domain: str, service: str) -> list[dict]:
+    return [dict(c.data) for c in hass.data.get(_CALLS, ()) if (c.domain, c.service) == (domain, service)]
+
+
+def last_call_context(hass: HomeAssistant):
+    return hass.data[_CALLS][-1].context
+
+
+# --- Starting and driving --------------------------------------------------------------
+
+async def start(hass: HomeAssistant):
+    """Roomwise set up against `light.a`/`light.b` (off) in Kyiv; returns its `Runtime`."""
+    await hass.config.async_set_time_zone(TZ_NAME)
+    hass.config.latitude, hass.config.longitude = 50.45, 30.52  # Kyiv: sunrise ~07:50, sunset ~15:55
+    mock_services(hass)
+    for eid, name in LIGHTS.items():
+        if hass.states.get(eid) is None:
+            hass.states.async_set(eid, "off", {"friendly_name": name})
+    entry = MockConfigEntry(domain=DOMAIN, data={}, title="Roomwise")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return runtime_of(hass)
+
+
+async def set_state(hass: HomeAssistant, entity_id: str, state: str, attrs=None, context=None) -> None:
+    hass.states.async_set(entity_id, state, attrs, context=context)
+    await hass.async_block_till_done()
+
+
+async def fire_echo_off(hass: HomeAssistant, automation_id: str) -> None:
+    """The automation's Echo `late` timer comes due."""
+    await runtime_of(hass).coordinator.async_run(automation_id, EngineInput("timer", key="echo:late"))
+    await hass.async_block_till_done()
+
+
+@pytest.fixture
+async def rw(hass, hass_storage, freezer):
+    config_storage(hass_storage, echo_automation())
+    freezer.move_to(T0)
+    return await start(hass)
+
+
+@pytest.fixture
+async def rw_two_echoes(hass, hass_storage, freezer):
+    config_storage(hass_storage, echo_automation("echo_a", "Echo A", "binary_sensor.a"),
+                   echo_automation("echo_b", "Echo B", "binary_sensor.b"))
+    freezer.move_to(T0)
+    return await start(hass)
+
+
+@pytest.fixture
+async def rw_late_1800(hass, hass_storage, freezer):
+    config_storage(hass_storage, echo_automation(late_s=1800))
+    freezer.move_to(T0)
+    return await start(hass)

@@ -8,11 +8,19 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
+from .coordinator import RoomwiseCoordinator
+from .store import ConfigStore, HistoryStore, RuntimeStore
 
 
 @dataclass
 class Runtime:
     """What a loaded entry holds; later tasks add the fields."""
+
+    entry: ConfigEntry
+    config: ConfigStore
+    runtime: RuntimeStore
+    history: HistoryStore
+    coordinator: RoomwiseCoordinator
 
 
 def runtime_of(hass: HomeAssistant) -> Runtime | None:
@@ -21,10 +29,23 @@ def runtime_of(hass: HomeAssistant) -> Runtime | None:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = Runtime()
+    config, runtime, history = ConfigStore(hass), RuntimeStore(hass), HistoryStore(hass)
+    for store in (config, runtime, history):
+        await store.async_load()
+    coordinator = RoomwiseCoordinator(hass, entry, config, runtime, history)
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = Runtime(entry, config, runtime, history, coordinator)
+    try:
+        await coordinator.async_start()
+    except BaseException:
+        # a failed setup is not unloaded: nothing of this entry may keep running
+        hass.data[DOMAIN].pop(entry.entry_id, None)
+        await coordinator.async_stop()
+        raise
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
+    rt: Runtime | None = hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
+    if rt is not None:
+        await rt.coordinator.async_stop()
     return True

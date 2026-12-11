@@ -1,0 +1,194 @@
+"""Everything Roomwise remembers across restarts, in three Home Assistant stores.
+
+- `roomwise`: house settings, per-light overrides, automations, imported ids,
+  gentle-cover rooms. Saved at once on every change from the page.
+- `roomwise.runtime`: block memory, timers and pending actions per automation,
+  holds, light steps, `last_seen`, `clean_stop`. Saved a second after a change;
+  at once (awaited) when a long timer is set or Home Assistant stops.
+- `roomwise.history`: Activity (kept 14 days) and trips (kept 30 days). Saved
+  ten seconds after a change; flushed on stop.
+
+All three are version 1 minor 1 and are written on their first load, so they
+all exist after the first start.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from copy import deepcopy
+from datetime import datetime, timedelta
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .activity import Entry
+from .engine import RunState
+from .holds import HoldBook
+from .house import HouseSettings
+from .model import Automation, automation_from_dict, automation_to_dict
+
+STORE_VERSION = 1
+STORE_MINOR_VERSION = 1
+CONFIG_KEY = "roomwise"
+RUNTIME_KEY = "roomwise.runtime"
+HISTORY_KEY = "roomwise.history"
+RUNTIME_SAVE_DELAY = 1
+HISTORY_SAVE_DELAY = 10
+ACTIVITY_KEEP = timedelta(days=14)
+TRIPS_KEEP = timedelta(days=30)
+_DATETIME_KEYS = ("at", "started", "ended")
+
+
+class _RoomwiseStore(Store[dict[str, Any]]):
+    """A store whose schema changes are spelled out here, never left to chance."""
+
+    def __init__(self, hass: HomeAssistant, key: str) -> None:
+        super().__init__(hass, STORE_VERSION, key, minor_version=STORE_MINOR_VERSION)
+
+    async def _async_migrate_func(self, old_major_version: int, old_minor_version: int, old_data: dict) -> dict:
+        if old_major_version == STORE_VERSION:
+            return old_data  # minor versions only ever add keys, which loading fills in
+        raise NotImplementedError(f"{self.key}: no migration from version {old_major_version}")
+
+
+def _parse(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    parsed = dt_util.parse_datetime(value)
+    if parsed is not None and parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt_util.UTC)
+    return parsed
+
+
+def _dump(rec: Mapping[str, Any]) -> dict[str, Any]:
+    return {k: v.isoformat() if isinstance(v, datetime) else v for k, v in rec.items()}
+
+
+def _load(rec: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(rec)
+    for key in _DATETIME_KEYS:
+        if key in out and (parsed := _parse(out[key])) is not None:
+            out[key] = parsed
+    return out
+
+
+class ConfigStore:
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._store = _RoomwiseStore(hass, CONFIG_KEY)
+        self.house = HouseSettings()
+        self.lights: dict[str, dict] = {}
+        self.automations: dict[str, Automation] = {}
+        self.imported: set[str] = set()
+        self.gentle_rooms: dict[str, str] = {}
+
+    async def async_load(self) -> None:
+        data = await self._store.async_load()
+        if data is None:
+            await self.async_save()
+            return
+        self.house = HouseSettings.from_dict(data.get("house") or {})
+        self.lights = deepcopy(dict(data.get("lights") or {}))
+        self.automations = {k: automation_from_dict(v) for k, v in (data.get("automations") or {}).items()}
+        self.imported = set(data.get("imported") or ())
+        self.gentle_rooms = dict(data.get("gentle_rooms") or {})
+
+    def _data(self) -> dict[str, Any]:
+        return {
+            "house": self.house.to_dict(),
+            "lights": deepcopy(self.lights),
+            "automations": {k: automation_to_dict(a) for k, a in self.automations.items()},
+            "imported": sorted(self.imported),
+            "gentle_rooms": dict(self.gentle_rooms),
+        }
+
+    async def async_save(self) -> None:
+        await self._store.async_save(self._data())
+
+
+class RuntimeStore:
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._store = _RoomwiseStore(hass, RUNTIME_KEY)
+        self.runs: dict[str, RunState] = {}
+        self.holds = HoldBook()
+        self.lights: dict[str, dict] = {}
+        self.last_seen: datetime | None = None
+        self.clean_stop = False
+
+    async def async_load(self) -> None:
+        data = await self._store.async_load()
+        if data is None:
+            await self.async_save_now()
+            return
+        self.runs = {k: RunState.from_dict(v) for k, v in (data.get("runs") or {}).items()}
+        self.holds = HoldBook.from_dict(data.get("holds") or {})
+        self.lights = deepcopy(dict(data.get("lights") or {}))
+        self.last_seen = _parse(data.get("last_seen"))
+        self.clean_stop = bool(data.get("clean_stop", False))
+
+    def _data(self) -> dict[str, Any]:
+        return {
+            "runs": {k: r.to_dict() for k, r in self.runs.items()},
+            "holds": self.holds.to_dict(),
+            "lights": deepcopy(self.lights),
+            "last_seen": self.last_seen.isoformat() if self.last_seen else None,
+            "clean_stop": self.clean_stop,
+        }
+
+    def save_soon(self) -> None:
+        self._store.async_delay_save(self._data, RUNTIME_SAVE_DELAY)
+
+    async def async_save_now(self) -> None:
+        await self._store.async_save(self._data())
+
+
+class HistoryStore:
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._store = _RoomwiseStore(hass, HISTORY_KEY)
+        self._activity: list[Entry] = []
+        self._trips: dict[str, list[dict[str, Any]]] = {}
+
+    async def async_load(self) -> None:
+        data = await self._store.async_load()
+        if data is None:
+            await self.async_flush()
+            return
+        self._activity = [Entry.from_dict(e) for e in data.get("activity") or ()]
+        self._trips = {k: [_load(t) for t in v] for k, v in (data.get("trips") or {}).items()}
+
+    def _data(self) -> dict[str, Any]:
+        return {
+            "activity": [e.to_dict() for e in self._activity],
+            "trips": {k: [_dump(t) for t in v] for k, v in self._trips.items()},
+        }
+
+    def _save_later(self) -> None:
+        self._store.async_delay_save(self._data, HISTORY_SAVE_DELAY)
+
+    async def async_flush(self) -> None:
+        """Write now; for shutdown."""
+        await self._store.async_save(self._data())
+
+    def add(self, entry: Entry) -> None:
+        # Kept in time order: an entry may be dated back (a late timer's line).
+        i = len(self._activity)
+        while i and self._activity[i - 1].at > entry.at:
+            i -= 1
+        self._activity.insert(i, entry)
+        cutoff = self._activity[-1].at - ACTIVITY_KEEP
+        self._activity = [e for e in self._activity if e.at >= cutoff]
+        self._save_later()
+
+    def entries(self, start: datetime, end: datetime, automation_id: str | None = None) -> list[Entry]:
+        return [e for e in self._activity
+                if start <= e.at < end and (automation_id is None or e.automation_id == automation_id)]
+
+    def add_trip(self, automation_id: str, trip: Mapping[str, Any]) -> None:
+        trips = [*self._trips.get(automation_id, ()), dict(trip)]
+        cutoff = max(t["at"] for t in trips) - TRIPS_KEEP
+        self._trips[automation_id] = [t for t in trips if t["at"] >= cutoff]
+        self._save_later()
+
+    def trips(self, automation_id: str, start: datetime, end: datetime) -> list[dict]:
+        return [dict(t) for t in self._trips.get(automation_id, ()) if start <= t["at"] < end]
