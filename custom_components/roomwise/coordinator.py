@@ -801,7 +801,12 @@ class RoomwiseCoordinator:
         h = self.config.house
         name = periods.period_at(now, self._starts(h), self._sun_for, dt_util.get_default_time_zone())
         what = f"{name.capitalize()} starts"
-        self.history.add(Entry(now, None, HOUSE_AREA, what, _start_words(getattr(h, name)), f"{what}.", key=False))
+        words = _start_words(getattr(h, name))
+        # as the canvas: "Night starts" · "Settings · 23:00"
+        sentence = (f"{what} at {words if words[:1].isdigit() else words[:1].lower() + words[1:]}, as set in Settings. "
+                    f"Lights that come on from now use their {name} brightness.")
+        self.history.add(Entry(now, None, HOUSE_AREA, what, f"Settings · {words}", sentence,
+                               (Link("cond", what, words),), key=False))
         self._arm_period()
         self._notify()
 

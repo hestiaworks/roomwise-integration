@@ -293,3 +293,17 @@ def test_pause_helpers():
     mem2, ended = pause.on_clear(mem, T0 + s(60), T0)
     assert ended and not pause.blocks(mem2)
     assert pause.on_clear(mem, T0 + s(600), None) == (mem, False)               # not clear: never ends
+
+
+# --- Task 38: the Activity line, in the canvas's words ---------------------------------------------
+
+def test_the_activity_line_in_the_canvas_words():   # "Hallway LED 10 %" · "Someone seen · night"
+    line = log(run(PRESENCE, [sensor_on(T0)], period="night"))[0]
+    assert (line.what, line.why) == ("light.hallway_led 10 %", "Someone seen · night")
+    assert line.sentence == "Hallway Motion Sensor saw someone at night, so light.hallway_led came on at its night brightness."
+    assert [(c.cls, c.name, c.sub) for c in line.chain] == [
+        ("sensor", "Hallway Motion Sensor", "01:00"), ("cond", "Night", "from 23:00"), ("light", "light.hallway_led 10 %", "")]
+    day = log(run(ENTRYWAY, [sensor_on(T0)], period="day"))[0]
+    assert (day.what, day.why) == ("light.entryway_door_switch_left on", "Someone seen · day")
+    assert day.sentence.endswith("so light.entryway_door_switch_left came on.")
+    assert day.chain[1].sub == "from sunrise"

@@ -335,3 +335,42 @@ def test_steps_talk_to_the_websocket():
                  'type: "roomwise/steps/view", rows', "d.steps", "d.rows", "st.kw_cls", "st.note", "st.ind", "st.ids",
                  "st.at", "p.edit", "this._rowErrors", 'draggable="true"', '"dragstart"', '"drop"', "_dropOverrideOf"):
         assert here in js, here
+
+
+# --- Task 38: Activity ----------------------------------------------------------------------------
+
+DECLS_38 = [
+    ".alog{width:100%;border:0;background:transparent;color:var(--ink);text-align:left;cursor:pointer;font:400 14px/1.5 Barlow}",
+    ".alog:hover{background:var(--raised)}", ".alog.sel{background:var(--wash)}",
+    ".whyb{background:var(--canvas);border-top:1px solid var(--line)}",
+    ".why-s{padding:14px 20px 4px 76px;font:400 15px/1.55 Barlow}",
+    ".chain{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;padding:10px 20px 14px 76px}",
+    ".cn{display:flex;flex-direction:column;gap:2px;padding:8px 12px;border:1px solid var(--line);border-radius:2px;background:var(--surface);min-width:0;font:400 13px/1.35 Barlow}",
+    ".cn b{font:600 14px/1.3 Barlow}.cn small{color:var(--muted)}", ".cn.sensor{box-shadow:inset 3px 0 0 var(--c-occ)}",
+    ".cn.blk{border-style:dashed;border-color:var(--c-blk);background:transparent}.cn.blk b{color:var(--c-blk)}",
+    ".cn.light{background:var(--wash);border-color:transparent}.cn.light b{color:var(--accent-ink)}",
+    ".cn.cond{box-shadow:inset 3px 0 0 var(--muted)}", ".cn.no{opacity:.6}",
+    ".carr{display:flex;align-items:center;color:var(--disabled)}",
+    ".logday{padding:10px 20px;background:var(--canvas);font:600 12px/1.4 Barlow;color:var(--muted)}",
+    ".logfoot{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:10px 20px}",
+    " .why-s,.chain{padding-left:16px;padding-right:16px}",
+]
+COPY_38 = [
+    '<div class="sl sl-ctl">Activity <span class="est">— what happened · tap a line for why</span>',
+    '"What mattered"', '"Everything"', 'role="group" aria-label="Which entries"',
+    '<span class="time">${esc(e.t)}</span><span class="grow"><span style="display:block">${esc(e.what)}</span><span class="sub" style="display:block">${esc(e.why)}</span></span><span class="small src">${esc(e.src)}</span>',
+    'class="chain" aria-label="What led to it"', '<span class="carr" aria-hidden="true">→</span>',
+]
+
+
+def test_activity_declarations_and_copy():
+    js = PAGE.read_text()
+    for d in DECLS_38 + COPY_38:
+        assert d in js, d
+
+
+def test_activity_talks_to_the_websocket():
+    js = PAGE.read_text()
+    for here in ('type: "roomwise/activity", everything', "res.days", "res.foot", "e.sentence", "e.chain", "n.cls",
+                 'aria-expanded="${open}"', 'class="logday"', 'class="logfoot"', "IntersectionObserver"):
+        assert here in js, here

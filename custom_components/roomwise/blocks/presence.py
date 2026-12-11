@@ -63,6 +63,20 @@ def _period_lights(settings: Mapping, ctx: Ctx) -> tuple[list[str], list[str]]:
     return regular, dimmable
 
 
+_AT = {"day": "by day", "evening": "in the evening", "night": "at night"}
+
+
+def _from(start) -> str:
+    """When a period starts, for the why chain: "from 23:00", "from sunset", "from 30 min after sunrise"."""
+    if start is None:
+        return ""
+    if start.kind == "fixed":
+        return f"from {start.time}"
+    if not start.offset_min:
+        return f"from {start.kind}"
+    return f"from {abs(start.offset_min)} min {'after' if start.offset_min > 0 else 'before'} {start.kind}"
+
+
 def _all_lights(settings: Mapping) -> list[str]:
     out: list[str] = []
     groups = [settings.get("lights") or {}, *((r.get("lights") or {}) for r in settings.get("ranges") or ())]
@@ -178,11 +192,15 @@ class PresenceLight:
             return
         mem["lit"], mem["pct"] = [*regular, *dimmable], pct
         names = _and([pause.name_of(ctx, e) for e in mem["lit"]])
-        what = f"{names} on" + (f" · {pct} %" if pct is not None else "")
+        # As the canvas: "Hallway LED 10 %" · "Someone seen · night", and why in a sentence
+        what = f"{names} {pct} %" if pct is not None else f"{names} on"
         who = pause.name_of(ctx, sensor)
-        why = f"{who} sees someone"
-        lines.append(LogLine(ctx.now, what, why, f"{what}: {why[:1].lower() + why[1:]}.",
-                             (Link("sensor", who, "on"), Link("light", names, "on")), key=False))
+        how = f", so {names} came on at its {ctx.period} brightness." if pct is not None else f", so {names} came on."
+        lines.append(LogLine(ctx.now, what, f"Someone seen · {ctx.period}",
+                             f"{who} saw someone {_AT.get(ctx.period, ctx.period)}{how}",
+                             (Link("sensor", who, pause.hhmm(ctx, ctx.now)),
+                              Link("cond", ctx.period.capitalize(), _from(getattr(ctx.house, ctx.period, None))),
+                              Link("light", what if pct is not None else names, "")), key=False))
 
     def _clear(self, settings, mem, ctx: Ctx, commands, lines) -> None:
         lit = mem["lit"]

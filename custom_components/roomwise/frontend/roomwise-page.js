@@ -914,6 +914,8 @@ class RoomwisePage extends HTMLElement {
     this._s = { route: routeOf(location.hash), area: "All", run: false, view: "List", open: null, ask: null, busy: null, qv: {}, parea: undefined };
     this._data = null;
     this._details = {};
+    // Activity: which entries (all: Everything), what came back, the line opened for why, how many days show
+    this._act = { all: false, data: null, sel: null, shown: 2 };
     // What the screens load once: the recipe tiles, a picker's candidates by role, house/get.
     this._recipes = null;
     this._cand = {};
@@ -987,6 +989,10 @@ class RoomwisePage extends HTMLElement {
     clearTimeout(this._retry);
     clearTimeout(this._detailSoon);
     this._detailSoon = null;
+    clearTimeout(this._actSoon);
+    this._actSoon = null;
+    this._moreSeen?.disconnect();
+    this._moreAt = null;
     this._stopListen?.();
     if (this._unsub) this._unsub.then((u) => u()).catch(() => {});
     this._unsub = null;
@@ -999,6 +1005,7 @@ class RoomwisePage extends HTMLElement {
       this._settle();
       if (this._error === LOST || this._error === UNLOADED) this._error = null;
       this._refreshDetail();
+      this._refreshActivity();
       if (!this._editing()) this._render();
     }, { type: "roomwise/subscribe" });
     this._unsub.catch((err) => {
@@ -1018,6 +1025,14 @@ class RoomwisePage extends HTMLElement {
     if (r.aid != null) { this._loadDetail(); if (r.part === "Settings" && !this._house) this._loadHouse(); }
     if (r.top === "New") { this._loadRecipes(); this._loadAreas(); }
     if (r.top === "Settings" && r.aid == null) this._loadHouse();
+    if (r.top === "Activity" && r.aid == null) { this._act.shown = 2; this._loadActivity(); }
+  }
+
+  /** The last 14 days of activity (what Roomwise keeps); the page shows them a few days at a time. */
+  async _loadActivity() {
+    const all = this._act.all;
+    const res = await this._ws({ type: "roomwise/activity", everything: all });
+    if (res && this._act.all === all) { this._act.data = { days: res.days || [], foot: res.foot || "" }; this._render(); }
   }
 
   async _loadRecipes() {
@@ -1050,6 +1065,13 @@ class RoomwisePage extends HTMLElement {
     const r = this._s.route;
     if (r.aid == null || r.part === "Settings" || r.part === "Steps" || this._detailSoon) return;
     this._detailSoon = setTimeout(() => { this._detailSoon = null; this._loadDetail(); }, 1000);
+  }
+
+  /** New data pushed while Activity shows: read it again (a few seconds later, at most that often). */
+  _refreshActivity() {
+    const r = this._s.route;
+    if (r.top !== "Activity" || r.aid != null || this._actSoon) return;
+    this._actSoon = setTimeout(() => { this._actSoon = null; this._loadActivity(); }, 5000);
   }
 
   async _loadDetail() {
@@ -1307,6 +1329,20 @@ class RoomwisePage extends HTMLElement {
       next.innerHTML = html;
       morphChildren(this._root, next.content);
     }
+    this._watchMore();
+  }
+
+  /** Activity: when the end of the shown days scrolls into sight, two more days show. */
+  _watchMore() {
+    const end = this._root.querySelector("[data-more]");
+    if (end === this._moreAt) return;
+    this._moreSeen?.disconnect();
+    this._moreAt = end;
+    if (!end || typeof IntersectionObserver === "undefined") return;
+    this._moreSeen = new IntersectionObserver((seen) => {
+      if (seen.some((x) => x.isIntersecting)) { this._act.shown += 2; this._render(); }
+    }, { rootMargin: "400px" });
+    this._moreSeen.observe(end);
   }
 
   _appbar() {
@@ -1347,7 +1383,7 @@ class RoomwisePage extends HTMLElement {
     if (r.top === "Automations") return this._automations();
     if (r.top === "New") return r.recipe === "steps" ? this._stepsScreen(null) : r.recipe ? this._draftScreen() : this._newPick();
     if (r.top === "Settings") return this._houseSettings();
-    return "<main></main>";  // Activity: Task 38
+    return this._activity();
   }
 
   // ---- Now ------------------------------------------------------------------------------------
@@ -1840,6 +1876,41 @@ class RoomwisePage extends HTMLElement {
     if (name) { this._showErrors({ name }, () => "name"); return; }
     this._render();
     requestAnimationFrame(() => this._root.querySelector('.rws [role="alert"]')?.scrollIntoView?.({ block: "center", behavior: "smooth" }));
+  }
+
+  // ---- Activity: what happened, and why ----------------------------------------------------------
+
+  _activity() {
+    const a = this._act;
+    const seg = [["key", "What mattered"], ["all", "Everything"]].map(([k, label]) => {
+      const on = (k === "all") === a.all;
+      return `<button class="${on ? "on" : ""}" aria-pressed="${on}" ${this._on(() => {
+        if (on) return;
+        Object.assign(a, { all: k === "all", sel: null, shown: 2, data: null });
+        this._loadActivity();
+        this._render();
+      })}>${label}</button>`;
+    }).join("");
+    const days = a.data?.days || [];
+    const line = (day, e) => {
+      const key = `${day.day}|${e.t}|${e.what}`;
+      const open = a.sel === key;
+      const chain = e.chain || [];
+      const why = open ? `<div class="whyb"><div class="why-s">${esc(e.sentence || e.why)}</div>${chain.length ? `<div class="chain" aria-label="What led to it">${
+        chain.map((n, i) => `<div class="cn ${esc(n.cls)}"><b>${esc(n.name)}</b><small>${esc(n.sub)}</small></div>${i < chain.length - 1 ? '<span class="carr" aria-hidden="true">→</span>' : ""}`).join("")}</div>` : ""}</div>` : "";
+      return `<button type="button" class="row log alog${open ? " sel" : ""}" aria-expanded="${open}" ${this._on(() => { a.sel = open ? null : key; this._render(); })}><span class="time">${esc(e.t)}</span><span class="grow"><span style="display:block">${esc(e.what)}</span><span class="sub" style="display:block">${esc(e.why)}</span></span><span class="small src">${esc(e.src)}</span></button>${why}`;
+    };
+    const body = !a.data ? `<div class="quiet-line">Loading…</div>`
+      : !days.length ? `<div class="quiet-line">Nothing in the last 14 days.</div>`
+        : days.slice(0, a.shown).map((d) => `<div class="logday">${esc(d.day)}</div>${(d.rows || []).map((e) => line(d, e)).join("")}`).join("")
+          + (a.shown < days.length ? `<div data-more class="quiet-line">Loading…</div>` : "");
+    const foot = a.data?.foot ? `<div class="logfoot"><span class="small">${esc(a.data.foot)}</span></div>` : "";
+    return `<main><section>
+      <div class="sl sl-ctl">Activity <span class="est">— what happened · tap a line for why</span>
+        <div class="seg" role="group" aria-label="Which entries">${seg}</div>
+      </div>
+      <div class="band">${body}${foot}</div>
+    </section></main>`;
   }
 
   // ---- Settings: the drawn recipes, then the house ------------------------------------------------

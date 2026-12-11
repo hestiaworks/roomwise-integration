@@ -140,6 +140,11 @@ async def test_period_change_is_a_routine_line(hass, rw, freezer):
     await hass.async_block_till_done()
     day = [e for e in rw.history.entries(T0 - DAY, T0 + DAY) if e.what == "Day starts"]
     assert seen and day and not day[0].key
+    # as the canvas words "Night starts": Settings · 23:00, and why in a sentence
+    assert day[0].why == "Settings · Sunrise"
+    assert day[0].sentence == ("Day starts at sunrise, as set in Settings. "
+                               "Lights that come on from now use their day brightness.")
+    assert [(c.cls, c.name, c.sub) for c in day[0].chain] == [("cond", "Day starts", "Sunrise")]
 
 
 async def test_catch_up_fires_every_overdue_timer_late_even_when_lights_are_slow(hass, hass_storage, freezer):
