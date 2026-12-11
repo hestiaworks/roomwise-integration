@@ -1,0 +1,327 @@
+"""Power-cycle recovery: a device stuck after a power glitch is power-cycled through its plug.
+
+Parity with the old `power_cycle_recovery` blueprint: stuck = plug on, power at or below the
+protection power, voltage normal, for the confirm delay; off for `off_s`, on again (5 tries,
+30 s apart), re-checked after `settle_min`; at most `max_attempts` until power has been normal
+for `reset_after_h`. The plug is never left off by a restart. Made-up ids throughout.
+"""
+
+from datetime import datetime
+
+import pytest
+
+from custom_components.roomwise.blocks.base import Reading
+from custom_components.roomwise.blocks.recovery import Recovery
+from custom_components.roomwise.engine import EngineInput
+from custom_components.roomwise.house import HouseSettings
+from custom_components.roomwise.importer import import_all, recovery_form
+from custom_components.roomwise.model import Automation, Replaced
+from custom_components.roomwise.recipes import RECIPES, new_from_recipe, rows_of
+
+from .blocktest import Feed, T0, configured, cmds, live, log, m, memory, run, s, start, state, timer, timers
+
+PLUG = "switch.boiler_stabilizer_plug"
+POWER = "sensor.boiler_stabilizer_power"
+VOLTAGE = "sensor.boiler_stabilizer_voltage"
+SETTINGS = {
+    "device_name": "Boiler", "plug_switch": PLUG, "power_sensor": POWER, "voltage_sensor": VOLTAGE,
+    "protection_power": 5, "confirm_min": 5, "min_voltage": 207, "max_voltage": 253,
+    "auto_recovery": True, "off_s": 15, "settle_min": 3, "max_attempts": 3, "reset_after_h": 24,
+    "notify_targets": ["notify.phone"], "notify_recovered": False,
+}
+REC = configured(Recovery(), SETTINGS)
+
+NOTIFY_LIMIT_TEXT = ("🛠️ Boiler looks stuck again, but the automatic recovery limit (3) is used up. "
+                     "Manual inspection required.")
+NOTIFY_STOPPED_TEXT = ("🛠️ Boiler: still stuck after 3 power-cycles. Manual inspection required. "
+                       "Automatic recovery is paused until power is normal for the reset period.")
+NOTIFY_PLUG_OFF_TEXT = "⚠️ Boiler plug is OFF and could not be turned back on. Check it now."
+INTERRUPTED = "Boiler power-cycle interrupted by Home Assistant restart, turning plug back on"
+
+# The house's automation, scrubbed: no `max_attempts` (the blueprint's default, 2, is what runs).
+BOILER_INPUTS = {
+    "device_name": "Boiler", "plug_switch": "switch.boiler_plug", "power_sensor": "sensor.boiler_plug_power",
+    "voltage_sensor": "sensor.boiler_plug_voltage", "protection_power": 1.5, "auto_recovery": True,
+    "attempts_counter": "counter.boiler_attempts", "in_progress_entity": "input_boolean.boiler_in_progress",
+    "notify_targets": ["notify.phone"], "notify_recovered": False, "confirm_delay": 10, "reset_after": 12,
+}
+
+
+def with_settings(block, **changes):
+    return configured(Recovery(), {**block._settings, **changes})
+
+
+def power(t: datetime, w: float, plug: str | None = "on") -> Feed:
+    """The power sensor reads `w` W; the plug reads `plug` from then on (None: leave it)."""
+    states = {PLUG: Reading(plug, changed=t)} if plug is not None else {}
+    return Feed(t, state(POWER, Reading(str(w), {"unit_of_measurement": "W"}, changed=t), t).inp, states)
+
+
+def voltage(t: datetime, v: float) -> Feed:
+    return state(VOLTAGE, Reading(str(v), {"unit_of_measurement": "V"}, changed=t), t)
+
+
+def plug(t: datetime, to: str) -> Feed:
+    return state(PLUG, Reading(to, changed=t), t)
+
+
+STUCK = [power(T0, 2), voltage(T0, 230), timer("confirm", T0 + m(5))]
+
+
+def notices(r) -> list[str]:
+    return [c[2]["message"] for c in cmds(r) if c[0] == "notify"]
+
+
+# --- From the brief -------------------------------------------------------------------
+
+def test_stuck_needs_plug_on_low_power_normal_voltage_for_confirm():
+    r = run(REC, [power(T0, 2), voltage(T0, 230), timer("confirm", T0 + m(5))])
+    assert cmds(r)[0] == ("turn_off", ("switch.boiler_stabilizer_plug",), None) and memory(r)["attempts"] == 1
+    assert cmds(run(REC, [power(T0, 2), voltage(T0, 190), timer("confirm", T0 + m(5))])) == []
+
+
+def test_detection_only_when_auto_off():
+    r = run(with_settings(REC, auto_recovery=False), [power(T0, 2), voltage(T0, 230), timer("confirm", T0 + m(5))])
+    assert cmds(r) == [] and log(r)[-1].what == "Boiler looks stuck (2 W, 230 V), auto-recovery is off"
+
+
+def test_limit_reached_notifies_once():
+    stuck_again = [power(T0, 2), voltage(T0, 230), timer("confirm", T0 + m(5)), power(T0 + m(6), 80), power(T0 + m(7), 2), timer("confirm", T0 + m(12))]
+    r = run(REC, stuck_again, memory={"attempts": 3, "in_progress": False, "reported": False})
+    assert [c for c in cmds(r) if c[0] == "notify"] == [("notify", ("notify.phone",), {"title": "Boiler", "message": NOTIFY_LIMIT_TEXT})]
+
+
+def test_restart_mid_cycle_turns_plug_back_on():
+    r = run(REC, [start(T0)], memory={"attempts": 1, "in_progress": True})
+    assert cmds(r)[0] == ("turn_on", ("switch.boiler_stabilizer_plug",), None)
+
+
+def test_attempts_reset_after_healthy_24_h():
+    r = run(REC, [power(T0, 80), timer("healthy", T0 + m(24 * 60))], memory={"attempts": 2})
+    assert memory(r)["attempts"] == 0
+
+
+def test_live():
+    assert live(run(REC, [power(T0, 80)], memory={"attempts": 1}))["live"] == "Normal · 1 attempt in the last 24 h"
+
+
+def test_import_seeds_from_helpers():
+    form, seed = recovery_form(BOILER_INPUTS, {"counter.boiler_attempts": "1", "input_boolean.boiler_in_progress": "off"})
+    assert seed == {"attempts": 1, "in_progress": False} and form["confirm_min"] == BOILER_INPUTS["confirm_delay"]
+
+
+# --- Detection ------------------------------------------------------------------------
+
+def test_not_stuck_while_the_plug_is_off_or_power_is_above_protection():
+    assert timers(run(REC, [power(T0, 2, plug="off"), voltage(T0, 230)])) == {}
+    assert timers(run(REC, [power(T0, 5), voltage(T0, 230)])) == {"confirm": T0 + m(5)}  # at the limit counts
+    assert timers(run(REC, [power(T0, 5.5), voltage(T0, 230)])) == {"healthy": T0 + m(24 * 60)}
+
+
+def test_an_unknown_voltage_is_not_normal_and_no_voltage_sensor_needs_none():
+    assert timers(run(REC, [power(T0, 2)])) == {}
+    assert timers(run(REC, [power(T0, 2), state(VOLTAGE, Reading("unavailable"), T0)])) == {}
+    assert timers(run(REC, [power(T0, 2)], settings={"voltage_sensor": None})) == {"confirm": T0 + m(5)}
+
+
+def test_protection_power_zero_turns_detection_off():
+    assert timers(run(REC, [power(T0, 0), voltage(T0, 230)], settings={"protection_power": 0})) == {}
+
+
+def test_power_back_before_the_confirm_cancels_it():
+    r = run(REC, [power(T0, 2), voltage(T0, 230), power(T0 + m(2), 80), timer("confirm", T0 + m(5))])
+    assert cmds(r) == [] and "confirm" not in timers(r) and memory(r)["stuck_since"] is None
+
+
+def test_more_low_readings_do_not_restart_the_confirm():
+    r = run(REC, [power(T0, 2), voltage(T0, 230), power(T0 + m(2), 1)])
+    assert timers(r)["confirm"] == T0 + m(5)
+
+
+# --- The cycle ------------------------------------------------------------------------
+
+def test_a_full_cycle_that_recovers():
+    r = run(REC, [*STUCK, timer("off", T0 + m(5) + s(15)), plug(T0 + m(5) + s(16), "on"),
+                  power(T0 + m(6), 80)])
+    assert [c[0] for c in cmds(r)] == ["turn_off", "turn_on"]
+    assert memory(r)["in_progress"] is False and memory(r)["attempts"] == 1
+    assert "settle" not in timers(r) and "healthy" in timers(r)
+    assert log(r)[0].what == "Boiler stuck (2 W, 230 V); power-cycling, attempt 1 of 3"
+    assert log(r)[-1].what == "Boiler recovered after attempt 1 (80 W, 230 V)"
+    assert notices(r) == []
+
+
+def test_in_progress_while_the_plug_is_off_and_until_it_is_on_again():
+    r = run(REC, STUCK)
+    assert memory(r)["in_progress"] is True and timers(r) == {"off": T0 + m(5) + s(15)}
+    r = run(REC, [*STUCK, timer("off", T0 + m(5) + s(15))])
+    assert memory(r)["in_progress"] is True and timers(r) == {"retry": T0 + m(5) + s(45)}
+    r = run(REC, [*STUCK, timer("off", T0 + m(5) + s(15)), plug(T0 + m(5) + s(16), "on")])
+    assert memory(r)["in_progress"] is False and timers(r) == {"settle": T0 + m(8) + s(16)}
+
+
+def test_recovered_notice_when_asked():
+    r = run(REC, [*STUCK, timer("off", T0 + m(5) + s(15)), plug(T0 + m(5) + s(16), "on"), power(T0 + m(6), 80)],
+            settings={"notify_recovered": True})
+    assert notices(r) == ["✅ Boiler recovered after power-cycle (attempt 1)"]
+
+
+def test_still_stuck_after_settle_tries_again_at_once():
+    r = run(REC, [*STUCK, timer("off", T0 + m(5) + s(15)), plug(T0 + m(5) + s(16), "on"),
+                  timer("settle", T0 + m(8) + s(16))])
+    assert [c[0] for c in cmds(r)] == ["turn_off", "turn_on", "turn_off"] and memory(r)["attempts"] == 2
+
+
+def test_the_plug_reported_on_by_the_retry_check_counts_too():
+    r = run(REC, [*STUCK, timer("off", T0 + m(5) + s(15)), timer("retry", T0 + m(5) + s(45))])
+    assert [c[0] for c in cmds(r)] == ["turn_off", "turn_on"]  # the plug already reads on: no second try
+    assert memory(r)["in_progress"] is False and "settle" in timers(r)
+
+
+def test_the_plug_not_coming_on_is_tried_5_times_then_notified():
+    feeds = [*STUCK, plug(T0 + m(5) + s(1), "off"), timer("off", T0 + m(5) + s(15))]
+    feeds += [timer("retry", T0 + m(5) + s(15 + 30 * n)) for n in range(1, 6)]
+    r = run(REC, feeds)
+    assert [c[0] for c in cmds(r)] == ["turn_off"] + ["turn_on"] * 5 + ["notify"]
+    assert notices(r) == [NOTIFY_PLUG_OFF_TEXT] and memory(r)["in_progress"] is True
+    assert timers(r) == {}
+
+
+def test_last_attempt_still_stuck_stops_and_says_so_once():
+    feeds = [*STUCK, timer("off", T0 + m(5) + s(15)), plug(T0 + m(5) + s(16), "on"),
+             timer("settle", T0 + m(8) + s(16))]
+    r = run(REC, feeds, memory={"attempts": 2})
+    assert memory(r)["attempts"] == 3 and memory(r)["reported"] is True
+    assert notices(r) == [NOTIFY_STOPPED_TEXT]
+    assert log(r)[-2].what == "Boiler still stuck after 3 attempts (2 W, 230 V), automatic recovery stopped"
+    later = run(REC, [power(T0 + m(20), 80), power(T0 + m(21), 2), timer("confirm", T0 + m(26))], memory=memory(r))
+    assert notices(later) == [] and cmds(later) == []
+
+
+def test_healthy_reset_lets_the_limit_be_reported_again():
+    r = run(REC, [power(T0, 80), timer("healthy", T0 + m(24 * 60))], memory={"attempts": 3, "reported": True})
+    assert memory(r)["reported"] is False
+    assert log(r)[-1].what == "Boiler power normal for a full reset period, attempts counter reset"
+
+
+def test_a_low_reading_restarts_the_healthy_wait():
+    r = run(REC, [power(T0, 80), power(T0 + m(60), 1), power(T0 + m(61), 80)], memory={"attempts": 2})
+    assert timers(r)["healthy"] == T0 + m(61) + m(24 * 60)
+
+
+# --- Restarts -------------------------------------------------------------------------
+
+def test_restart_mid_cycle_logs_why_and_retries_until_on():
+    r = run(REC, [start(T0)], memory={"attempts": 1, "in_progress": True, "phase": "off"})
+    assert log(r)[0].what == INTERRUPTED and timers(r) == {"retry": T0 + s(30)}
+    assert memory(r)["attempts"] == 1
+
+
+def test_off_timer_overdue_at_start_and_then_start_both_turn_on():
+    r = run(REC, [timer("off", T0, late=True), start(T0)], memory={"attempts": 1, "in_progress": True, "phase": "off"})
+    assert [c[0] for c in cmds(r)] == ["turn_on", "turn_on"] and memory(r)["in_progress"] is True
+
+
+def test_a_late_confirm_does_not_act_the_start_waits_the_confirm_again():
+    feeds = [Feed(T0, timer("confirm", T0, late=True).inp, {PLUG: Reading("on"), POWER: Reading("2"), VOLTAGE: Reading("230")}),
+             start(T0)]
+    r = run(REC, feeds, memory={"stuck_since": (T0 - m(10)).isoformat()})
+    assert cmds(r) == [] and timers(r) == {"confirm": T0 + m(5)}
+
+
+def test_a_settle_interrupted_by_a_restart_is_not_judged_on_start_readings():
+    r = run(REC, [timer("settle", T0, late=True), start(T0)], memory={"attempts": 1, "phase": "settle"})
+    assert cmds(r) == [] and memory(r)["phase"] == "watching"
+
+
+# --- Recipe and import ----------------------------------------------------------------
+
+FORM = {"device_name": "Boiler", "plug_switch": PLUG, "power_sensor": POWER, "voltage_sensor": VOLTAGE,
+        "protection_power": 5, "auto_recovery": True, "notify_targets": ["notify.phone"]}
+
+
+def test_recipe_defaults_and_rows():
+    defaults = {f.key: f.default for f in RECIPES["recovery"].fields}
+    assert (defaults["max_attempts"], defaults["reset_after_h"]) == (3, 24)
+    a = new_from_recipe("recovery", None, FORM, "Boiler recovery")
+    when, block = rows_of(a, HouseSettings())
+    assert (when.id, block.id, block.block) == ("recovery.when", "recovery.block", "power_cycle")
+    assert block.settings["max_attempts"] == 3 and block.settings["plug_switch"] == PLUG
+
+
+def test_the_recipe_runs_as_an_automation():
+    a = new_from_recipe("recovery", None, {**FORM, "confirm_min": 5}, "Boiler recovery")
+    a = Automation(a.id, a.name, enabled=True, rows=rows_of(a, HouseSettings()))
+    r = run(a, [power(T0, 2), voltage(T0, 230), timer("confirm", T0 + m(5))])
+    assert cmds(r) == [("turn_off", (PLUG,), None)] and memory(r)["recovery.block"]["in_progress"] is True
+
+
+def test_line_and_tile():
+    names = {PLUG: "Boiler plug"}
+    assert RECIPES["recovery"].line({**FORM, "max_attempts": 3}, names) == \
+        "Boiler looks stuck → power-cycle Boiler plug, at most 3 attempts"
+    assert [p.text for p in RECIPES["recovery"].tile()] == ["A device", "looks stuck → power-cycle", "its plug",
+                                                            "at most", "3 attempts"]
+
+
+def test_import_keeps_the_automations_own_values():
+    form, _ = recovery_form(BOILER_INPUTS, {})
+    assert form["max_attempts"] == 2 and form["reset_after_h"] == 12 and form["off_s"] == 15
+    assert form["auto_recovery"] is True and form["protection_power"] == 1.5
+    assert form["plug_switch"] == "switch.boiler_plug" and form["notify_targets"] == ["notify.phone"]
+
+
+def test_import_seeds_only_readable_helper_states():
+    _, seed = recovery_form(BOILER_INPUTS, {"counter.boiler_attempts": "unavailable", "input_boolean.boiler_in_progress": "on"})
+    assert seed == {"in_progress": True}
+
+
+def test_import_all_makes_a_switched_off_house_automation_with_its_memory():
+    config = {"id": "1000000000401", "alias": "Boiler Recovery", "use_blueprint": {
+        "path": "someone/power_cycle_recovery.yaml", "input": BOILER_INPUTS}}
+    (imp,) = import_all([config], {"1000000000401": "automation.boiler_recovery"}, lambda _: "utility",
+                        lambda t: [], HouseSettings(), {}, {"counter.boiler_attempts": "2"})
+    a = imp.automation
+    assert (a.name, a.area_id, a.enabled, a.recipe.id) == ("Boiler recovery", None, False, "recovery")
+    assert a.replaces == (Replaced("automation", "automation.boiler_recovery", "Boiler Recovery"),)
+    assert imp.seed == {"memory": {"recovery.block": {"attempts": 2}}} and imp.ignored_inputs == ()
+
+
+# --- In Home Assistant: a power-cycle is saved before the plug is switched --------------
+
+@pytest.fixture
+async def boiler(hass, hass_storage, freezer):
+    from .conftest import config_storage, mock_services, start as start_roomwise
+
+    a = new_from_recipe("recovery", None, {**FORM, "confirm_min": 5}, "Boiler recovery")
+    config_storage(hass_storage, Automation(a.id, a.name, enabled=True, recipe=a.recipe))
+    freezer.move_to(T0)
+    mock_services(hass)
+    seen: list[tuple[str, bool | None]] = []
+
+    async def switch(call):
+        run_ = hass_storage["roomwise.runtime"]["data"]["runs"].get(a.id, {})
+        seen.append((call.service, run_.get("memory", {}).get("recovery.block", {}).get("in_progress")))
+        hass.states.async_set(PLUG, "on" if call.service == "turn_on" else "off", context=call.context)
+
+    for service in ("turn_on", "turn_off"):
+        hass.services.async_register("switch", service, switch)
+    for eid, st in ((PLUG, "on"), (POWER, "80"), (VOLTAGE, "230")):
+        hass.states.async_set(eid, st)
+    rt = await start_roomwise(hass)
+    return rt, seen, a.id
+
+
+async def test_power_cycle_start_is_saved_before_the_plug_goes_off(hass, freezer, boiler):
+    from .conftest import fire_time, set_state
+
+    rt, seen, aid = boiler
+    await set_state(hass, POWER, "1")
+    freezer.move_to(T0 + m(5))
+    await fire_time(hass)
+    assert seen == [("turn_off", True)]
+    await rt.coordinator.async_run(aid, EngineInput("timer", key="recovery.block:off"))
+    await hass.async_block_till_done()
+    assert seen[-1][0] == "turn_on"
+    run_ = rt.coordinator.runtime.runs[aid]
+    assert run_.memory["recovery.block"]["in_progress"] is False

@@ -570,6 +570,10 @@ class RoomwiseCoordinator:
             eff = engine.handle(a, self.rows_of(a), before, inp, self._ctx(now, resolve(self.config.house, a.overrides),
                                                                   self.area_name(a)))
             self.runtime.runs[automation_id] = eff.run
+            if _cycle_changed(before, eff.run):
+                # a power-cycle starts or ends: on disk before the plug is switched, so a restart
+                # in between always knows to turn it back on
+                await self.runtime.async_save_now()
             lines = list(eff.log)
             did: list[LogLine] = []
             pressed = inp.kind == "button"  # a wall-switch run counts as by hand
@@ -994,6 +998,12 @@ def _long_timer_set(before: RunState, after: RunState, now: datetime) -> bool:
     new = {k: t for k, t in after.timers.items() if before.timers.get(k) != t}
     new |= {k: p.due for k, p in after.pending.items() if before.pending.get(k) != p and not p.kept}
     return any(t - now > LONG_TIMER for t in new.values())
+
+
+def _cycle_changed(before: RunState, after: RunState) -> bool:
+    """A block's `in_progress` (a power-cycle with its plug off) turned on or off."""
+    return any(bool((before.memory.get(row) or {}).get("in_progress")) != bool(mem.get("in_progress"))
+               for row, mem in after.memory.items() if isinstance(mem, Mapping))
 
 
 def _by_domain(ids) -> dict[str, list[str]]:

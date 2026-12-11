@@ -1,7 +1,7 @@
 """Moving over: old Home Assistant automations become Roomwise automations. Pure module.
 
-Each recognised automation (the `motion_time_based_lights`, `mqtt_multi_button_switch` and
-`appliance_notify` blueprints) becomes
+Each recognised automation (the `motion_time_based_lights`, `mqtt_multi_button_switch`,
+`appliance_notify` and `power_cycle_recovery` blueprints) becomes
 a recipe-linked automation, switched off, that replaces its old one. Values equal to
 the house settings are not stored as the automation's own. Unrecognised automations
 are left alone.
@@ -26,6 +26,8 @@ from .recipes import new_from_recipe
 MOTION_BLUEPRINT = "motion_time_based_lights"
 SWITCH_BLUEPRINT = "mqtt_multi_button_switch"
 APPLIANCE_BLUEPRINT = "appliance_notify"
+RECOVERY_BLUEPRINT = "power_cycle_recovery"
+RECOVERY_ROW = "recovery.block"  # the recipe's block row: its memory is seeded from the old helpers
 STAIRCASE_ALIAS = "staircase down light"  # the old automation's name, compared ignoring case
 STAIRCASE_NAME = "Staircase lights"
 STAIRCASE_TOP = "binary_sensor.hallway_motion_sensor_presence"  # the top of the stairs, also the hallway's
@@ -308,6 +310,49 @@ def appliance_form(inputs: Mapping) -> tuple[dict, tuple[str, ...]]:
     return form, tuple(sorted(k for k in inputs if k not in _APPLIANCE_INPUTS))
 
 
+# --- Power-cycle recovery ---------------------------------------------------------------
+
+# The blueprint's own defaults (its `max_attempts` is 2; the recipe's is 3: an imported
+# automation keeps what it really ran).
+_RECOVERY_DEFAULTS: Mapping[str, Any] = {
+    "protection_power": 0, "confirm_delay": 5, "min_voltage": 207, "max_voltage": 253,
+    "auto_recovery": False, "off_time": 15, "settle_time": 3, "max_attempts": 2, "reset_after": 24,
+    "notify_recovered": False,
+}
+_RECOVERY_KEYS = {"confirm_delay": "confirm_min", "off_time": "off_s", "settle_time": "settle_min",
+                  "reset_after": "reset_after_h"}
+_RECOVERY_INPUTS = frozenset({"device_name", "plug_switch", "power_sensor", "voltage_sensor", "notify_targets",
+                              "attempts_counter", "in_progress_entity", *_RECOVERY_DEFAULTS})
+
+
+def recovery_form(inputs: Mapping, helper_states: Mapping[str, str]) -> tuple[dict, dict]:
+    """The Power-cycle recovery form from the old `power_cycle_recovery` inputs (the blueprint's
+    defaults where left out), and the block's memory seeded from the old helpers' states: the
+    attempts counter → `attempts`, the in-progress boolean → `in_progress` (each only when its
+    state reads as one)."""
+    form: dict[str, Any] = {
+        "device_name": _text(inputs.get("device_name")),
+        "plug_switch": (_entities(inputs.get("plug_switch")) or [None])[0],
+        "power_sensor": (_entities(inputs.get("power_sensor")) or [None])[0],
+        "voltage_sensor": (_entities(inputs.get("voltage_sensor") or None) or [None])[0],
+        "notify_targets": _entities(inputs.get("notify_targets")),
+    }
+    for key, default in _RECOVERY_DEFAULTS.items():
+        v = inputs.get(key)
+        v = default if v is None else v
+        form[_RECOVERY_KEYS.get(key, key)] = bool(v) if isinstance(default, bool) else _number(v)
+    seed: dict[str, Any] = {}
+    count = helper_states.get(_text(inputs.get("attempts_counter")))
+    try:
+        seed["attempts"] = int(float(count))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        pass
+    busy = helper_states.get(_text(inputs.get("in_progress_entity")))
+    if busy in ("on", "off"):
+        seed["in_progress"] = busy == "on"
+    return form, seed
+
+
 # --- All of them -------------------------------------------------------------------
 
 _TARGETS = ("_target",)  # motion lights' period targets, the switch's toggle / on / off targets
@@ -368,7 +413,8 @@ def import_all(configs: list[dict], entity_of: Mapping[str, str], area_of: Calla
         ha_id = str(config.get("id", ""))
         entity_id = entity_of.get(ha_id)
         blueprint = _blueprint(config)
-        if entity_id is None or blueprint not in (MOTION_BLUEPRINT, SWITCH_BLUEPRINT, APPLIANCE_BLUEPRINT):
+        if entity_id is None or blueprint not in (MOTION_BLUEPRINT, SWITCH_BLUEPRINT, APPLIANCE_BLUEPRINT,
+                                                  RECOVERY_BLUEPRINT):
             continue
         alias = str(config.get("alias") or ha_id)
         inputs = dict((config.get("use_blueprint") or {}).get("input") or {})
@@ -380,6 +426,14 @@ def import_all(configs: list[dict], entity_of: Mapping[str, str], area_of: Calla
             a = replace(_unique(a, taken), enabled=False, overrides=overrides,
                         replaces=(Replaced("automation", entity_id, alias),))
             out.append(Imported(ha_id, entity_id, alias, a, ignored, {}))
+            continue
+        if blueprint == RECOVERY_BLUEPRINT:
+            form, memory = recovery_form(inputs, helper_states)
+            a = new_from_recipe("recovery", None, form, _sentence_case(alias))
+            a = replace(_unique(a, taken), enabled=False, replaces=(Replaced("automation", entity_id, alias),))
+            ignored = tuple(sorted(k for k in inputs if k not in _RECOVERY_INPUTS))
+            out.append(Imported(ha_id, entity_id, alias, a, ignored,
+                                {"memory": {RECOVERY_ROW: memory}} if memory else {}))
             continue
         if blueprint == SWITCH_BLUEPRINT:
             form, overrides, lights = wall_switch_form(_expanded(inputs, expand), topic_to_device, helper_states, house)

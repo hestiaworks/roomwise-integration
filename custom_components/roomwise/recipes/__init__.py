@@ -95,4 +95,4 @@ def recipe_note(recipe_id: str) -> str:
 
 
 # The recipes register themselves on import (after RECIPES and register exist).
-from . import appliance, fan, motion_light, staircase, wall_switch  # noqa: E402,F401
+from . import appliance, fan, motion_light, recovery, staircase, wall_switch  # noqa: E402,F401
