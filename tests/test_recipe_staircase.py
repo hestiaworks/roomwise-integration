@@ -8,7 +8,7 @@ from custom_components.roomwise.sentence import row_parts
 
 BOTTOM = "binary_sensor.staircase_down_motion_presence"
 BOTTOM_M = "sensor.staircase_down_motion_distance"
-TOP = "binary_sensor.hallway_motion_sensor_presence"
+TOP = "binary_sensor.hallway_presence"
 STAIRS = ["light.staircase_led", "light.handrail_led"]
 KITCHEN = "light.kitchen_led"
 ENTRYWAY = "binary_sensor.entryway_motion_sensor_presence"
@@ -141,21 +141,22 @@ STAIRCASE_DOWN_INPUTS = {
 
 
 def test_staircase_form_from_the_old_automation():
-    form = staircase_form(STAIRCASE_DOWN_INPUTS, TOP)
+    """The old automation's first sensor is the bottom, its second (if it has one) the top; with
+    one sensor the top is left for the owner to pick. No entity id is built in."""
+    form = staircase_form({**STAIRCASE_DOWN_INPUTS, "motion_entities": [BOTTOM, TOP]})
     assert {k: form[k] for k in ("bottom", "top", "bottom_distance", "max_m", "lights", "down_lights")} == {
         "bottom": BOTTOM, "top": TOP, "bottom_distance": BOTTOM_M, "max_m": 2.6, "lights": STAIRS, "down_lights": []}
-    assert staircase_form(STAIRCASE_DOWN_INPUTS, None)["top"] is None
+    assert staircase_form(STAIRCASE_DOWN_INPUTS)["top"] is None
 
 
 def test_import_all_makes_the_ranged_motion_light_a_staircase():
     config = {"id": "1000000000301", "alias": "Staircase Down Light",
               "use_blueprint": {"path": "someone/motion_time_based_lights.yaml", "input": STAIRCASE_DOWN_INPUTS}}
     (imp,) = import_all([config], {"1000000000301": "automation.staircase_down_light"}, lambda _: "staircase",
-                        lambda t: list(t.get("entity_id") or []), HouseSettings(), {}, {},
-                        exists=lambda e: e == TOP)
+                        lambda t: list(t.get("entity_id") or []), HouseSettings(), {}, {})
     a = imp.automation
     assert a.recipe.id == "staircase" and a.name == "Staircase lights" and not a.enabled
-    assert a.recipe.form["top"] == TOP and a.area_id == "staircase"
+    assert a.recipe.form["top"] is None and a.area_id == "staircase"   # one sensor: the top is picked later
     assert a.replaces == (Replaced("automation", "automation.staircase_down_light", "Staircase Down Light"),)
 
 
@@ -163,7 +164,7 @@ def test_another_ranged_motion_light_stays_a_motion_light():
     config = {"id": "1000000000302", "alias": "Pantry Light",
               "use_blueprint": {"path": "someone/motion_time_based_lights.yaml", "input": STAIRCASE_DOWN_INPUTS}}
     (imp,) = import_all([config], {"1000000000302": "automation.pantry_light"}, lambda _: None,
-                        lambda t: list(t.get("entity_id") or []), HouseSettings(), {}, {}, exists=lambda e: True)
+                        lambda t: list(t.get("entity_id") or []), HouseSettings(), {}, {})
     assert imp.automation.recipe.id == "motion_light" and imp.automation.name == "Pantry light"
     assert imp.automation.recipe.form["ranges"][0]["name"] == "Stairs Step"
 

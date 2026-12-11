@@ -18,7 +18,7 @@ from .conftest import DAY, calls, config_storage, fire_time, set_state, start
 
 BOTTOM = "binary_sensor.staircase_down_motion_presence"
 BOTTOM_M = "sensor.staircase_down_motion_distance"
-TOP = "binary_sensor.hallway_motion_sensor_presence"
+TOP = "binary_sensor.hallway_presence"
 ENTRYWAY = "binary_sensor.entryway_motion_sensor_presence"
 KITCHEN_MOTION = "binary_sensor.kitchen_motion"
 STAIRS = ["light.staircase_led", "light.handrail_led"]
@@ -208,7 +208,7 @@ async def test_the_key_activity_line(hass, stairs, freezer):
 MOTION = "someone/motion_time_based_lights.yaml"
 OLD = {"id": "1000000000301", "alias": "Staircase Down Light", "mode": "single",
        "use_blueprint": {"path": MOTION, "input": {
-           "motion_entities": [BOTTOM], "distance_sensors": [BOTTOM_M], "occupancy_max_distance": 260,
+           "motion_entities": [BOTTOM, TOP], "distance_sensors": [BOTTOM_M], "occupancy_max_distance": 260,
            "distance_ranges": [{"name": "Stairs Step", "from": 100, "to": 200,
                                 "evening_dimmable": STAIRS, "night_dimmable": STAIRS}],
        }}}

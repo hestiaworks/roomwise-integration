@@ -45,7 +45,7 @@ def _configs(hallway_device: str) -> list[dict]:
             "night_dimmable_target": {"entity_id": ["light.toilet_led"]},
         }),
         motion("hallway", "Hallway Light", {
-            "motion_entities": ["binary_sensor.hallway_motion_sensor_presence"],
+            "motion_entities": ["binary_sensor.hallway_presence"],
             "occupied_delay": 0,
             "night_dimmable_target": {"device_id": [hallway_device]},     # expanded at import
             "night_brightness_pct": 10,
@@ -229,18 +229,18 @@ async def test_import_leaves_the_old_automations_and_file_alone(hass, rw_with_ol
 
 async def test_motion_light_end_to_end(hass, rw_with_old, freezer):   # enabled directly (moving over is Task 14)
     await enable_raw(rw_with_old, "Hallway light"); freezer.move_to(NIGHT)
-    await set_state(hass, "binary_sensor.hallway_motion_sensor_presence", "on")
+    await set_state(hass, "binary_sensor.hallway_presence", "on")
     assert calls(hass, "light", "turn_on")[-1] == {"entity_id": ["light.hallway_led"], "brightness_pct": 10}
-    await set_state(hass, "binary_sensor.hallway_motion_sensor_presence", "off"); freezer.tick(61); await fire_time(hass)
+    await set_state(hass, "binary_sensor.hallway_presence", "off"); freezer.tick(61); await fire_time(hass)
     assert calls(hass, "light", "turn_off")[-1] == {"entity_id": ["light.hallway_led"]}
 
 
 async def test_two_holders_e2e(hass, rw_with_old, freezer):
     # "Hallway light" and a second motion light ("Hallway light 2", own sensor) both light light.hallway_led
     await enable_raw(rw_with_old, "Hallway light"); await enable_raw(rw_with_old, "Hallway light 2"); freezer.move_to(NIGHT)
-    await set_state(hass, "binary_sensor.hallway_motion_sensor_presence", "on")
+    await set_state(hass, "binary_sensor.hallway_presence", "on")
     await set_state(hass, "binary_sensor.hallway_2_presence", "on")
-    await set_state(hass, "binary_sensor.hallway_motion_sensor_presence", "off"); freezer.tick(61); await fire_time(hass)
+    await set_state(hass, "binary_sensor.hallway_presence", "off"); freezer.tick(61); await fire_time(hass)
     assert hass.states.get("light.hallway_led").state == "on"                 # the second still holds it
     await set_state(hass, "binary_sensor.hallway_2_presence", "off"); freezer.tick(61); await fire_time(hass)
     assert hass.states.get("light.hallway_led").state == "off"

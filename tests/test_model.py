@@ -17,7 +17,7 @@ from custom_components.roomwise.model import (
 )
 
 DOWN = "binary_sensor.staircase_down_motion_sensor_presence"
-UP = "binary_sensor.hallway_motion_sensor_presence"
+UP = "binary_sensor.hallway_presence"
 LIGHT = "light.staircase"
 
 STAIRCASE_ROWS = {
@@ -86,7 +86,7 @@ def test_round_trip_and_lanes():
     a = automation_from_dict(STAIRCASE_ROWS)     # the drawn Staircase steps as rows
     assert automation_from_dict(automation_to_dict(a)) == a
     (when, rest), = lanes(a.rows)
-    assert [t.entity for t in when.triggers] == ["binary_sensor.staircase_down_motion_sensor_presence", "binary_sensor.hallway_motion_sensor_presence"]
+    assert [t.entity for t in when.triggers] == ["binary_sensor.staircase_down_motion_sensor_presence", "binary_sensor.hallway_presence"]
     assert [r.kind for r in rest] == ["if", "then", "block"]
     assert set(rest[2].branches) == {"up", "down", "one_end"}
 

@@ -8,7 +8,7 @@ the house settings are not stored as the automation's own. Unrecognised automati
 are left alone.
 
 The owner's old attempt at the stairs, the motion light "Staircase Down Light" (with
-distance ranges), becomes a Staircase: its sensor the bottom, the hallway sensor the top.
+distance ranges), becomes a Staircase: its first sensor the bottom, its second (if any) the top.
 Every other motion light, with ranges or not, stays a Motion light.
 
 Each room of the `gentle_cover` module (a config entry: title = the room, options = its curtains
@@ -39,7 +39,6 @@ RECOVERY_BLUEPRINT = "power_cycle_recovery"
 RECOVERY_ROW = "recovery.block"  # the recipe's block row: its memory is seeded from the old helpers
 STAIRCASE_ALIAS = "staircase down light"  # the old automation's name, compared ignoring case
 STAIRCASE_NAME = "Staircase lights"
-STAIRCASE_TOP = "binary_sensor.hallway_motion_sensor_presence"  # the top of the stairs, also the hallway's
 _STAIRCASE_INPUTS = frozenset({"motion_entities", "distance_sensors", "occupancy_max_distance", "distance_ranges"})
 
 _MOTION_INPUTS = frozenset({
@@ -142,10 +141,11 @@ def motion_light_form(inputs: Mapping, house: HouseSettings) -> tuple[dict, dict
 
 # --- Staircase ----------------------------------------------------------------------
 
-def staircase_form(inputs: Mapping, top_entity: str | None) -> dict:
-    """The Staircase form from the old ranged motion light: its first sensor is the bottom,
-    its first distance sensor the bottom's distance, its range lights the stairs. The rest
-    takes the recipe's defaults (no 1st-floor light: the owner picks one)."""
+def staircase_form(inputs: Mapping) -> dict:
+    """The Staircase form from the old ranged motion light: its first sensor is the bottom, its
+    second (if it has one) the top, its first distance sensor the bottom's distance, its range
+    lights the stairs. The rest takes the recipe's defaults (with one sensor the top is left
+    empty, and no 1st-floor light: the owner picks them)."""
     sensors, distances = _entities(inputs.get("motion_entities")), _entities(inputs.get("distance_sensors"))
     lights: list[str] = []
     for r in inputs.get("distance_ranges") or ():
@@ -154,7 +154,7 @@ def staircase_form(inputs: Mapping, top_entity: str | None) -> dict:
     max_cm = _number(inputs.get("occupancy_max_distance"))
     form = {
         "bottom": sensors[0] if sensors else None,
-        "top": top_entity,
+        "top": sensors[1] if len(sensors) > 1 else None,
         "bottom_distance": distances[0] if distances else None,
         "lights": lights,
         "down_lights": [],
@@ -612,11 +612,9 @@ def _unique(a: Automation, taken: set[str]) -> Automation:
 
 def import_all(configs: list[dict], entity_of: Mapping[str, str], area_of: Callable[[list[str]], str | None],
                expand: Callable[[dict], list[str]], house: HouseSettings,
-               topic_to_device: Mapping[str, str], helper_states: Mapping[str, str],
-               exists: Callable[[str], bool] = lambda _: False) -> list[Imported]:
+               topic_to_device: Mapping[str, str], helper_states: Mapping[str, str]) -> list[Imported]:
     """Every recognised automation as a Roomwise automation, switched off, replacing its old one.
-    (`topic_to_device` and `helper_states` are for the wall-switch and recovery imports;
-    `exists` says whether an entity is in Home Assistant: the staircase's top sensor.)"""
+    (`topic_to_device` and `helper_states` are for the wall-switch and recovery imports.)"""
     out: list[Imported] = []
     taken: set[str] = set()
     for config in configs:
@@ -658,7 +656,7 @@ def import_all(configs: list[dict], entity_of: Mapping[str, str], area_of: Calla
             known = _SWITCH_INPUTS
             seed = {"lights": lights} if lights else {}
         elif _is_staircase(alias, inputs):
-            form = staircase_form(_expanded(inputs, expand), STAIRCASE_TOP if exists(STAIRCASE_TOP) else None)
+            form = staircase_form(_expanded(inputs, expand))
             a = new_from_recipe("staircase", area_of(form["lights"]), form, STAIRCASE_NAME)
             overrides, known = {}, _STAIRCASE_INPUTS
         else:
