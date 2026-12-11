@@ -542,124 +542,6 @@ window.RW_FIXTURE = {
   "today_line": "4 of 7 today",
   "areas": [
    {
-    "room": "Staircase",
-    "state": "going down · 01:09 · night",
-    "cards": [
-     {
-      "id": "staircase_lights",
-      "name": "Staircase lights",
-      "recipe": "Staircase",
-      "recipe_id": "staircase",
-      "on": true,
-      "old": "",
-      "line": [
-       {
-        "text": "Evening and night: stairs + handrail on · going down also ",
-        "cls": ""
-       },
-       {
-        "text": "Kitchen LED",
-        "cls": "k"
-       },
-       {
-        "text": " for ",
-        "cls": ""
-       },
-       {
-        "text": "3 min",
-        "cls": "k"
-       }
-      ],
-      "running": true,
-      "held": false,
-      "live": "↓ Going down · 5.5 s · 2.4 m",
-      "live_sub": "Stairs 10 % · Kitchen LED 40 % until 01:12 · today 1 up, 1 down",
-      "live_cls": "down",
-      "spark": "",
-      "map": [],
-      "quick": [
-       {
-        "field": "evening_pct",
-        "label": "Stairs evening",
-        "val": "30",
-        "unit": "%",
-        "step": 5,
-        "scale": 1
-       },
-       {
-        "field": "night_pct",
-        "label": "night",
-        "val": "10",
-        "unit": "%",
-        "step": 5,
-        "scale": 1
-       },
-       {
-        "field": "down_night_pct",
-        "label": "Kitchen LED night",
-        "val": "40",
-        "unit": "%",
-        "step": 5,
-        "scale": 1
-       },
-       {
-        "field": "window_s",
-        "label": "Other sensor within",
-        "val": "30",
-        "unit": "s",
-        "step": 5,
-        "scale": 1
-       }
-      ],
-      "short": "↓ Going down · until 01:12",
-      "spark_aria": "",
-      "foot": "Last ran 01:09 · 2 times today"
-     },
-     {
-      "id": "staircase_down_switch",
-      "name": "Staircase Down Switch",
-      "recipe": "Wall switch",
-      "recipe_id": "wall_switch",
-      "on": true,
-      "old": "",
-      "line": [
-       {
-        "text": "3 buttons",
-        "cls": "k"
-       },
-       {
-        "text": " · Kitchen LED, Staircase LED, Kitchen LED, Kitchen Sink LED off",
-        "cls": ""
-       }
-      ],
-      "running": false,
-      "held": false,
-      "live": "Last press 00:31",
-      "live_sub": "Bottom right, single → Staircase LED off",
-      "live_cls": "",
-      "spark": "",
-      "map": [
-       {
-        "pos": "Top left",
-        "act": "Kitchen LED, Kitchen Sink LED off"
-       },
-       {
-        "pos": "Bottom left",
-        "act": "Kitchen LED · double: brightness"
-       },
-       {
-        "pos": "Bottom right",
-        "act": "Staircase LED · double: brightness"
-       }
-      ],
-      "quick": [],
-      "short": "Last press 00:31",
-      "spark_aria": "",
-      "foot": "Last ran 00:31 · 1 press today"
-     }
-    ]
-   },
-   {
     "room": "Bathroom",
     "state": "fan on · humidity 66 %",
     "cards": [
@@ -742,8 +624,8 @@ window.RW_FIXTURE = {
        }
       ],
       "short": "66 % → off at ≤ 56 % or 01:52",
-      "spark_aria": "Humidity: 51 % before, up to 79 %, now 66 %",
-      "foot": "Last ran 00:52"
+      "foot": "Last ran 00:52",
+      "spark_aria": "Humidity: 51 % before, up to 79 %, now 66 %"
      },
      {
       "id": "bathroom_switches",
@@ -784,126 +666,8 @@ window.RW_FIXTURE = {
       ],
       "quick": [],
       "short": "Last press 00:50",
-      "spark_aria": "",
-      "foot": "Last ran 00:50"
-     }
-    ]
-   },
-   {
-    "room": "Toilet",
-    "state": "clearing the air · fan off at 01:19",
-    "cards": [
-     {
-      "id": "toilet_fan",
-      "name": "Toilet fan",
-      "recipe": "Fan",
-      "recipe_id": "fan",
-      "on": true,
-      "old": "",
-      "line": [
-       {
-        "text": "By hand → off ",
-        "cls": ""
-       },
-       {
-        "text": "15 min",
-        "cls": "k"
-       },
-       {
-        "text": " after the light goes off · at most ",
-        "cls": ""
-       },
-       {
-        "text": "60 min",
-        "cls": "k"
-       }
-      ],
-      "running": true,
-      "held": false,
-      "live": "Clearing the air · 9 min left",
-      "live_sub": "Light off 01:04 · fan off at 01:19",
-      "live_cls": "",
-      "spark": "",
-      "map": [],
-      "quick": [
-       {
-        "field": "after_s",
-        "label": "After the light goes off",
-        "val": "15",
-        "unit": "min",
-        "step": 1,
-        "scale": 60
-       },
-       {
-        "field": "max_s",
-        "label": "At most",
-        "val": "60",
-        "unit": "min",
-        "step": 5,
-        "scale": 60
-       }
-      ],
-      "short": "Clearing the air · 9 min left",
-      "spark_aria": "",
-      "foot": "Last ran 01:04"
-     },
-     {
-      "id": "toilet_light",
-      "name": "Toilet light",
-      "recipe": "Motion light",
-      "recipe_id": "motion_light",
-      "on": true,
-      "old": "",
-      "line": [
-       {
-        "text": "Someone seen → Toilet LED by time of day · off after ",
-        "cls": ""
-       },
-       {
-        "text": "60 s",
-        "cls": "k"
-       },
-       {
-        "text": " empty",
-        "cls": ""
-       }
-      ],
-      "running": false,
-      "held": false,
-      "live": "Off",
-      "live_sub": "",
-      "live_cls": "",
-      "spark": "",
-      "map": [],
-      "quick": [
-       {
-        "field": "brightness.day",
-        "label": "Day",
-        "val": "70",
-        "unit": "%",
-        "step": 5,
-        "scale": 1
-       },
-       {
-        "field": "brightness.evening",
-        "label": "evening",
-        "val": "30",
-        "unit": "%",
-        "step": 5,
-        "scale": 1
-       },
-       {
-        "field": "brightness.night",
-        "label": "night",
-        "val": "10",
-        "unit": "%",
-        "step": 5,
-        "scale": 1
-       }
-      ],
-      "short": "Last ran 00:55",
-      "spark_aria": "",
-      "foot": "Last ran 00:55"
+      "foot": "Last ran 00:50",
+      "spark_aria": ""
      }
     ]
    },
@@ -966,8 +730,346 @@ window.RW_FIXTURE = {
        }
       ],
       "short": "On · 10 %",
-      "spark_aria": "",
-      "foot": "Last ran 01:08"
+      "foot": "Last ran 01:08",
+      "spark_aria": ""
+     }
+    ]
+   },
+   {
+    "room": "Living Room",
+    "state": "curtains closed",
+    "cards": [
+     {
+      "id": "gentle_curtains",
+      "name": "Gentle curtains",
+      "recipe": "Gentle curtains",
+      "recipe_id": "gentle_curtains",
+      "on": true,
+      "old": "",
+      "line": [
+       {
+        "text": "Opens over ",
+        "cls": ""
+       },
+       {
+        "text": "20 min",
+        "cls": "k"
+       },
+       {
+        "text": ", slow start · closes over ",
+        "cls": ""
+       },
+       {
+        "text": "10 min",
+        "cls": "k"
+       }
+      ],
+      "running": false,
+      "held": false,
+      "live": "Not moving",
+      "live_sub": "Opens over 20 min, slow start · closes over 10 min, even",
+      "live_cls": "",
+      "spark": "",
+      "map": [],
+      "quick": [
+       {
+        "field": "open_min",
+        "label": "Open over",
+        "val": "20",
+        "unit": "min",
+        "step": 5,
+        "scale": 1
+       },
+       {
+        "field": "close_min",
+        "label": "Close over",
+        "val": "10",
+        "unit": "min",
+        "step": 5,
+        "scale": 1
+       }
+      ],
+      "short": "Not moving",
+      "foot": "Last ran yesterday 07:30",
+      "spark_aria": ""
+     }
+    ]
+   },
+   {
+    "room": "Pantry",
+    "state": "",
+    "cards": [
+     {
+      "id": "pantry_light",
+      "name": "Pantry light",
+      "recipe": "Motion light",
+      "recipe_id": "motion_light",
+      "on": false,
+      "old": "Pantry Light",
+      "line": [
+       {
+        "text": "Someone seen → Pantry Light on · off after ",
+        "cls": ""
+       },
+       {
+        "text": "20 s",
+        "cls": "k"
+       },
+       {
+        "text": " empty",
+        "cls": ""
+       },
+       {
+        "text": " · replaces the old ‘Pantry Light’",
+        "cls": ""
+       }
+      ],
+      "running": false,
+      "held": false,
+      "live": "",
+      "live_sub": "",
+      "live_cls": "",
+      "spark": "",
+      "map": [],
+      "quick": [],
+      "short": "Off",
+      "foot": "Off · the old automation “Pantry Light” still runs until this is switched on"
+     }
+    ]
+   },
+   {
+    "room": "Staircase",
+    "state": "going down · 01:09 · night",
+    "cards": [
+     {
+      "id": "staircase_lights",
+      "name": "Staircase lights",
+      "recipe": "Staircase",
+      "recipe_id": "staircase",
+      "on": true,
+      "old": "",
+      "line": [
+       {
+        "text": "Evening and night: stairs + handrail on · going down also ",
+        "cls": ""
+       },
+       {
+        "text": "Kitchen LED",
+        "cls": "k"
+       },
+       {
+        "text": " for ",
+        "cls": ""
+       },
+       {
+        "text": "3 min",
+        "cls": "k"
+       }
+      ],
+      "running": true,
+      "held": false,
+      "live": "↓ Going down · 5.5 s · 2.4 m",
+      "live_sub": "Stairs 10 % · Kitchen LED 40 % until 01:12 · today 1 up, 1 down",
+      "live_cls": "down",
+      "spark": "",
+      "map": [],
+      "quick": [
+       {
+        "field": "evening_pct",
+        "label": "Stairs evening",
+        "val": "30",
+        "unit": "%",
+        "step": 5,
+        "scale": 1
+       },
+       {
+        "field": "night_pct",
+        "label": "night",
+        "val": "10",
+        "unit": "%",
+        "step": 5,
+        "scale": 1
+       },
+       {
+        "field": "down_night_pct",
+        "label": "Kitchen LED night",
+        "val": "40",
+        "unit": "%",
+        "step": 5,
+        "scale": 1
+       },
+       {
+        "field": "window_s",
+        "label": "Other sensor within",
+        "val": "30",
+        "unit": "s",
+        "step": 5,
+        "scale": 1
+       }
+      ],
+      "short": "↓ Going down · until 01:12",
+      "foot": "Last ran 01:09 · 2 times today",
+      "spark_aria": ""
+     },
+     {
+      "id": "staircase_down_switch",
+      "name": "Staircase Down Switch",
+      "recipe": "Wall switch",
+      "recipe_id": "wall_switch",
+      "on": true,
+      "old": "",
+      "line": [
+       {
+        "text": "3 buttons",
+        "cls": "k"
+       },
+       {
+        "text": " · Kitchen LED, Staircase LED, Kitchen LED, Kitchen Sink LED off",
+        "cls": ""
+       }
+      ],
+      "running": false,
+      "held": false,
+      "live": "Last press 00:31",
+      "live_sub": "Bottom right, single → Staircase LED off",
+      "live_cls": "",
+      "spark": "",
+      "map": [
+       {
+        "pos": "Top left",
+        "act": "Kitchen LED, Kitchen Sink LED off"
+       },
+       {
+        "pos": "Bottom left",
+        "act": "Kitchen LED · double: brightness"
+       },
+       {
+        "pos": "Bottom right",
+        "act": "Staircase LED · double: brightness"
+       }
+      ],
+      "quick": [],
+      "short": "Last press 00:31",
+      "foot": "Last ran 00:31 · 1 press today",
+      "spark_aria": ""
+     }
+    ]
+   },
+   {
+    "room": "Toilet",
+    "state": "clearing the air · fan off at 01:19",
+    "cards": [
+     {
+      "id": "toilet_fan",
+      "name": "Toilet fan",
+      "recipe": "Fan",
+      "recipe_id": "fan",
+      "on": true,
+      "old": "",
+      "line": [
+       {
+        "text": "By hand → off ",
+        "cls": ""
+       },
+       {
+        "text": "15 min",
+        "cls": "k"
+       },
+       {
+        "text": " after the light goes off · at most ",
+        "cls": ""
+       },
+       {
+        "text": "60 min",
+        "cls": "k"
+       }
+      ],
+      "running": true,
+      "held": false,
+      "live": "Clearing the air · 9 min left",
+      "live_sub": "Light off 01:04 · fan off at 01:19",
+      "live_cls": "",
+      "spark": "",
+      "map": [],
+      "quick": [
+       {
+        "field": "after_s",
+        "label": "After the light goes off",
+        "val": "15",
+        "unit": "min",
+        "step": 1,
+        "scale": 60
+       },
+       {
+        "field": "max_s",
+        "label": "At most",
+        "val": "60",
+        "unit": "min",
+        "step": 5,
+        "scale": 60
+       }
+      ],
+      "short": "Clearing the air · 9 min left",
+      "foot": "Last ran 01:04",
+      "spark_aria": ""
+     },
+     {
+      "id": "toilet_light",
+      "name": "Toilet light",
+      "recipe": "Motion light",
+      "recipe_id": "motion_light",
+      "on": true,
+      "old": "",
+      "line": [
+       {
+        "text": "Someone seen → Toilet LED by time of day · off after ",
+        "cls": ""
+       },
+       {
+        "text": "60 s",
+        "cls": "k"
+       },
+       {
+        "text": " empty",
+        "cls": ""
+       }
+      ],
+      "running": false,
+      "held": false,
+      "live": "Off",
+      "live_sub": "",
+      "live_cls": "",
+      "spark": "",
+      "map": [],
+      "quick": [
+       {
+        "field": "brightness.day",
+        "label": "Day",
+        "val": "70",
+        "unit": "%",
+        "step": 5,
+        "scale": 1
+       },
+       {
+        "field": "brightness.evening",
+        "label": "evening",
+        "val": "30",
+        "unit": "%",
+        "step": 5,
+        "scale": 1
+       },
+       {
+        "field": "brightness.night",
+        "label": "night",
+        "val": "10",
+        "unit": "%",
+        "step": 5,
+        "scale": 1
+       }
+      ],
+      "short": "Last ran 00:55",
+      "foot": "Last ran 00:55",
+      "spark_aria": ""
      }
     ]
    },
@@ -1030,110 +1132,8 @@ window.RW_FIXTURE = {
        }
       ],
       "short": "Left off by hand",
-      "spark_aria": "",
-      "foot": "Last ran 00:58"
-     }
-    ]
-   },
-   {
-    "room": "Living Room",
-    "state": "curtains closed",
-    "cards": [
-     {
-      "id": "gentle_curtains",
-      "name": "Gentle curtains",
-      "recipe": "Gentle curtains",
-      "recipe_id": "gentle_curtains",
-      "on": true,
-      "old": "",
-      "line": [
-       {
-        "text": "Opens over ",
-        "cls": ""
-       },
-       {
-        "text": "20 min",
-        "cls": "k"
-       },
-       {
-        "text": ", slow start · closes over ",
-        "cls": ""
-       },
-       {
-        "text": "10 min",
-        "cls": "k"
-       }
-      ],
-      "running": false,
-      "held": false,
-      "live": "Not moving",
-      "live_sub": "Opens over 20 min, slow start · closes over 10 min, even",
-      "live_cls": "",
-      "spark": "",
-      "map": [],
-      "quick": [
-       {
-        "field": "open_min",
-        "label": "Open over",
-        "val": "20",
-        "unit": "min",
-        "step": 5,
-        "scale": 1
-       },
-       {
-        "field": "close_min",
-        "label": "Close over",
-        "val": "10",
-        "unit": "min",
-        "step": 5,
-        "scale": 1
-       }
-      ],
-      "short": "Not moving",
-      "spark_aria": "",
-      "foot": "Last ran yesterday 07:30"
-     }
-    ]
-   },
-   {
-    "room": "Pantry",
-    "state": "",
-    "cards": [
-     {
-      "id": "pantry_light",
-      "name": "Pantry light",
-      "recipe": "Motion light",
-      "recipe_id": "motion_light",
-      "on": false,
-      "old": "Pantry Light",
-      "line": [
-       {
-        "text": "Someone seen → Pantry Light on · off after ",
-        "cls": ""
-       },
-       {
-        "text": "20 s",
-        "cls": "k"
-       },
-       {
-        "text": " empty",
-        "cls": ""
-       },
-       {
-        "text": " · replaces the old ‘Pantry Light’",
-        "cls": ""
-       }
-      ],
-      "running": false,
-      "held": false,
-      "live": "",
-      "live_sub": "",
-      "live_cls": "",
-      "spark": "",
-      "map": [],
-      "quick": [],
-      "short": "Off",
-      "foot": "Off · the old automation “Pantry Light” still runs until this is switched on"
+      "foot": "Last ran 00:58",
+      "spark_aria": ""
      }
     ]
    },
@@ -1180,8 +1180,8 @@ window.RW_FIXTURE = {
        }
       ],
       "short": "All reporting",
-      "spark_aria": "",
-      "foot": "Last ran 00:00"
+      "foot": "Last ran 00:00",
+      "spark_aria": ""
      },
      {
       "id": "washing_machine",
@@ -1205,8 +1205,8 @@ window.RW_FIXTURE = {
       "map": [],
       "quick": [],
       "short": "Not running",
-      "spark_aria": "",
-      "foot": "Last ran yesterday 19:20"
+      "foot": "Last ran yesterday 19:20",
+      "spark_aria": ""
      }
     ]
    }
@@ -1481,6 +1481,7 @@ window.RW_FIXTURE = {
    "pause_s": 60,
    "guard": true,
    "guard_min": 20,
+   "silent_min": 120,
    "steps": [
     5,
     25,
@@ -3350,7 +3351,7 @@ window.RW_FIXTURE = {
      "parts": [
       {
        "text": "Bathroom fan",
-       "cls": "chip",
+       "cls": "chip fn",
        "edit": {
         "id": "fan.then",
         "path": "action/targets",
@@ -4516,7 +4517,7 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Toilet fan",
-       "cls": "chip",
+       "cls": "chip fn",
        "edit": {
         "id": "fan.by_hand",
         "path": "action/targets",
@@ -4560,9 +4561,9 @@ window.RW_FIXTURE = {
       "light": "light.toilet_led",
       "name": "Toilet fan",
       "by_hand": true,
-      "auto_rise_by": 0,
+      "auto_rise_by": 8,
       "auto_within_s": 600,
-      "auto_level": 0,
+      "auto_level": 75,
       "margin": 5,
       "after_s": 900,
       "max_s": 3600,
@@ -4626,9 +4627,9 @@ window.RW_FIXTURE = {
     "humidity": null,
     "light": "light.toilet_led",
     "by_hand": true,
-    "auto_rise_by": 0,
+    "auto_rise_by": 8,
     "auto_within_s": 600,
-    "auto_level": 0,
+    "auto_level": 75,
     "margin": 5,
     "after_s": 900,
     "max_s": 3600,
@@ -4812,12 +4813,13 @@ window.RW_FIXTURE = {
        "cls": "w"
       },
       {
-       "text": "regular",
-       "cls": "chip lt"
-      },
-      {
-       "text": "dimmable",
-       "cls": "chip lt"
+       "text": "Toilet LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "motion.presence",
+        "path": "settings/lights",
+        "kind": "period_lights"
+       }
       },
       {
        "text": "by time of day, off when nobody is seen by",
@@ -5088,12 +5090,13 @@ window.RW_FIXTURE = {
        "cls": "w"
       },
       {
-       "text": "regular",
-       "cls": "chip lt"
-      },
-      {
-       "text": "dimmable",
-       "cls": "chip lt"
+       "text": "Hallway LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "motion.presence",
+        "path": "settings/lights",
+        "kind": "period_lights"
+       }
       },
       {
        "text": "by time of day, off when nobody is seen by",
@@ -5370,12 +5373,13 @@ window.RW_FIXTURE = {
        "cls": "w"
       },
       {
-       "text": "regular",
-       "cls": "chip lt"
-      },
-      {
-       "text": "dimmable",
-       "cls": "chip lt"
+       "text": "Wardrobe LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "motion.presence",
+        "path": "settings/lights",
+        "kind": "period_lights"
+       }
       },
       {
        "text": "by time of day, off when nobody is seen by",
@@ -5995,12 +5999,13 @@ window.RW_FIXTURE = {
        "cls": "w"
       },
       {
-       "text": "regular",
-       "cls": "chip lt"
-      },
-      {
-       "text": "dimmable",
-       "cls": "chip lt"
+       "text": "Pantry Light",
+       "cls": "chip lt",
+       "edit": {
+        "id": "motion.presence",
+        "path": "settings/lights",
+        "kind": "period_lights"
+       }
       },
       {
        "text": "by time of day, off when nobody is seen by",
@@ -8760,6 +8765,7 @@ window.RW_FIXTURE = {
    "pause_s": 60,
    "guard": true,
    "guard_min": 20,
+   "silent_min": 120,
    "steps": [
     5,
     25,
@@ -8793,6 +8799,7 @@ window.RW_FIXTURE = {
     "roomwise/automation/enable": () => ({ ok: true }),
     "roomwise/automation/disable": () => ({ ok: true }),
     "roomwise/automation/save": () => ({ ok: true }),
+    "roomwise/automation/delete": () => ({ ok: true, ids: [] }),
     "roomwise/automation/create": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
     "roomwise/recipes": () => ({ tiles: F.recipes }),
     "roomwise/candidates": (m) => F.candidates[m.role],
@@ -8823,7 +8830,7 @@ window.RW_FIXTURE = {
   window.PREVIEW_HASS = {
     language: "en", themes: { darkMode: true }, user: { is_admin: true },
     config: { time_zone: "Europe/Kyiv" },
-    connection: { subscribeMessage: async (cb, msg) => {
+    connection: { addEventListener: () => {}, removeEventListener: () => {}, subscribeMessage: async (cb, msg) => {
       // switch/listen: a press on the wall a moment after the screen opens
       if (msg.type === "roomwise/switch/listen") { window.PREVIEW_CALLS.push(msg); setTimeout(() => cb({ button: "Top right", click: "single", at: "2026-12-10T23:10:00+00:00" }), 300); return () => {}; }
       window.__push = (patch) => cb({ ...data, ...(patch || {}) }); setTimeout(() => cb(data), 0); return () => {}; } },

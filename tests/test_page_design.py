@@ -374,3 +374,74 @@ def test_activity_talks_to_the_websocket():
     for here in ('type: "roomwise/activity", everything', "res.days", "res.foot", "e.sentence", "e.chain", "n.cls",
                  'aria-expanded="${open}"', 'class="logday"', 'class="logfoot"', "IntersectionObserver"):
         assert here in js, here
+
+
+# --- Final review fixes -------------------------------------------------------------------------
+
+def test_settings_and_steps_draft_from_a_fresh_read():   # I1: never from a cached detail
+    js = PAGE.read_text()
+    assert 'if (r.aid != null && (r.part === "Settings" || r.part === "Steps")) delete this._details[r.aid];' in js
+
+
+def test_steps_rows_change_kind_and_presence_lights():   # I2
+    js = PAGE.read_text()
+    for here in ('["state", "Something turns on or off"], ["time", "A time of day"], ["ha_start", "Home Assistant starts"]',
+                 '["period", "A time of day"], ["state", "Something is on or off"], ["numeric", "A value is above or below"]',
+                 '["light_on", "Lights on"], ["light_off", "Lights off"], ["turn_on", "Turn on"], ["turn_off", "Turn off"]',
+                 '["toggle", "Toggle"], ["notify", "Tell someone"], ["gentle_open", "Open curtains gently"], ["gentle_close", "Close curtains gently"]',
+                 'this._kindEditor(e.id, path, done)', 'e.kind === "period_lights"', "this._periodLights(path)",
+                 'aria-label="${esc(st.kw)}: what kind of step"', "button.kw{width:100%;padding:0;border:0;cursor:pointer}",
+                 '["BLOCK · Button clicks", "a wall switch’s clicks: the Wall switch recipe sets them", "wall_switch"]',
+                 'if (kind === "wall_switch") { this._go("#new/wall_switch"); return; }',
+                 '/triggers/0/at" data-text', '`${path}/action/params/message`'):
+        assert here in js, here
+
+
+def test_settings_delete():   # I3
+    js = PAGE.read_text()
+    for here in ('type: "roomwise/automation/delete", automation_id: d.id, import_again: again',
+                 "this._deleteSection(d)", ">Delete automation</button>",
+                 "<b>Delete ${esc(d.name)}?</b> It is switched off first; the old automation stays as it is.",
+                 ">Switch off, turn the old one on</button>", ">Delete, import the old one again</button>",
+                 'class="confirm-row" role="alertdialog" aria-label="Delete"', 'this._go("#automations")'):
+        assert here in js, here
+
+
+def test_settings_name_room_and_own_steps():   # I4
+    js = PAGE.read_text()
+    for here in ("this._nameSection({ room: true })", "(d.recipe_id && this._recipeForm(d.recipe_id, { detail: d })) || own()",
+                 "area_id: d.area_id ?? null, form", "{ area_id: d.area_id ?? null }", 'if (key === "name" || key === "area_id") return key;',
+                 '<div>Where</div><div class="flt" role="group" aria-label="Area"'):
+        assert here in js, here
+
+
+def test_subscription_ending_is_followed():   # I5
+    js = PAGE.read_text()
+    for here in ("if (data && data.closed) { this._reconnect(UNLOADED, 5000); return; }",
+                 'this._hass.connection.addEventListener?.("ready", this._onReady)',
+                 'removeEventListener?.("ready", this._onReady)', "if (ev && ev.closed) { this._stopListen(); return; }"):
+        assert here in js, here
+
+
+def test_fan_humidity_needs_a_sensor_and_off_shows_its_values():   # I6
+    js = PAGE.read_text()
+    for here in ("const humOn = !!f.humidity && !!(Number(f.auto_rise_by) || Number(f.auto_level));",
+                 'if (!f.humidity) { this._openPick("form/humidity", "humidity", false); return; }',
+                 "const v = raw == null || (zeroOff && Number(raw) === 0) ? fallback : raw;",
+                 "fallback: was.level, zeroOff: !humOn"):
+        assert here in js, here
+    fixture = (ROOT / "tools/preview/make_fixture.py").read_text()
+    assert '"auto_rise_by": 0' not in fixture
+
+
+def test_final_minors():
+    js = PAGE.read_text()
+    for here in ('<small>${esc(l.dir)}',                                         # M10
+                 'inputmode="numeric" pattern="([01]\\\\d|2[0-3]):[0-5]\\\\d" placeholder="23:00"',  # M2
+                 "Made, switched off; its own settings weren’t saved: ${why}",  # M3
+                 "for (const entity of Object.keys(was)) if (!(entity in now)) delete lights[entity];",  # M4
+                 '''e.target?.matches?.('[role="button"][data-act]')''',      # M6
+                 '"house/silent_min", "min"'):
+        assert here in js, here
+    assert 'type="time"' not in js
+    assert "hint: `Only one end saw someone: off after" not in js   # M8

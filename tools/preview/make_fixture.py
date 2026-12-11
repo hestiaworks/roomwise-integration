@@ -122,8 +122,7 @@ def automations():
             "dev2|Bottom": {"single": {"do": "toggle", "targets": ["light.bath_led", "light.mirror_led"]},
                             "double": {"do": "step", "light": "light.bath_led"}},
             "dev2|Right": {"single": {"do": "toggle", "targets": ["switch.bath_fan"]}}}}, "bathroom")
-    toilet = made("fan", "Toilet fan", {"fan": "switch.toilet_fan", "light": "light.toilet_led",
-                                        "auto_rise_by": 0, "auto_level": 0}, "toilet")
+    toilet = made("fan", "Toilet fan", {"fan": "switch.toilet_fan", "light": "light.toilet_led"}, "toilet")
     toilet_light = presence("Toilet light", "binary_sensor.toilet", "light.toilet_led", "toilet")
     hallway = presence("Hallway light", "binary_sensor.stairs_top", "light.hallway_led", "hallway")
     wardrobe = presence("Wardrobe light", "binary_sensor.wardrobe", "light.wardrobe_led", "wardrobe",
@@ -314,6 +313,7 @@ FIXTURE_HASS = """(() => {
     "roomwise/automation/enable": () => ({ ok: true }),
     "roomwise/automation/disable": () => ({ ok: true }),
     "roomwise/automation/save": () => ({ ok: true }),
+    "roomwise/automation/delete": () => ({ ok: true, ids: [] }),
     "roomwise/automation/create": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
     "roomwise/recipes": () => ({ tiles: F.recipes }),
     "roomwise/candidates": (m) => F.candidates[m.role],
@@ -344,7 +344,7 @@ FIXTURE_HASS = """(() => {
   window.PREVIEW_HASS = {
     language: "en", themes: { darkMode: true }, user: { is_admin: true },
     config: { time_zone: "Europe/Kyiv" },
-    connection: { subscribeMessage: async (cb, msg) => {
+    connection: { addEventListener: () => {}, removeEventListener: () => {}, subscribeMessage: async (cb, msg) => {
       // switch/listen: a press on the wall a moment after the screen opens
       if (msg.type === "roomwise/switch/listen") { window.PREVIEW_CALLS.push(msg); setTimeout(() => cb({ button: "Top right", click: "single", at: "2026-12-10T23:10:00+00:00" }), 300); return () => {}; }
       window.__push = (patch) => cb({ ...data, ...(patch || {}) }); setTimeout(() => cb(data), 0); return () => {}; } },

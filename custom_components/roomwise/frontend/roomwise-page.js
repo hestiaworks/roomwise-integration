@@ -354,6 +354,7 @@ section{min-width:0}
 .kw.then{background:var(--wash);color:var(--accent-ink)}
 .kw.blk{background:var(--raised);color:var(--c-blk);box-shadow:inset 3px 0 0 var(--c-blk)}
 .kw.br{background:transparent;border:1px solid var(--line);color:var(--ink);letter-spacing:.02em;font-size:12px}
+button.kw{width:100%;padding:0;border:0;cursor:pointer}
 .say{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font:400 14px/30px Barlow;min-width:0}
 .say .w{color:var(--muted)}
 .say b{font-weight:600}
@@ -824,7 +825,14 @@ const ADD_MORE = [
   ["BLOCK · Appliance finished", "a washer or dryer started and finished: tell someone", "appliance_cycle"],
   ["BLOCK · Recovery", "power-cycle a device that looks stuck", "power_cycle"],
   ["BLOCK · Countdown", "done a while after something happens", "countdown"],
+  ["BLOCK · Button clicks", "a wall switch’s clicks: the Wall switch recipe sets them", "wall_switch"],
 ];
+// A WHEN, IF or THEN row's kind, picked by clicking its keyword: [id, words].
+const WHEN_KINDS = [["state", "Something turns on or off"], ["time", "A time of day"], ["ha_start", "Home Assistant starts"]];
+const IF_KINDS = [["period", "A time of day"], ["state", "Something is on or off"], ["numeric", "A value is above or below"]];
+const THEN_KINDS = [["light_on", "Lights on"], ["light_off", "Lights off"], ["turn_on", "Turn on"], ["turn_off", "Turn off"],
+  ["toggle", "Toggle"], ["notify", "Tell someone"], ["gentle_open", "Open curtains gently"], ["gentle_close", "Close curtains gently"]];
+const ON_OFF = [["on", "on"], ["off", "off"]];
 // A new row of each kind, as "+ Add a step" puts it in (the dashed chips are filled in next).
 const NEW_ROWS = {
   when: { kind: "when", triggers: [{ kind: "state", to: "on" }] },
@@ -937,6 +945,10 @@ class RoomwisePage extends HTMLElement {
     });
     this._root.addEventListener("pointerdown", (e) => { if (e.target.closest(".sb[data-sb]")) this._holdStart(e); });
     for (const ev of ["pointerup", "pointercancel", "pointerleave"]) this._root.addEventListener(ev, () => this._holdStop());
+    // a role=button (a curtain chip, a step chip, a click row) works from the keyboard too
+    this._root.addEventListener("keydown", (e) => {
+      if ((e.key === "Enter" || e.key === " ") && e.target?.matches?.('[role="button"][data-act]')) { e.preventDefault(); e.target.click(); }
+    });
     this._root.addEventListener("input", (e) => this._input(e));
     this._root.addEventListener("change", (e) => this._input(e));
     // Steps: a row dragged by its grip ⋮⋮ (a desk; on a phone ↑ ↓ move it)
@@ -996,11 +1008,20 @@ class RoomwisePage extends HTMLElement {
     this._stopListen?.();
     if (this._unsub) this._unsub.then((u) => u()).catch(() => {});
     this._unsub = null;
+    if (this._onReady) this._hass?.connection?.removeEventListener?.("ready", this._onReady);
+    this._onReady = null;
   }
 
   _connect() {
     if (this._unsub) return;
+    // Home Assistant back after a restart or a lost connection: subscribe again, read the screen again.
+    if (!this._onReady) {
+      this._onReady = () => this._reconnect();
+      this._hass.connection.addEventListener?.("ready", this._onReady);
+    }
     this._unsub = this._hass.connection.subscribeMessage((data) => {
+      // Roomwise is unloading: its last word. Ask again in a while, as when it wasn't loaded.
+      if (data && data.closed) { this._reconnect(UNLOADED, 5000); return; }
       this._data = data;
       this._settle();
       if (this._error === LOST || this._error === UNLOADED) this._error = null;
@@ -1018,11 +1039,27 @@ class RoomwisePage extends HTMLElement {
     this._loadRoute();
   }
 
+  /** The subscription is over (Roomwise unloaded, or Home Assistant reconnected): drop it, forget
+   * what was read, and subscribe again (after `wait` ms; at once when the connection is back). */
+  _reconnect(error = null, wait = 0) {
+    const old = this._unsub;
+    this._unsub = null;
+    if (old) old.then((u) => u()).catch(() => {});
+    this._stopListen?.();
+    this._details = {};
+    this._house = null;
+    if (error) this._error = error;
+    clearTimeout(this._retry);
+    this._render();
+    if (!this.isConnected) return;
+    if (wait) this._retry = setTimeout(() => this._connect(), wait); else this._connect();
+  }
+
   /** What the screen just opened needs that the subscription doesn't carry. */
   _loadRoute() {
     const r = this._s.route;
     if (!this._hass) return;
-    if (r.aid != null) { this._loadDetail(); if (r.part === "Settings" && !this._house) this._loadHouse(); }
+    if (r.aid != null) { this._loadDetail(); if (r.part === "Settings") { this._loadAreas(); if (!this._house) this._loadHouse(); } }
     if (r.top === "New") { this._loadRecipes(); this._loadAreas(); }
     if (r.top === "Settings" && r.aid == null) this._loadHouse();
     if (r.top === "Activity" && r.aid == null) { this._act.shown = 2; this._loadActivity(); }
@@ -1113,6 +1150,10 @@ class RoomwisePage extends HTMLElement {
     this._error = null;
     this._pick = null;
     this._dd = null;
+    this._confirmDel = false;
+    // Settings and Steps are drafted from a fresh read only: a cached detail may predate a quick
+    // change, another tab's save, or Steps saved here, and a draft made from it would save over them.
+    if (r.aid != null && (r.part === "Settings" || r.part === "Steps")) delete this._details[r.aid];
     this._loadRoute();
     this._render();
     this.scrollTop = 0;
@@ -1587,7 +1628,7 @@ class RoomwisePage extends HTMLElement {
     const up = l.dir === "up";
     return `<div class="pass" role="img" aria-label="${esc(aria)}">
           <div class="pend"><b>${end(l.first.end)} · ${esc(l.first.name)}</b><small>saw someone ${esc(l.first.at)}${l.first.end === "bottom" ? esc(away) : ""}</small></div>
-          <div class="parrow"${up ? ' style="color:var(--c-up)"' : ""}><span>${up ? "↑" : "↓"}</span><small>${l.dir}${s ? ` · ${s}` : ""}</small></div>
+          <div class="parrow"${up ? ' style="color:var(--c-up)"' : ""}><span>${up ? "↑" : "↓"}</span><small>${esc(l.dir)}${s ? ` · ${s}` : ""}</small></div>
           <div class="pend"><b>${end(l.second.end)} · ${esc(l.second.name)}</b><small>${esc(l.second.at)}${l.second.end === "bottom" ? esc(away) : ""}</small></div>
         </div>`;
   }
@@ -1629,7 +1670,41 @@ class RoomwisePage extends HTMLElement {
   /** An automation's Settings: its recipe's form (Task 36). */
   _aSettings(d) {
     if (!this._draft || this._editFor !== `a:${d.id}`) return "<main></main>";
-    return `<main>${this._recipeForm(d.recipe_id, { detail: d })}</main>`;
+    // Your own steps (or a recipe's steps made its own): its own times of day; the rows are Steps.
+    const own = () => {
+      const periods = this._periodsLine();
+      return `${periods.form}<section><div class="sl">Steps <span class="est">— what it does</span></div><div class="band"><div class="does" style="padding:14px 20px"><div class="say ro">${partsHtml(d.does)}</div></div><div class="row"><div class="grow small">${periods.line}</div><button type="button" class="btn sm" data-act="go" data-v="${esc(hashOf({ aid: d.id, part: "Steps" }))}">Steps</button></div></div></section>${this._replaces([], { detail: d })}`;
+    };
+    const form = (d.recipe_id && this._recipeForm(d.recipe_id, { detail: d })) || own();
+    return `<main>${this._nameSection({ room: true })}${form}${this._deleteSection(d)}</main>`;
+  }
+
+  /** The foot of every automation's Settings: Delete, asked first in a confirm-row. */
+  _deleteSection(d) {
+    const ask = this._confirmDel;
+    const busy = this._s.busy === d.id ? " disabled" : "";
+    const back = d.on && d.old ? `<button type="button" class="btn sm"${busy} ${this._on(() => this._switch(d.id, false, true).then(() => this._loadDetail()))}>Switch off, turn the old one on</button>` : "";
+    const again = d.old ? `<button type="button" class="btn sm"${busy} ${this._on(() => this._delete(d, true))}>Delete, import the old one again</button>` : "";
+    const confirm = ask ? `<div class="confirm-row" role="alertdialog" aria-label="Delete"><span class="grow"><b>Delete ${esc(d.name)}?</b> It is switched off first; the old automation stays as it is.${
+      d.on && d.old ? ` To run “${esc(d.old)}” again, switch this off with “turn the old one on” first.` : ""}</span><button type="button" class="btn sm quiet" ${this._on(() => { this._confirmDel = false; this._render(); })}>Cancel</button>${back}${again}<button type="button" class="btn sm primary"${busy} ${this._on(() => this._delete(d, false))}>Delete</button></div>` : "";
+    return `<section><div class="band"><div class="row"><div class="grow small">Deleting it can’t be undone.</div><button type="button" class="btn sm" aria-expanded="${!!ask}" ${this._on(() => { this._confirmDel = !ask; this._render(); })}>Delete automation</button></div>${confirm}</div></section>`;
+  }
+
+  /** automation/delete; with `again`, the old automation it came from is imported again (switched off). */
+  async _delete(d, again) {
+    this._s.busy = d.id;
+    this._render();
+    const res = await this._ws({ type: "roomwise/automation/delete", automation_id: d.id, import_again: again });
+    this._s.busy = null;
+    if (!res) { this._render(); return; }  // refused: its words are in the notice
+    this._confirmDel = false;
+    this._draft = null;
+    this._editFor = null;
+    delete this._details[d.id];
+    this._s.open = (res.ids || [])[0] || null;
+    this._s.area = "All";
+    this._s.run = false;
+    this._go("#automations");
   }
 
   // ---- Steps: the rows, editable ------------------------------------------------------------------
@@ -1645,7 +1720,7 @@ class RoomwisePage extends HTMLElement {
     if (!this._draft || !Array.isArray(this._draft.rows) || !this._stepsDraft()) return "<main></main>";
     const steps = this._stepsNow(d);
     const banner = d && d.recipe_id ? `<div class="confirm-row" style="box-shadow:none;border:1px solid var(--line)"><span class="grow">${esc(d.recipe_note)}</span></div>` : "";
-    const name = d ? "" : `<section><div class="sl">Name</div><div class="band"><div class="form"><div class="field"><span class="fl">Name</span><div class="inpu"><input class="inp" data-field="name" data-text value="${esc(this._draft.name)}" aria-label="Name" style="width:100%">${ferrHtml(this._fieldErrFor("name"))}</div></div></div></div></section>`;
+    const name = d ? "" : this._nameSection();
     const top = this._rowErrors?.[""] ? `<div class="blkset" role="alert" style="grid-column:auto">${ferrHtml(this._rowErrors[""])}</div>` : "";
     const blockOf = (st) => (st.at ? st.at.split("/")[0] : st.kw === "BLOCK" ? st.ids[0] : null);
     let rows = "";
@@ -1673,7 +1748,14 @@ class RoomwisePage extends HTMLElement {
       : `<span class="${esc(p.cls)}">${esc(p.text)}</span>`)).join("");
     const ib = (label, sym, f, off) => `<button type="button" class="ib" aria-label="${label}"${off ? " disabled" : ` ${this._on(f)}`}>${sym}</button>`;
     const err = st.ids.map((id) => this._rowErrors?.[id]).filter(Boolean).join(" ");
-    return `<div class="rwr${st.ind ? " ind" : ""}" data-step="${esc(key)}" data-at="${esc(st.at)}"><span class="grip" aria-hidden="true"${st.ind ? "" : ' draggable="true"'}>${st.ind ? "" : "⋮⋮"}</span><span class="${esc(st.kw_cls)}">${esc(st.kw)}</span><div class="say">${parts}</div><span class="ibs">${
+    // a WHEN, IF or THEN keyword opens what kind of step it is
+    // (a step can carry more than one row: a THEN with the IF it reads as one; the keyword's own row)
+    const row = st.ids.map((id) => this._findRow(id)).find((x) => x && x.kind === String(st.kw).toLowerCase()) || null;
+    const kindOpen = this._chipEdit?.step === key && this._chipEdit.edit.kind === "row";
+    const kw = row && ["when", "if", "then"].includes(row.kind)
+      ? `<button type="button" class="${esc(st.kw_cls)}" aria-label="${esc(st.kw)}: what kind of step" aria-expanded="${kindOpen}" ${this._on(() => this._openKind(key, row.id))}>${esc(st.kw)}</button>`
+      : `<span class="${esc(st.kw_cls)}">${esc(st.kw)}</span>`;
+    return `<div class="rwr${st.ind ? " ind" : ""}" data-step="${esc(key)}" data-at="${esc(st.at)}"><span class="grip" aria-hidden="true"${st.ind ? "" : ' draggable="true"'}>${st.ind ? "" : "⋮⋮"}</span>${kw}<div class="say">${parts}</div><span class="ibs">${
       ib("Move up", "↑", () => this._moveStep(st, -1), k <= 0)}${ib("Move down", "↓", () => this._moveStep(st, 1), k < 0 || k >= units.length - 1)}${ib("Remove", "✕", () => this._removeStep(st))}</span>${
       st.note ? `<div class="blkset">${esc(st.note)}</div>` : ""}${this._chipEditor(key)}${err ? `<div class="blkset" role="alert">${ferrHtml(err)}</div>` : ""}</div>`;
   }
@@ -1792,6 +1874,7 @@ class RoomwisePage extends HTMLElement {
 
   _addStep(kind) {
     if (kind === "more") { this._addMore = true; this._render(); return; }
+    if (kind === "wall_switch") { this._go("#new/wall_switch"); return; }
     this._draft.rows.push(this._newRow(kind));
     this._addOpen = false;
     this._addMore = false;
@@ -1815,6 +1898,73 @@ class RoomwisePage extends HTMLElement {
     this._render();
   }
 
+  _openKind(stepKey, id) {
+    const path = this._rowPath(id);
+    if (!path) return;
+    const same = this._chipEdit?.step === stepKey && this._chipEdit.edit.kind === "row";
+    this._chipEdit = same ? null : { step: stepKey, path, edit: { kind: "row", id } };
+    this._pick = null;
+    this._dd = null;
+    this._render();
+  }
+
+  /** What kind a WHEN, IF or THEN row is, and what that kind needs that has no chip: a trigger's
+   * on or off, a time of day, a condition's on or off and above or below, a message. */
+  _kindEditor(id, path, done) {
+    const row = this._findRow(id);
+    if (!row) return "";
+    const dd = (key, list, cur, set, aria) => this._ddHtml(`dd:${path}/${key}`, (list.find(([k]) => k === cur) || [null, "Something else"])[1],
+      list.map(([k, label]) => ({ label, on: k === cur, pick: () => { set(k); this._previewSteps(); } })), aria);
+    let main = "", more = "";
+    if (row.kind === "when") {
+      const t = (row.triggers || [])[0] || {};
+      main = dd("kind", WHEN_KINDS, t.kind, (k) => {
+        if (k === t.kind) return;
+        const next = k === "state" ? { kind: "state", to: "on" } : k === "time" ? { kind: "time", at: "07:00" } : { kind: "ha_start", wait_min: 0 };
+        row.triggers = [next, ...(row.triggers || []).slice(1)];
+      }, "What kind of WHEN");
+      if (t.kind === "state") {
+        const to = t.to === "on" || t.to === true ? "on" : t.to === "off" || t.to === false ? "off" : null;
+        more = dd("to", [...ON_OFF.map(([k]) => [k, `turns ${k}`]), [null, "changes"]], to, (k) => { if (k == null) delete t.to; else t.to = k; }, "Turns on or off");
+      } else if (t.kind === "time") {
+        more = `<input class="inp" data-field="${esc(path)}/triggers/0/at" data-text value="${esc(t.at || "")}" inputmode="numeric" placeholder="07:00" aria-label="At, as 07:00" style="width:72px">`;
+      }
+    } else if (row.kind === "if") {
+      const c = row.condition || {};
+      const keep = c.entity ? { entity: c.entity } : {};
+      main = dd("kind", IF_KINDS, c.kind, (k) => {
+        if (k === c.kind) return;
+        row.condition = k === "period" ? { kind: "period", periods: ["evening", "night"] } : k === "state" ? { kind: "state", ...keep, is: "on" } : { kind: "numeric", ...keep, above: 0 };
+      }, "What kind of IF");
+      if (c.kind === "state") {
+        more = dd("is", ON_OFF.map(([k]) => [k, `is ${k}`]), c.is === true ? "on" : c.is === false ? "off" : c.is, (k) => { c.is = k; }, "Is on or off");
+      } else if (c.kind === "numeric") {
+        const side = c.above != null ? "above" : "below";
+        more = dd("side", [["above", "above"], ["below", "below"]], side, (k) => {
+          if (k === side) return;
+          c[k] = c[side] ?? 0;
+          delete c[side];
+        }, "Above or below");
+      }
+    } else if (row.kind === "then") {
+      const a = row.action || {};
+      const cur = a.kind === "gentle" ? `gentle_${a.params?.to === "close" ? "close" : "open"}` : a.kind;
+      const family = (k) => (k === "notify" ? "notify" : k.startsWith("gentle") ? "gentle" : "switch");
+      main = dd("kind", THEN_KINDS, cur, (k) => {
+        if (k === cur) return;
+        const targets = family(k) === family(cur || "light_on") ? a.targets || [] : [];
+        const timing = family(k) === "switch" ? { ...(a.after_s ? { after_s: a.after_s } : {}), ...(a.for_s ? { for_s: a.for_s } : {}) } : {};
+        if (k.startsWith("gentle")) row.action = { kind: "gentle", targets, params: { to: k === "gentle_close" ? "close" : "open" } };
+        else if (k === "notify") row.action = { kind: "notify", targets, params: { title: "Roomwise", message: "" } };
+        else row.action = { kind: k, targets, ...timing, ...(k === "light_on" && a.kind === "light_on" && a.brightness != null ? { brightness: a.brightness } : {}) };
+      }, "What kind of THEN");
+      if (a.kind === "notify") {
+        more = `<div class="form" style="padding:8px 0 0;width:100%">${this._textField("Title", `${path}/action/params/title`)}${this._textField("Message", `${path}/action/params/message`)}</div>`;
+      }
+    }
+    return `<div class="inpu" style="flex-wrap:wrap">${main}${more}${done}</div>`;
+  }
+
   _chipEditor(stepKey) {
     const ce = this._chipEdit;
     if (!ce || ce.step !== stepKey) return "";
@@ -1828,6 +1978,10 @@ class RoomwisePage extends HTMLElement {
       body = this._chipList(path, list, (v) => { setAt(this._draft, path, v); this._stepsChanged(); }, { cls: e.role === "light" ? "lt" : "", adds: [{ role: e.role || "light", label: "+ add" }] }) + `<div style="margin-top:8px">${done}</div>`;
     } else if (e.kind === "number") {
       body = `<div class="inpu">${this._num(path, { label: "Value", scale: e.scale || 1, min: e.min === undefined ? 0 : e.min, max: e.max ?? null, int: e.int !== false })}<span class="small">${esc(e.unit || "")}</span>${done}</div>`;
+    } else if (e.kind === "row") {
+      body = this._kindEditor(e.id, path, done);
+    } else if (e.kind === "period_lights") {
+      body = `${this._periodLights(path)}<div style="margin-top:8px">${done}</div>`;
     } else if (e.kind === "periods") {
       const cur = getAt(this._draft, path) || [];
       body = `<div class="flt" role="group" aria-label="Time of day">${PERIOD_NAMES.map((p) => `<button type="button" class="fbtn${cur.includes(p) ? " on" : ""}" aria-pressed="${cur.includes(p)}" ${this._on(() => {
@@ -1950,7 +2104,7 @@ class RoomwisePage extends HTMLElement {
     ];
     const seed = getAt(this._draft, path) == null ? ` data-seed="${esc(path)}" data-seedv="${esc(JSON.stringify(st))}"` : "";
     const more = st.kind === "fixed"
-      ? `<div class="inpu"><input class="inp" type="time" data-field="${esc(path)}/time"${seed} value="${esc(st.time)}" aria-label="${esc(label)}, time"></div>`
+      ? `<div class="inpu"><input class="inp" data-text inputmode="numeric" pattern="([01]\\d|2[0-3]):[0-5]\\d" placeholder="23:00" data-field="${esc(path)}/time"${seed} value="${esc(st.time)}" aria-label="${esc(label)}, time, as 23:00" style="width:72px"></div>`
       : off ? `<div class="inpu">${this._num(`${path}/offset_min`, { label: `${label}, minutes after (less than 0: before)`, min: -240, max: 240, step: 5, fallback: off }).replace("<input ", `<input${seed} `)}<span class="small">min after</span></div>` : "";
     return `<div class="field"><span class="fl">${esc(label)}</span>${this._ddHtml(`dd:${path}`, word, opts, label)}${more}</div>`;
   }
@@ -2018,7 +2172,7 @@ class RoomwisePage extends HTMLElement {
         <div class="row tall"><div class="grow"><div>Lights</div>${this._chips("form/lights", { cls: "lt", role: "light", add: "+ light" })}</div></div>
         <div class="form">
           ${evNight}
-          ${this._numField("Off after you’ve left", "form/off_after_s", "s", { aria: "Off after you have left, seconds", hint: `Only one end saw someone: off after ${esc(g(f.one_end_s))} s.` })}
+          ${this._numField("Off after you’ve left", "form/off_after_s", "s", { aria: "Off after you have left, seconds" })}
           ${this._numField("Only one end saw someone: off after", "form/one_end_s", "s", { aria: "Only one end saw someone: off after, seconds" })}
         </div></div></section>
       <section><div class="sl">Going down <span class="est">— also a light on the 1st floor</span></div><div class="band">
@@ -2036,17 +2190,21 @@ class RoomwisePage extends HTMLElement {
   _fanForm(ctx) {
     const f = this._draft.form;
     const room = (ctx.detail?.room || this._areaList().find((a) => a.id === this._draft.area_id)?.name || "room").toLowerCase();
-    const humOn = !!(Number(f.auto_rise_by) || Number(f.auto_level));
+    // On only with a humidity sensor: without one the recipe has nothing to watch. Off is stored as
+    // 0 and 0; the dimmed steppers show what it would be (the values from before, else 8 and 75).
+    const humOn = !!f.humidity && !!(Number(f.auto_rise_by) || Number(f.auto_level));
+    const was = { by: Number(this._humWas?.by) || Number(f.auto_rise_by) || 8, level: Number(this._humWas?.level) || Number(f.auto_level) || 75 };
     const flipHum = () => {
-      if (humOn) { this._humWas = { by: f.auto_rise_by, level: f.auto_level }; f.auto_rise_by = 0; f.auto_level = 0; }
-      else { f.auto_rise_by = this._humWas?.by || 8; f.auto_level = this._humWas?.level || 75; }
+      if (humOn) { this._humWas = { by: f.auto_rise_by, level: f.auto_level }; f.auto_rise_by = 0; f.auto_level = 0; this._render(); return; }
+      f.auto_rise_by = was.by; f.auto_level = was.level;
+      if (!f.humidity) { this._openPick("form/humidity", "humidity", false); return; }
       this._render();
     };
     const humNote = humOn || f.humidity ? "A bath or shower. The humidity from before the rise is remembered."
       : `Off here: the ${room}’s sensor reports humidity too rarely to tell a rise.`;
     const dimHum = humOn ? "form" : "form dim";
-    const rise = (byPath, inPath, byFall, inFall, aria) => this._field(aria[0],
-      `${this._num(byPath, { label: `${aria[0]}, percent`, fallback: byFall })}<span class="small">% within</span>${this._num(inPath, { label: "Within, minutes", scale: 60, min: 1, fallback: inFall })}<span class="small">min</span>`, { path: byPath, hint: aria[1] });
+    const rise = (byPath, inPath, byFall, inFall, aria, zeroOff = false) => this._field(aria[0],
+      `${this._num(byPath, { label: `${aria[0]}, percent`, fallback: byFall, zeroOff })}<span class="small">% within</span>${this._num(inPath, { label: "Within, minutes", scale: 60, min: 1, fallback: inFall })}<span class="small">min</span>`, { path: byPath, hint: aria[1] });
     const start = f.start_event;
     const startDd = this._ddHtml("dd:start", start ? `${this._name(start.entity)} goes off` : "The light goes off", [
       { label: "The light goes off", on: !start, pick: () => { f.start_event = null; } },
@@ -2065,8 +2223,8 @@ class RoomwisePage extends HTMLElement {
         ${this._togRow("By hand", "The wall switch or the fan itself. Roomwise then only decides when to turn it off.", f.by_hand !== false, () => { f.by_hand = f.by_hand === false; this._render(); }, "Turn on by hand")}
         ${this._togRow("Automatically when the humidity rises", esc(humNote), humOn, flipHum, "Turn on when the humidity rises")}
         <div class="${dimHum}">
-          ${rise("form/auto_rise_by", "form/auto_within_s", 8, 600, ["Rises by", ""])}
-          ${this._numField("Or reaches", "form/auto_level", "%", { aria: "Or reaches, percent", max: 100, hint: "Either can be off: set it to 0." })}
+          ${rise("form/auto_rise_by", "form/auto_within_s", was.by, 600, ["Rises by", ""], !humOn)}
+          ${this._numField("Or reaches", "form/auto_level", "%", { aria: "Or reaches, percent", max: 100, fallback: was.level, zeroOff: !humOn, hint: "Either can be off: set it to 0." })}
         </div></div></section>
       <section><div class="sl">Turn off <span class="est">— the rule depends on how it came on</span></div><div class="band">
         <div class="row tall"><div class="grow"><div>After a humidity rise</div><div class="sub">Off when the humidity is back to where it was before, plus a margin — it never gets quite back.</div></div></div>
@@ -2075,7 +2233,7 @@ class RoomwisePage extends HTMLElement {
         <div class="form">
           ${this._numField("After the light goes off", "form/after_s", "min", { aria: "After the light goes off, minutes", scale: 60, hint: "Light never on: counted from when the fan started. Light on again: the countdown waits." })}
           ${this._numField("At most, whatever the rule", "form/max_s", "min", { aria: "At most, minutes", scale: 60, min: 1, step: 5, hint: "So a light left on can’t run the fan for ever." })}
-          ${rise("form/handover_by", "form/handover_within_s", f.auto_rise_by || 8, f.auto_within_s || 600, ["Counts as a real rise from", "That hands over to the humidity rule. Smaller changes, like a person in a small room, are ignored. Same as the automatic-on rise unless changed."])}
+          ${rise("form/handover_by", "form/handover_within_s", was.by, f.auto_within_s || 600, ["Counts as a real rise from", "That hands over to the humidity rule. Smaller changes, like a person in a small room, are ignored. Same as the automatic-on rise unless changed."])}
           ${this._field("Count down from", startDd, { extra: this._pickerFor("form/start_event") })}
           ${this._field("The light on again", backDd)}
         </div></div></section>
@@ -2209,6 +2367,8 @@ class RoomwisePage extends HTMLElement {
     this._listenFor = want;
     this._listens = ids.map((device_id) => {
       const p = this._hass.connection.subscribeMessage((ev) => {
+        // Roomwise unloading: listen again once the screen is drawn after it is back
+        if (ev && ev.closed) { this._stopListen(); return; }
         const key = `${device_id}|${ev.button}`;
         this._heard = { ...(this._heard || {}), [key]: ev.at };
         this._clkEdit = `${key}|${ev.click}`;
@@ -2402,6 +2562,7 @@ class RoomwisePage extends HTMLElement {
       <section><div class="sl">A sensor that stops talking</div><div class="band">
         <div class="row tall"><div class="grow"><div>Treat it as nobody there</div><div class="sub">A sensor that says “someone is here” but sends nothing at all for this long is stuck: its lights go off and it shows under Problems.</div></div>${tog("guard", "Treat it as nobody there", "Treat a silent sensor as nobody there")}</div>
         <div class="${h.guard ? "form" : "form dim"}">${this._numField("Silent for", "house/guard_min", "min", { aria: "Silent for, minutes", min: 1 })}</div>
+        <div class="form">${this._numField("A humidity sensor shows under Problems after", "house/silent_min", "min", { aria: "A humidity sensor shows under Problems after, minutes", min: 1, step: 10, fallback: 120 })}</div>
       </div></section>
       <section><div class="sl">Dimmable lights on wall switches <span class="est">— a double click moves through these</span></div><div class="band">
         <div class="row tall"><div class="grow"><div>Steps</div>${this._stepsChips("house/steps", h.steps)}<div class="sub">2 to 6 steps. A switch or a light can have its own.</div></div></div>
@@ -2447,8 +2608,16 @@ class RoomwisePage extends HTMLElement {
   _draftScreen() {
     const rid = this._s.route.recipe;
     if (!this._draft || this._editFor !== `new:${rid}`) return this._recipes && !this._recipeName(rid) ? `<main><div class="quiet-line">There is no recipe ${esc(rid)}.</div></main>` : "<main></main>";
-    const name = `<section><div class="sl">Name</div><div class="band"><div class="form"><div class="field"><span class="fl">Name</span><div class="inpu"><input class="inp" data-field="name" data-text value="${esc(this._draft.name)}" aria-label="Name" style="width:100%">${ferrHtml(this._fieldErrFor("name"))}</div></div></div></div></section>`;
-    return `<main>${name}${this._recipeForm(rid, { isNew: true })}</main>`;
+    return `<main>${this._nameSection()}${this._recipeForm(rid, { isNew: true })}</main>`;
+  }
+
+  /** The Name section heading a draft; with `room`, the automation's area below it (Where). */
+  _nameSection({ room = false } = {}) {
+    const field = `<div class="form"><div class="field"><span class="fl">Name</span><div class="inpu"><input class="inp" data-field="name" data-text value="${esc(this._draft.name)}" aria-label="Name" style="width:100%">${ferrHtml(this._fieldErrFor("name"))}</div></div></div>`;
+    const cur = this._draft.area_id ?? null;
+    const where = room && this._cand.light ? `<div class="row tall"><div class="grow"><div>Where</div><div class="flt" role="group" aria-label="Area" style="margin-top:6px">${
+      this._areaList().map((a) => `<button type="button" class="fbtn${a.id === cur ? " on" : ""}" aria-pressed="${a.id === cur}" ${this._on(() => this._setDraft("area_id", a.id))}>${esc(a.name)}</button>`).join("")}</div>${ferrHtml(this._fieldErrFor("area_id"))}</div></div>` : "";
+    return `<section><div class="sl">Name</div><div class="band">${field}${where}</div></section>`;
   }
 
   // ---- drafts: an automation's Settings, a new one's, the house's --------------------------------
@@ -2513,7 +2682,7 @@ class RoomwisePage extends HTMLElement {
     if (!d) return null;
     const form = clone(d.form || {});
     for (const k of d.house_from || []) form[k] = null;
-    const draft = { name: d.name, form, overrides: clone(d.overrides || {}) };
+    const draft = { name: d.name, area_id: d.area_id ?? null, form, overrides: clone(d.overrides || {}) };
     // a wall switch's dimmable lights: their own steps and start-low are kept apart (house/get)
     if (d.recipe_id === "wall_switch") {
       if (!this._house) return null;
@@ -2563,7 +2732,7 @@ class RoomwisePage extends HTMLElement {
   }
 
   _formPath(key) {
-    if (key === "name") return "name";
+    if (key === "name" || key === "area_id") return key;
     const light = String(key).match(/^lights\.(.+)\.steps$/);
     if (light) return `lights/${light[1]}/steps`;
     return this._draft && this._draft.form && key in this._draft.form ? `form/${key}` : `overrides/${key}`;
@@ -2575,7 +2744,19 @@ class RoomwisePage extends HTMLElement {
     if (!res) return;
     if (res.errors) { this._showErrors(res.errors, (k) => this._formPath(k)); return; }
     // Its own times and house settings go in a second step: create takes the form only.
-    if (Object.keys(d.overrides || {}).length) await this._ws({ type: "roomwise/automation/save", automation_id: res.id, overrides: d.overrides });
+    if (Object.keys(d.overrides || {}).length) {
+      const more = await this._ws({ type: "roomwise/automation/save", automation_id: res.id, overrides: d.overrides });
+      if (!more || more.errors) {
+        // It exists now: a second Save here would make another one. Its own Settings take over.
+        const why = more?.errors ? Object.values(more.errors)[0] : this._error;
+        this._draft = null;
+        this._editFor = null;
+        this._go(hashOf({ aid: res.id, part: "Settings" }));
+        this._error = `Made, switched off; its own settings weren’t saved: ${why}`;
+        this._render();
+        return;
+      }
+    }
     this._draft = null;
     this._editFor = null;
     this._s.open = res.id;
@@ -2587,7 +2768,8 @@ class RoomwisePage extends HTMLElement {
   async _saveAutomation(id) {
     const d = this._draft;
     const hasForm = !!(this._details[id]?.fields || []).length;
-    const res = await this._ws({ type: "roomwise/automation/save", automation_id: id, name: d.name, overrides: d.overrides, ...(hasForm ? { form: d.form } : {}) });
+    const moved = (d.area_id ?? null) !== (this._settings.area_id ?? null) ? { area_id: d.area_id ?? null } : {};
+    const res = await this._ws({ type: "roomwise/automation/save", automation_id: id, name: d.name, overrides: d.overrides, ...moved, ...(hasForm ? { form: d.form } : {}) });
     if (!res) return;
     if (res.errors) { this._showErrors(res.errors, (k) => this._formPath(k)); return; }
     if (!(await this._saveLights())) return;
@@ -2608,7 +2790,12 @@ class RoomwisePage extends HTMLElement {
       if (!res) return false;
       if (res.errors) { this._showErrors(res.errors, () => `lights/${entity}/steps`); return false; }
     }
-    if (this._house) this._house.lights = { ...(this._house.lights || {}), ...clone(now) };
+    if (this._house) {
+      // a light set back to the switch's has no steps of its own any more
+      const lights = { ...(this._house.lights || {}) };
+      for (const entity of Object.keys(was)) if (!(entity in now)) delete lights[entity];
+      this._house.lights = { ...lights, ...clone(now) };
+    }
     return true;
   }
 
@@ -2635,9 +2822,10 @@ class RoomwisePage extends HTMLElement {
   }
 
   /** − / + around a number; the value is kept in the draft in its own unit (`scale` × what shows). */
-  _num(path, { label, scale = 1, step = 1, min = 0, max = null, int = true, fallback = null, nullable = false } = {}) {
+  _num(path, { label, scale = 1, step = 1, min = 0, max = null, int = true, fallback = null, nullable = false, zeroOff = false } = {}) {
     const raw = getAt(this._draft, path);
-    const v = raw == null ? fallback : raw;
+    // zeroOff: 0 means "off" here, and an off value shows what it would be (dimmed)
+    const v = raw == null || (zeroOff && Number(raw) === 0) ? fallback : raw;
     const shown = v == null ? "" : g(Number(v) / scale);
     const input = `<input class="inp" inputmode="decimal" data-field="${esc(path)}" data-scale="${scale}"${int ? ' data-int="1"' : ""}${nullable ? ' data-nullable="1"' : ""} value="${esc(shown)}" step="${step}"${min != null ? ` min="${min}"` : ""}${max != null ? ` max="${max}"` : ""} aria-label="${esc(label)}">`;
     return stepperHtml(input, { min, max, value: shown, err: this._fieldErrFor(path) });
