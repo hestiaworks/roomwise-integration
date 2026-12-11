@@ -142,7 +142,10 @@ def _if_parts(row: Row, names: Mapping[str, str]) -> list[Part]:
     if c is None:
         return []
     if c.kind == "period":
-        return [W("only in"), C(" or ".join(_words(p) for p in c.periods), "num")]
+        out = [W("it is")]
+        for i, period in enumerate(c.periods):
+            out += ([W("or")] if i else []) + [C(_words(period))]
+        return out
     if c.kind == "state" and c.entity:
         return [W("only if"), _chip(c.entity, names, "sn"), W("is"), C(_words(str(c.is_)))]
     if c.kind == "numeric" and c.entity:

@@ -61,9 +61,14 @@ def test_generic_with_period_condition():
             Row("i1", "if", condition=Condition("period", periods=("evening", "night"))),
             CUSTOM_TV_OFF.rows[1])
     _, l2 = generic(CUSTOM_TV_OFF, rows, NAMES)
-    assert l2 == "When *Living Room TV* turns off only in *evening or night* → *Living Room LED* off"
+    assert l2 == "When *Living Room TV* turns off it is *evening* or *night* → *Living Room LED* off"
 
 
 def test_unknown_entity_falls_back_to_id():
     r = Row("w1", "when", triggers=(Trigger("state", entity="sensor.x", to="on"),))
     assert [p.text for p in row_parts(r, {})] == ["sensor.x", "turns on"]
+
+
+def test_period_condition_chips_as_drawn():
+    parts = row_parts(Row("i1", "if", condition=Condition("period", periods=("evening", "night"))), NAMES)
+    assert parts == [W("it is"), C("evening"), W("or"), C("night")]
