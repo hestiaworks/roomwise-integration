@@ -507,11 +507,14 @@ class RoomwiseCoordinator:
             unsub()
 
     async def _plug_check(self, aid: str, row_id: str, spec, tries: int) -> None:
+        """One check of a plug a stop left in progress. The watch only ends when the plug reads
+        on (or the automation is switched on, removed, or Roomwise unloads): until then it is
+        rescheduled every 30 s — turning the plug on up to 5 times, then the ⚠️ notice once,
+        then checking quietly. While a replaced old automation is on and mid-cycle (its own
+        in-progress helper on), the plug is its own: the watch waits without acting."""
         a = self.config.automations.get(aid)
         if self._stopped or a is None or a.enabled:
             return  # unloaded, removed, or switched on again (its own hook took over)
-        if any((k := moving.KINDS.get(r.kind)) is not None and k.is_on(self.hass, r) for r in a.replaces):
-            return  # the old automation is on again: the plug is its own (it may be mid off-window)
         state = self.hass.states.get(spec.plug)
         if state is not None and state.state == "on":
             async with self._lock(aid):
@@ -525,6 +528,11 @@ class RoomwiseCoordinator:
                 await self.runtime.async_save_now()
             self._notify()
             return
+        old_on = any((k := moving.KINDS.get(r.kind)) is not None and k.is_on(self.hass, r) for r in a.replaces)
+        if old_on and recipes.recovery.old_cycling(
+                a, lambda e: (s.state if (s := self.hass.states.get(e)) is not None else None)):
+            self._plug_watch_next(aid, row_id, spec, tries)  # the old one's off window: wait
+            return
         now = dt_util.utcnow()
         if tries < PLUG_TRIES:
             did: list[LogLine] = []
@@ -533,6 +541,9 @@ class RoomwiseCoordinator:
             self._say_lines(a, lines or did)
             self._plug_watch_next(aid, row_id, spec, tries + 1)
             return
+        self._plug_watch_next(aid, row_id, spec, PLUG_TRIES + 1)  # keeps checking until it reads on
+        if tries > PLUG_TRIES:
+            return  # already told
         why = f"Tried {PLUG_TRIES} times, 30 s apart"
         self._say_lines(a, [LogLine(now, spec.line, why, f"{spec.line}: {why[:1].lower()}{why[1:]}.",
                                     (Link("blk", a.name, "stopped"), Link("light no", spec.plug, "off")), key=True)])

@@ -475,7 +475,8 @@ async def test_a_plug_that_never_switches_is_tried_5_times_then_notified(hass, f
     assert any(e.what == "Boiler failed to turn the plug back on" and e.key for e in entries)
     assert rt.coordinator.runtime.runs[aid].memory["recovery.block"]["in_progress"] is True
     await _tick(hass, freezer, T0 + m(10))
-    assert len(seen) == 6  # the watch is over
+    assert len(seen) == 6  # no more turn-ons: it only checks now
+    assert aid in rt.coordinator._plug_watches
 
 
 async def test_a_plug_that_switches_on_the_2nd_try_clears_in_progress(hass, freezer, boiler):
@@ -604,17 +605,56 @@ async def test_the_watch_carries_on_after_a_reload(hass, freezer, boiler):
     assert [c for c, _ in seen] == ["turn_off"] + ["turn_on"] * 6 and len(calls(hass, "notify", "send_message")) == 1
 
 
-async def test_the_watch_ends_while_the_old_automation_is_on(hass, freezer, boiler):
+async def test_rolled_back_to_the_old_one_the_watch_still_turns_the_plug_on(hass, freezer, boiler):
+    """The old automation on again but not cycling (its helper off) does not know the plug is off."""
     from custom_components.roomwise.moving import async_disable
+
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
+    hass.data[IGNORE_TURN_ONS] = 1
+    await async_disable(hass, rt.coordinator, aid, turn_old_on=True)
+    assert hass.states.get(OLD).state == "on"
+    await _tick(hass, freezer, T0 + m(5) + s(30))
+    assert [c for c, _ in seen] == ["turn_off", "turn_on", "turn_on"] and hass.states.get(PLUG).state == "on"
+    await _tick(hass, freezer, T0 + m(5) + s(60))
+    assert rt.coordinator.runtime.runs[aid].memory["recovery.block"]["in_progress"] is False
+    assert aid not in rt.coordinator._plug_watches
+
+
+async def test_rolled_back_with_a_plug_ignoring_turn_ons_notifies_and_keeps_watching(hass, freezer, boiler):
+    from custom_components.roomwise.moving import async_disable
+
+    from .conftest import calls
 
     rt, seen, aid = boiler
     await _stuck_and_off(hass, freezer)
     hass.data[IGNORE_TURN_ONS] = 99
     await async_disable(hass, rt.coordinator, aid, turn_old_on=True)
-    assert hass.states.get(OLD).state == "on"
+    for k in range(1, 41):  # 20 min
+        await _tick(hass, freezer, T0 + m(5) + s(30 * k))
+    assert [c for c, _ in seen] == ["turn_off"] + ["turn_on"] * 5
+    assert len(calls(hass, "notify", "send_message")) == 1 and aid in rt.coordinator._plug_watches
+    hass.states.async_set(PLUG, "on")  # someone switches it on at the plug
+    await _tick(hass, freezer, T0 + m(25) + s(30))
+    assert rt.coordinator.runtime.runs[aid].memory["recovery.block"]["in_progress"] is False
+    assert aid not in rt.coordinator._plug_watches
+
+
+async def test_the_watch_waits_while_the_old_one_is_cycling_then_resumes(hass, freezer, boiler):
+    from custom_components.roomwise.moving import async_disable
+
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
+    hass.data[IGNORE_TURN_ONS] = 1
+    await async_disable(hass, rt.coordinator, aid, turn_old_on=False)
+    hass.states.async_set(OLD, "on")
+    hass.states.async_set(HELPER, "on")  # the old one is in its own off window
     for k in range(1, 4):
         await _tick(hass, freezer, T0 + m(5) + s(30 * k))
-    assert [c for c, _ in seen] == ["turn_off", "turn_on"]
+    assert [c for c, _ in seen] == ["turn_off", "turn_on"] and aid in rt.coordinator._plug_watches
+    hass.states.async_set(HELPER, "off")  # its run ended, the plug still off
+    await _tick(hass, freezer, T0 + m(5) + s(120))
+    assert [c for c, _ in seen] == ["turn_off", "turn_on", "turn_on"] and hass.states.get(PLUG).state == "on"
 
 
 async def test_a_cycle_the_old_one_starts_while_being_turned_off_is_taken_over(hass, hass_storage, freezer):
