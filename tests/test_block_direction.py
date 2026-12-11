@@ -1,0 +1,208 @@
+"""Direction (passage): the staircase's two sensors, measured up 2.5–8 s, down 4–12 s."""
+
+import pytest
+
+from custom_components.roomwise import blocks
+from custom_components.roomwise.blocks.direction import Direction
+from custom_components.roomwise.model import Automation, Condition, Row, Trigger
+
+from .blocktest import (
+    T0,
+    Feed,
+    configured,
+    live,
+    log,
+    memory,
+    num_r,
+    off,
+    on,
+    outcome_data,
+    outcomes,
+    run,
+    s,
+    start,
+    state,
+    timer,
+    timers,
+    trigger,
+    trips,
+    unavailable,
+)
+
+BOTTOM = "binary_sensor.stairs_bottom_presence"
+TOP = "binary_sensor.stairs_top_presence"
+BOTTOM_M = "sensor.stairs_bottom_distance"
+SETTINGS = {"a": BOTTOM, "b": TOP, "a_distance": BOTTOM_M, "a_max_m": 2.6, "window_s": 30}
+DIR = configured(Direction(), SETTINGS)
+
+_NO_VALUE = object()
+
+
+def _with_m(f: Feed, m_, period) -> Feed:
+    st = {} if m_ is _NO_VALUE else {BOTTOM_M: num_r(m_, "m", f.at) if m_ is not None else unavailable(f.at)}
+    return Feed(f.at, f.inp, st, period)
+
+
+def a_on(t, m_=_NO_VALUE, period=None):
+    """The bottom sensor turns on (the lane's trigger), reading `m_` metres."""
+    return _with_m(trigger(BOTTOM, on(t), t, old=off()), m_, period)
+
+
+def b_on(t, period=None):
+    return _with_m(trigger(TOP, on(t), t, old=off()), _NO_VALUE, period)
+
+
+def a_state(t, m_=_NO_VALUE, period=None):
+    """The bottom sensor turns on while the lane's `if` fails (by day)."""
+    return _with_m(state(BOTTOM, on(t), t, old=off()), m_, period)
+
+
+def b_state(t, period=None):
+    return _with_m(state(TOP, on(t), t, old=off()), _NO_VALUE, period)
+
+
+@pytest.mark.parametrize("gap", [2.5, 4.8, 8.0])
+def test_up_bottom_then_top(gap):
+    r = run(DIR, [a_on(T0, m_=2.3), b_on(T0 + s(gap))])
+    assert outcomes(r) == ["up"] and trips(r)[-1]["dir"] == "up" and trips(r)[-1]["s"] == gap
+    assert trips(r)[-1]["m"] == 2.3 and memory(r).get("first") is None and "window" not in timers(r)
+
+
+@pytest.mark.parametrize("gap", [4.0, 5.5, 12.0])
+def test_down_top_then_bottom(gap):
+    assert outcomes(run(DIR, [b_on(T0), a_on(T0 + s(gap), m_=2.4)])) == ["down"]
+
+
+def test_one_end_after_window():
+    r = run(DIR, [a_on(T0, m_=2.2), timer("window", T0 + s(30))])
+    assert outcomes(r) == ["one_end"] and trips(r)[-1]["dir"] == "near"
+    assert trips(r)[-1] == {"at": T0, "dir": "near", "s": None, "m": 2.2, "ignored": False, "did": "At the bottom only"}
+
+
+def test_window_armed_at_the_first_sensor():
+    assert timers(run(DIR, [b_on(T0)])) == {"window": T0 + s(30)}
+    assert timers(run(DIR, [b_on(T0)], settings={"window_s": 15})) == {"window": T0 + s(15)}
+
+
+def test_outcome_carries_the_first_sensors_period():
+    r = run(DIR, [b_on(T0, period="evening"), a_on(T0 + s(5), m_=2.4, period="night")])
+    assert outcome_data(r)[-1]["period"] == "evening"
+
+
+def test_one_end_carries_the_first_sensors_period():
+    r = run(DIR, [b_on(T0, period="evening"), timer("window", T0 + s(30))], period="night")
+    assert outcome_data(r) == [{"period": "evening"}]
+
+
+def test_bottom_walk_past_beyond_2_6_m_ignored():
+    r = run(DIR, [a_on(T0, m_=3.9)])
+    assert outcomes(r) == [] and trips(r)[-1] == {"at": T0, "dir": "near", "s": None, "m": 3.9, "ignored": True, "did": "Ignored: farther than 2.6 m"}
+    assert memory(r).get("first") is None and timers(r) == {}
+    assert [(x.what, x.key) for x in log(r)] == [("Bottom reading ignored", False)]
+
+
+def test_ignored_bottom_then_top_is_a_new_first():
+    r = run(DIR, [a_on(T0, m_=3.9), b_on(T0 + s(3))])
+    assert outcomes(r) == [] and memory(r)["first"] == "b"
+
+
+def test_limit_off_counts_every_distance():
+    assert outcomes(run(DIR, [a_on(T0, m_=3.9), b_on(T0 + s(3))], settings={"a_max_m": 0})) == ["up"]
+
+
+def test_distance_in_centimetres():
+    f = trigger(BOTTOM, on(T0), T0, old=off())
+    r = run(DIR, [Feed(T0, f.inp, {BOTTOM_M: num_r(230, "cm", T0)}), b_on(T0 + s(3))])
+    assert outcomes(r) == ["up"] and trips(r)[-1]["m"] == 2.3
+
+
+def test_bottom_completing_a_down_is_never_filtered():
+    """The limit keeps walk-pasts from starting a passage; top-then-bottom is a passage already."""
+    assert outcomes(run(DIR, [b_on(T0), a_on(T0 + s(6), m_=3.2)])) == ["down"]
+
+
+def test_second_after_window_is_a_new_first():
+    assert outcomes(run(DIR, [a_on(T0, m_=2.3), timer("window", T0 + s(30)), b_on(T0 + s(31))])) == ["one_end"]
+
+
+def test_bottom_without_distance_counts():
+    assert outcomes(run(DIR, [a_on(T0, m_=None), b_on(T0 + s(3))])) == ["up"]
+
+
+def test_trips_recorded_by_day_without_outcomes():
+    r = run(DIR, [a_state(T0, m_=2.3), b_state(T0 + s(3))])      # lane's "evening or night" failed: state inputs
+    assert outcomes(r) == [] and trips(r)[-1]["dir"] == "up"
+
+
+def test_one_end_by_day_gives_no_outcome():
+    r = run(DIR, [a_state(T0, m_=2.3), timer("window", T0 + s(30))])
+    assert outcomes(r) == [] and trips(r)[-1]["dir"] == "near"
+
+
+def test_same_sensor_again_restarts_the_window():
+    r = run(DIR, [a_on(T0, m_=2.5), a_on(T0 + s(20), m_=2.1), b_on(T0 + s(24))])
+    assert outcomes(r) == ["up"] and trips(r)[-1]["s"] == 4.0 and trips(r)[-1]["m"] == 2.1
+
+
+def test_only_off_to_on_counts():
+    r = run(DIR, [Feed(T0, trigger(TOP, on(T0), T0, old=unavailable()).inp), Feed(T0, state(TOP, off(T0), T0).inp)])
+    assert memory(r).get("first") is None and trips(r) == []
+
+
+def test_other_entities_are_not_a_sensor():
+    r = run(DIR, [trigger("binary_sensor.hallway", on(T0), T0, old=off()), a_on(T0 + s(3), m_=2.3)])
+    assert outcomes(r) == [] and memory(r)["first"] == "a"
+
+
+def test_in_flight_survives_restart():
+    mem = memory(run(DIR, [b_on(T0)]))
+    assert outcomes(run(DIR, [start(T0 + s(8)), a_on(T0 + s(9), m_=2.4)], memory=mem)) == ["down"]
+
+
+def test_restart_re_arms_the_window():
+    mem = memory(run(DIR, [b_on(T0)]))
+    assert timers(run(DIR, [start(T0 + s(8))], memory=mem)) == {"window": T0 + s(30)}
+
+
+def test_in_flight_expired_while_down_is_one_end_late():
+    mem = memory(run(DIR, [b_on(T0)]))
+    assert outcomes(run(DIR, [timer("window", T0 + s(30), late=True)], memory=mem)) == ["one_end"]
+
+
+def test_second_sensor_after_an_overdue_window_is_one_end_then_a_new_first():
+    mem = memory(run(DIR, [b_on(T0)]))
+    r = run(DIR, [a_on(T0 + s(40), m_=2.4)], memory=mem)
+    assert outcomes(r) == ["one_end"] and memory(r)["first"] == "a" and [t["dir"] for t in trips(r)] == ["near"]
+
+
+def test_live():
+    assert live(run(DIR, [b_on(T0), a_on(T0 + s(5.5), m_=2.4)]))["live"] == "↓ Going down · 5.5 s · 2.4 m"
+    assert live(run(DIR, [a_on(T0, m_=None), b_on(T0 + s(3))]))["live"] == "↑ Going up · 3 s"
+    assert live(run(DIR, [a_on(T0, m_=2.2)]))["live"] == "Someone at the bottom"
+    assert live(run(DIR, []))["live"] == "No trips yet"
+
+
+def test_watches_both_sensors():
+    assert Direction().watches(SETTINGS) == {BOTTOM, TOP}
+
+
+def test_registered():
+    assert blocks.REGISTRY["direction"].outcomes == ("up", "down", "one_end")
+
+
+def test_in_an_automation_by_day_and_night():
+    """F5b through the engine: by day the lane's `if` fails and trips are still recorded."""
+    a = Automation(
+        id="staircase", name="Staircase", area_id="staircase", enabled=True,
+        rows=(
+            Row("stairs.when", "when", triggers=(Trigger("state", entity=BOTTOM, to="on"),
+                                                 Trigger("state", entity=TOP, to="on"))),
+            Row("stairs.if", "if", condition=Condition("period", periods=("evening", "night"))),
+            Row("stairs.direction", "block", block="direction", settings=SETTINGS),
+        ),
+    )
+    feeds = [a_on(T0, m_=2.3), b_on(T0 + s(4))]
+    day, night = run(a, feeds, period="day"), run(a, feeds, period="night")
+    assert outcomes(day) == [] and [t["dir"] for t in trips(day)] == ["up"]
+    assert outcomes(night) == ["up"] and [t["dir"] for t in trips(night)] == ["up"]
+

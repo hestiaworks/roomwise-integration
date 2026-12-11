@@ -1,0 +1,173 @@
+"""Direction (passage): two sensors tell which way someone went. Pure module.
+
+`a` is the bottom sensor, `b` the top: `a` then `b` within `window_s` is "up", `b`
+then `a` is "down"; a first sensor with no second within the window is "one_end".
+Only an `off -> on` counts as someone there. The bottom's distance filter
+(`a_distance`, `a_max_m`; None or 0 = off, a sensor without a value counts) keeps
+walk-pasts at the bottom from starting a passage; a bottom reading that completes
+top-then-bottom is never filtered. The same sensor firing again before the window
+ends restarts it.
+
+Every passage, one-end and ignored reading becomes a trip `{at, dir, s, m, ignored,
+did}` (`at` = the first sensor's time, `m` = the bottom distance in metres). Trips
+are recorded whether or not the lane's `if` passed (state inputs, F5b); outcomes
+are given only for trigger inputs — the window's one-end only when its first
+sensor came as one. Each outcome carries `data["period"]`: the period read at the
+first sensor (the stairs were lit by it).
+
+Settings: `{a, b, a_distance?, a_max_m, window_s}`. Memory: `{first: "a"|"b", at:
+iso, a_m, period, live}` while a passage is open (`live`: the first came as a
+trigger), plus `last`: the last trip that was not ignored (for the card).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import datetime, timedelta
+from typing import Any
+
+from . import register
+from .base import Ctx, Input, Link, LogLine, Outcome, Result, Timer
+from .gates import to_cm, within
+from .pause import hhmm, name_of
+
+WINDOW = "window"
+_FLIGHT = ("first", "at", "a_m", "period", "live")
+_END = {"a": "bottom", "b": "top"}
+_ARROW = {"up": "↑ Going up", "down": "↓ Going down"}
+
+
+def _window(settings: Mapping) -> float:
+    return float(settings.get("window_s") or 30)
+
+
+def _bottom(settings: Mapping, ctx: Ctx) -> tuple[float | None, bool]:
+    """The bottom distance in metres (None: no sensor or no value) and whether it counts."""
+    sensor = settings.get("a_distance")
+    r = ctx.states.get(sensor) if sensor else None
+    v = r.number() if r is not None else None
+    m = round(to_cm(v, r.attrs.get("unit_of_measurement")) / 100, 2) if v is not None else None
+    counts = within({sensor: r} if sensor else {}, settings.get("a_max_m")) is not False
+    return m, counts
+
+
+def _num(v: float) -> str:
+    return f"{v:g}"
+
+
+def _trip(at: datetime, dir_: str, s: float | None, m: float | None, did: str, ignored: bool = False) -> dict:
+    return {"at": at, "dir": dir_, "s": s, "m": m, "ignored": ignored, "did": did}
+
+
+def _did(dir_: str, first: str, gave: bool) -> str:
+    did = {"up": "Going up", "down": "Going down"}.get(dir_) or f"At the {_END[first]} only"
+    return did if gave else f"{did} · nothing done"
+
+
+class Direction:
+    kind = "direction"
+    outcomes: tuple[str, ...] = ("up", "down", "one_end")
+
+    def watches(self, settings: Mapping) -> frozenset[str]:
+        return frozenset(e for e in (settings.get("a"), settings.get("b")) if e)
+
+    # ---- one input ------------------------------------------------------------------
+
+    def step(self, settings: Mapping, memory: Mapping, inp: Input, ctx: Ctx) -> Result:
+        mem = dict(memory)
+        out: list[Outcome] = []
+        trips: list[dict] = []
+        timers: list[Timer] = []
+        cancel: list[str] = []
+        lines: list[LogLine] = []
+        window = timedelta(seconds=_window(settings))
+
+        if inp.kind == "start" and mem.get("first"):
+            timers.append(Timer(WINDOW, datetime.fromisoformat(mem["at"]) + window))
+        elif inp.kind == "timer" and inp.timer == WINDOW and mem.get("first"):
+            self._one_end(mem, out, trips)
+        elif inp.kind in ("trigger", "state") and inp.entity in self.watches(settings) and self._arrived(inp):
+            end = "a" if inp.entity == settings.get("a") else "b"
+            live = inp.kind == "trigger"
+            if mem.get("first") and ctx.now - datetime.fromisoformat(mem["at"]) > window:
+                self._one_end(mem, out, trips)  # its window passed while nobody could say so
+            if mem.get("first") and mem["first"] != end:
+                self._passage(settings, mem, live, ctx, out, trips)
+                cancel.append(WINDOW)
+            else:
+                self._first(settings, mem, end, live, ctx, trips, timers, lines)
+
+        if not mem.get("first") and not timers:
+            cancel.append(WINDOW)
+        return Result(mem, outcomes=tuple(out), timers=tuple(timers), cancel=tuple(dict.fromkeys(cancel)),
+                      log=tuple(lines), trips=tuple(trips))
+
+    def _arrived(self, inp: Input) -> bool:
+        return (inp.new is not None and inp.new.state == "on"
+                and (inp.old is None or inp.old.state == "off"))
+
+    def _first(self, settings, mem: dict, end: str, live: bool, ctx: Ctx, trips, timers, lines) -> None:
+        m = None
+        if end == "a":
+            m, counts = _bottom(settings, ctx)
+            if not counts:
+                limit = _num(float(settings["a_max_m"]))
+                trips.append(_trip(ctx.now, "near", None, m, f"Ignored: farther than {limit} m", ignored=True))
+                lines.append(self._ignored_line(settings, ctx, m, limit))
+                return
+        again = mem.get("first") == end
+        mem.update(first=end, at=ctx.now.isoformat(), a_m=m,
+                   period=mem["period"] if again else ctx.period,
+                   live=(bool(mem.get("live")) or live) if again else live)
+        timers.append(Timer(WINDOW, ctx.now + timedelta(seconds=_window(settings))))
+
+    def _passage(self, settings, mem: dict, live: bool, ctx: Ctx, out, trips) -> None:
+        at = datetime.fromisoformat(mem["at"])
+        dir_ = "up" if mem["first"] == "a" else "down"
+        m = mem.get("a_m") if dir_ == "up" else _bottom(settings, ctx)[0]
+        trip = _trip(at, dir_, round((ctx.now - at).total_seconds(), 1), m, _did(dir_, mem["first"], live))
+        trips.append(trip)
+        if live:
+            out.append(Outcome(dir_, {"period": mem["period"]}))
+        self._done(mem, trip)
+
+    def _one_end(self, mem: dict, out, trips) -> None:
+        live = bool(mem.get("live"))
+        trip = _trip(datetime.fromisoformat(mem["at"]), "near", None, mem.get("a_m"),
+                     _did("near", mem["first"], live))
+        trips.append(trip)
+        if live:
+            out.append(Outcome("one_end", {"period": mem["period"]}))
+        self._done(mem, trip)
+
+    def _done(self, mem: dict, trip: dict) -> None:
+        for k in _FLIGHT:
+            mem.pop(k, None)
+        mem["last"] = {**trip, "at": trip["at"].isoformat()}
+
+    def _ignored_line(self, settings, ctx: Ctx, m: float | None, limit: str) -> LogLine:
+        name = name_of(ctx, settings["a"])
+        why = f"Farther than {limit} m" + (f" ({_num(m)} m)" if m is not None else "")
+        return LogLine(ctx.now, "Bottom reading ignored", why,
+                       f"Bottom reading ignored: {why[:1].lower() + why[1:]}.",
+                       (Link("sensor", name, "on"), Link("blk", "Distance filter", "ignored")), key=False)
+
+    # ---- what the card shows -------------------------------------------------------------
+
+    def live(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Mapping[str, Any]:
+        first = memory.get("first")
+        if first:
+            until = datetime.fromisoformat(memory["at"]) + timedelta(seconds=_window(settings))
+            other = _END["b" if first == "a" else "a"]
+            return {"live": f"Someone at the {_END[first]}",
+                    "live_sub": f"waiting for the {other} until {until.astimezone(ctx.tz):%H:%M:%S}"}
+        last = memory.get("last")
+        if not last:
+            return {"live": "No trips yet", "live_sub": ""}
+        head = _ARROW.get(last["dir"]) or last["did"].split(" · ")[0]
+        parts = [head, *((f"{_num(last['s'])} s",) if last.get("s") is not None else ()),
+                 *((f"{_num(last['m'])} m",) if last.get("m") is not None else ())]
+        return {"live": " · ".join(parts), "live_sub": f"at {hhmm(ctx, datetime.fromisoformat(last['at']))}"}
+
+
+register(Direction())

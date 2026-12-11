@@ -74,10 +74,13 @@ def num_r(v: float, unit: str, t: datetime | None = None) -> Reading:
 
 @dataclass(frozen=True)
 class Feed:
-    """An `Input` and the time it arrives."""
+    """An `Input` and the time it arrives; `states` are other readings that hold from
+    then on (a distance read with a motion), `period` the period at that moment."""
 
     at: datetime
     inp: Input
+    states: Mapping[str, Reading] = field(default_factory=dict)
+    period: str | None = None
 
 
 def sensor_on(t: datetime, entity: str = SENSOR, by_hand: bool = False) -> Feed:
@@ -125,6 +128,7 @@ class Run:
     commands: list[Command] = field(default_factory=list)
     timers: dict[str, datetime] = field(default_factory=dict)  # bare names (block mode)
     outcomes: list[str] = field(default_factory=list)
+    outcome_data: list[dict] = field(default_factory=list)
     log: list[LogLine] = field(default_factory=list)
     trips: list[dict] = field(default_factory=list)
     memory: dict = field(default_factory=dict)  # block memory, or the run's memory by row id
@@ -135,8 +139,8 @@ class Run:
 class _Recorder:
     """Wraps a registered block to note its outcomes while an automation runs."""
 
-    def __init__(self, block, into: list[str]):
-        self._block, self._into = block, into
+    def __init__(self, block, into: list[str], data: list[dict]):
+        self._block, self._into, self._data = block, into, data
         self.kind, self.outcomes = block.kind, block.outcomes
 
     def watches(self, settings):
@@ -145,10 +149,32 @@ class _Recorder:
     def step(self, settings, memory, inp, ctx):
         res = self._block.step(settings, memory, inp, ctx)
         self._into.extend(o.name for o in res.outcomes)
+        self._data.extend(dict(o.data) for o in res.outcomes)
         return res
 
     def live(self, settings, memory, ctx):
         return self._block.live(settings, memory, ctx)
+
+
+class configured:  # noqa: N801 - reads as a function: run(configured(block, settings), ...)
+    """A block with its settings, so `run(BLOCK, inputs)` needs none; `run(..., settings=)`
+    overrides some of them."""
+
+    def __init__(self, block, settings: Mapping):
+        self._block, self._settings = block, dict(settings)
+        self.kind, self.outcomes = block.kind, block.outcomes
+
+    def _with(self, settings: Mapping) -> dict:
+        return {**self._settings, **settings}
+
+    def watches(self, settings):
+        return self._block.watches(self._with(settings))
+
+    def step(self, settings, memory, inp, ctx):
+        return self._block.step(self._with(settings), memory, inp, ctx)
+
+    def live(self, settings, memory, ctx):
+        return self._block.live(self._with(settings), memory, ctx)
 
 
 def _ctx(now: datetime, period: str, states: Mapping[str, Reading], house: HouseSettings,
@@ -158,22 +184,29 @@ def _ctx(now: datetime, period: str, states: Mapping[str, Reading], house: House
 
 def _block_run(r: Run, feeds, period: str, house: HouseSettings, area: str) -> None:
     states: dict[str, Reading] = {}
+    seen: set[str] = set()  # timer names armed, cancelled or fired in this run
     for f in feeds:
+        states.update(f.states)
         if f.inp.entity and f.inp.new is not None:
             states[f.inp.entity] = f.inp.new
         if f.inp.kind == "timer":
-            if f.inp.timer not in r.timers:
+            # a late timer was armed before the restart (the run's memory came from it)
+            armed_before = f.inp.late and f.inp.timer not in seen
+            if f.inp.timer not in r.timers and not armed_before:
                 continue  # never armed or cancelled: the engine drops it too
-            del r.timers[f.inp.timer]
-        r.ctx = _ctx(f.at, period, states, house, area)
+            r.timers.pop(f.inp.timer, None)
+            seen.add(f.inp.timer)
+        r.ctx = _ctx(f.at, f.period or period, states, house, area)
         res = r.subject.step(r.settings, r.memory, f.inp, r.ctx)
         r.memory = dict(res.memory)
         for name in res.cancel:
             r.timers.pop(name, None)
         for t in res.timers:
             r.timers[t.name] = t.at
+        seen.update(res.cancel, (t.name for t in res.timers))
         r.commands.extend(res.commands)
         r.outcomes.extend(o.name for o in res.outcomes)
+        r.outcome_data.extend(dict(o.data) for o in res.outcomes)
         r.log.extend(res.log)
         r.trips.extend(dict(x) for x in res.trips)
 
@@ -195,12 +228,13 @@ def _automation_run(r: Run, feeds, period: str, house: HouseSettings, area: str)
     r.state = RunState(memory=dict(r.memory), timers={}, pending={})
     states: dict[str, Reading] = {}
     saved = dict(blocks.REGISTRY)
-    blocks.REGISTRY.update({k: _Recorder(b, r.outcomes) for k, b in saved.items()})
+    blocks.REGISTRY.update({k: _Recorder(b, r.outcomes, r.outcome_data) for k, b in saved.items()})
     try:
         for f in feeds:
+            states.update(f.states)
             if f.inp.entity and f.inp.new is not None:
                 states[f.inp.entity] = f.inp.new
-            r.ctx = _ctx(f.at, period, states, house, area)
+            r.ctx = _ctx(f.at, f.period or period, states, house, area)
             eff = handle(a, a.rows, r.state, _engine_input(f.inp, r.state, a), r.ctx)
             r.state = eff.run
             r.commands.extend(eff.commands)
@@ -247,6 +281,11 @@ def timers(r: Run) -> dict[str, datetime]:
 
 def outcomes(r: Run) -> list[str]:
     return list(r.outcomes)
+
+
+def outcome_data(r: Run) -> list[dict]:
+    """Each outcome's `data`, in the order of `outcomes(r)`."""
+    return list(r.outcome_data)
 
 
 def log(r: Run) -> list[LogLine]:
