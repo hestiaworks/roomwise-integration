@@ -18,6 +18,7 @@ from .blocktest import (
     log,
     m,
     memory,
+    num_r,
     off,
     on,
     run,
@@ -42,10 +43,12 @@ def _all(regular=(), dimmable=()):
 def _light(id_, name, area, **settings):
     base = {"sensors": [SENSOR], "lights": _all(), "ranges": [], "distance_sensors": [],
             "max_distance_m": None, "pause_lights": []}
+    # as the recipe will (Task 12): distance sensors are triggers too (the blueprint's `id: distance`)
+    distance = tuple(Trigger("state", entity=e) for e in settings.get("distance_sensors", ()))
     return Automation(
         id=id_, name=name, area_id=area, enabled=True,
         rows=(
-            Row("motion.when", "when", triggers=(Trigger("state", entity=SENSOR, to="on"),)),
+            Row("motion.when", "when", triggers=(Trigger("state", entity=SENSOR, to="on"), *distance)),
             Row("motion.presence", "block", block="presence_light", settings={**base, **settings}),
         ),
     )
@@ -203,6 +206,31 @@ def test_walking_out_of_range_clears_and_back_keeps():
     assert cmds(r) == [("light_on", ("light.hallway_led",), 10)] and "clear" not in timers(r)
     r = run(NEAR, [distance(1, "m"), sensor_on(T0), distance(3.9, "m", T0 + s(5)), timer("clear", T0 + s(65))])
     assert cmds(r)[-1] == ("light_off", ("light.hallway_led",), None)
+
+
+def dist_trigger(v, t, unit="m"):
+    return trigger(DISTANCE, num_r(v, unit, t), t)
+
+
+def test_coming_within_the_distance_lights():   # blueprint trigger `id: distance`
+    walk_in = [dist_trigger(4, T0), sensor_on(T0 + s(1))]
+    assert cmds(run(NEAR, walk_in)) == []
+    r = run(NEAR, [*walk_in, dist_trigger(2.0, T0 + s(5))])
+    assert cmds(r) == [("light_on", ("light.hallway_led",), 10)]
+    r = run(NEAR, [*walk_in, dist_trigger(2.0, T0 + s(5)), dist_trigger(1.5, T0 + s(6)),
+                   dist_trigger(1.0, T0 + s(7))])
+    assert cmds(r) == [("light_on", ("light.hallway_led",), 10)]                 # no duplicate
+    assert cmds(run(NEAR, [dist_trigger(2.0, T0)])) == []                         # nobody on
+    r = run(NEAR, [*walk_in, dist_trigger(2.0, T0 + s(5))], house=HouseSettings(on_after_s=2))
+    assert cmds(r) == [] and timers(r)["on"] == T0 + s(7)
+
+
+def test_coming_within_the_distance_respects_the_pause():
+    near = _light("near_pause", "Near light", "wardrobe", lights=_all(dimmable=[WARDROBE_LED]),
+                  pause_lights=[WARDROBE_LED], distance_sensors=[DISTANCE], max_distance_m=2.6)
+    r = run(near, [dist_trigger(1, T0), sensor_on(T0 + s(1)), light_off_by_hand(T0 + s(5)),
+                   dist_trigger(4, T0 + s(6)), dist_trigger(1, T0 + s(7))])
+    assert cmds(r) == [("light_on", (WARDROBE_LED,), 10)]
 
 
 def test_range_adds_its_period_lights():

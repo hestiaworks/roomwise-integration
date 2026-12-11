@@ -6,6 +6,8 @@ ones `light_on` at the period's brightness); off once every sensor has been clea
 for `off_after_s`, and only the lights it turned on; a light of `pause_lights`
 turned off by hand while someone is seen pauses it (see `pause.py`). Only an
 `off -> on` counts as someone arriving: `unavailable`/`unknown -> on` never does.
+A trigger from a distance sensor (the blueprint's `distance` trigger) also counts
+as arriving while a sensor is on, the distance counts, and nothing is lit or paused.
 
 Sensor gates (see `gates.py`): a sensor `on` with no report for the house's
 `guard_min` counts as nobody (timer `guard`, logged once per episode); with
@@ -119,6 +121,14 @@ class PresenceLight:
                 on_after = _own(settings, "on_after_s", ctx.house.on_after_s)
                 if on_after <= 0:
                     self._light(settings, mem, ctx, inp.entity, commands, lines)
+                else:
+                    timers.append(Timer(ON, ctx.now + timedelta(seconds=on_after)))
+        elif inp.kind == "trigger" and inp.entity in (settings.get("distance_sensors") or ()):
+            if anyone and not mem["lit"] and not pause.blocks(mem):     # came within the distance
+                seen = next(x for x in sensors if present(ctx.states.get(x), ctx.now, ctx.house))
+                on_after = _own(settings, "on_after_s", ctx.house.on_after_s)
+                if on_after <= 0:
+                    self._light(settings, mem, ctx, seen, commands, lines)
                 else:
                     timers.append(Timer(ON, ctx.now + timedelta(seconds=on_after)))
         elif inp.kind in ("trigger", "state") and inp.entity in _all_lights(settings) + _pause_lights(settings):
