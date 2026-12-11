@@ -67,7 +67,8 @@ def test_toilet_count_starts_when_light_goes_off():
 def test_light_on_at_start_waits_for_it_to_go_off():
     r = run(CLEAR, [light_on(T0 - m(1)), fan_on_by_hand(T0)])
     assert timers(r) == {"max": T0 + m(60)}
-    assert memory(r) == {"fan_on": T0.isoformat(), "light_seen": True, "ends": None, "from": None}
+    assert memory(r) == {"fan_on": T0.isoformat(), "light_seen": True, "ends": None, "from": None,
+                           "by_hand": None}
     assert (log(r)[-1].what, log(r)[-1].why) == ("Turned on by hand", "Humidity didn’t rise")
 
 
@@ -199,3 +200,38 @@ def test_general_countdown_survives_a_restart():
     mem = memory(run(COUNT, [event("start", T0)]))
     assert timers(run(COUNT, [start(T0 + m(3))], memory=mem)) == {"end": T0 + m(10)}
     assert outcomes(run(COUNT, [timer("end", T0 + m(10), late=True)], memory=mem)) == ["done"]
+
+
+def test_general_countdown_defaults_to_10_min():   # the old "Fan after event" default
+    count = configured(CountdownAfterEvent(), {"start": Trigger("state", entity=RUNNING, to="off")})
+    assert timers(run(count, [event("start", T0)])) == {"end": T0 + m(10)}
+
+
+# --- Clear the air: carried over to Task 19 ---------------------------------------------------
+
+def test_light_went_off_while_home_assistant_was_down_counts_from_the_start():
+    mem = memory(run(CLEAR, [light_on(T0 - m(1)), fan_on_by_hand(T0)]))
+    found = Feed(T0 + m(10), Input("start"), states={LIGHT: _r("off", T0 + m(5), "Toilet LED"), FAN: _r("on", T0)})
+    r = run(CLEAR, [found], memory=mem)
+    assert timers(r) == {"end": T0 + m(25), "max": T0 + m(60)}
+    assert (log(r)[-1].what, log(r)[-1].why) == ("Clearing the air · 15 min", "Toilet LED went off")
+
+
+def test_light_still_on_at_the_start_keeps_waiting():
+    mem = memory(run(CLEAR, [light_on(T0 - m(1)), fan_on_by_hand(T0)]))
+    found = Feed(T0 + m(10), Input("start"), states={LIGHT: _r("on", T0), FAN: _r("on", T0)})
+    assert timers(run(CLEAR, [found], memory=mem)) == {"max": T0 + m(60)}
+
+
+def test_light_unavailable_then_on_is_not_the_light_coming_back():
+    back = Feed(T0 + m(6), Input("state", entity=LIGHT, old=_r("unavailable", T0), new=_r("on", T0 + m(6))))
+    r = run(CLEAR, [light_on(T0 - m(1)), fan_on_by_hand(T0), light_off(T0 + m(4)), back])
+    assert timers(r)["end"] == T0 + m(19)
+
+
+def test_started_by_fact_while_counting():   # as drawn: "Toilet LED turned off by hand, 01:04"
+    v = live(run(CLEAR, [light_on(T0 - m(1)), fan_on_by_hand(T0), light_off(T0 + m(4))], now=T0 + m(10)))
+    assert v["facts"] == (("Started by", "Toilet LED turned off by hand, 01:04"), ("Fan", "on since 01:00"),
+                          ("If the light comes back on", "the countdown stops"))
+    waiting = live(run(CLEAR, [light_on(T0 - m(1)), fan_on_by_hand(T0)], now=T0 + m(2)))
+    assert [k for k, _ in waiting["facts"]] == ["Fan", "If the light comes back on"]

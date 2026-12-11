@@ -95,15 +95,16 @@ def _is(value: Any, wanted: Any) -> bool:
 
 
 def _matches(t: Trigger, inp: EngineInput) -> bool:
-    """Minimal `state` matcher (to/from). `for_s`, `time` and `ha_start` come with
-    blocks/basic.py; `rise`/`level`/`button`/`cover_asked` belong to their blocks."""
+    """Minimal `state` matcher (to/from, and by hand when it asks). `for_s`, `time` and
+    `ha_start` come with blocks/basic.py; `rise`/`level`/`button`/`cover_asked` belong to
+    their blocks (`_block_matches`)."""
     if t.kind != "state" or inp.kind != "state" or t.entity != inp.entity or inp.new is None:
         return False
     if t.to is not None and not _is(inp.new.state, t.to):
         return False
     if t.from_ is not None and (inp.old is None or not _is(inp.old.state, t.from_)):
         return False
-    return True
+    return t.by_hand is None or bool(t.by_hand) == inp.by_hand
 
 
 def _words(name: str) -> str:
@@ -256,17 +257,31 @@ def _block_input(kind: str, inp: EngineInput) -> Input:
                  data=inp.data, late=inp.late)
 
 
+def _block_matches(w: _Walk, lane, t: Trigger, inp: EngineInput) -> bool:
+    """A trigger kind the engine doesn't match (`rise`, `level`) fires when a block in the
+    lane says so (optional `matches(settings, memory, trigger, inp, ctx)`)."""
+    if t.kind == "state" or inp.kind != "state":
+        return False
+    for r in lane:
+        block = blocks.REGISTRY.get(r.block or "") if r.kind == "block" else None
+        matches = getattr(block, "matches", None)
+        if matches is not None and matches(r.settings, w.run.memory.get(r.id, {}), t,
+                                           _block_input("trigger", inp), w.ctx):
+            return True
+    return False
+
+
 def _change(w: _Walk, rows, inp: EngineInput) -> None:
     """A state change or a button press: matching lanes first, then watchers."""
     fed: set[str] = set()
     for when, lane in lanes(rows):
-        fired = next((t for t in when.triggers if _matches(t, inp)), None)
+        fired = next((t for t in when.triggers if _matches(t, inp) or _block_matches(w, lane, t, inp)), None)
         if fired is None:
             continue
         cause = Link("sensor", _name(w.ctx, inp.entity or ""), inp.new.state if inp.new else "")
         gates = [r.condition for r in lane if r.kind == "if" and r.condition is not None]
         failed = next((c for c in gates if not _holds(c, w.ctx, w.ctx.period, fired)), None)
-        if failed is not None:
+        if failed is not None and failed.kind != "trigger":  # "started by": routing, not "nothing happened"
             w.refused(failed, cause)
         acts = failed is None and _admitted(w, lane, inp)
         for r in lane:

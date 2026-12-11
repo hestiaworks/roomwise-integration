@@ -100,7 +100,7 @@ def _texts(form: Mapping, stairs: Mapping[str, int]) -> tuple[dict, dict]:
     return did, say
 
 
-def build(form: Mapping, house: HouseSettings) -> tuple[Row, ...]:
+def build(form: Mapping, house: HouseSettings, name: str = "") -> tuple[Row, ...]:
     bottom, top, distance = form.get("bottom"), form.get("top"), form.get("bottom_distance")
     lights = tuple(form.get("lights") or ())
     down = tuple(form.get("down_lights") or ())

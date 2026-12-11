@@ -134,3 +134,5 @@ class Block(Protocol):
 
     # Optional: `admits(settings, memory, inp, ctx) -> bool` — False keeps the lane's THEN
     # rows from acting on this trigger (the block still gets it and says why itself).
+    # Optional: `matches(settings, memory, trigger, inp, ctx) -> bool` — whether a trigger
+    # kind the engine doesn't match itself (`rise`, `level`) fires on this state change.

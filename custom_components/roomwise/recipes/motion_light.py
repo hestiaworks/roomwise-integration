@@ -35,7 +35,7 @@ FIELDS = (
 )
 
 
-def build(form: Mapping, house: HouseSettings) -> tuple[Row, ...]:
+def build(form: Mapping, house: HouseSettings, name: str = "") -> tuple[Row, ...]:
     sensors = list(form.get("sensors") or ())
     distance = list(form.get("distance_sensors") or ())
     triggers = (*(Trigger("state", entity=s, to="on") for s in sensors),

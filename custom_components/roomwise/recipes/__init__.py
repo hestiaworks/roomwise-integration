@@ -33,7 +33,7 @@ class RecipeDef:
     name: str
     version: int
     fields: tuple[Field, ...]
-    build: Callable[[Mapping, HouseSettings], tuple[Row, ...]]
+    build: Callable[..., tuple[Row, ...]]  # (form, house, name="") — name: the automation's, for its words
     describe: Callable[[Mapping, Mapping[str, str]], list[Part]]
     line: Callable[[Mapping, Mapping[str, str]], str]
     tile: Callable[[], list[Part]]
@@ -51,7 +51,7 @@ def rows_of(a: Automation, house: HouseSettings) -> tuple[Row, ...]:
     """The rows an automation runs: built from its form when linked to a recipe."""
     if a.recipe is None or a.recipe.id not in RECIPES:
         return a.rows
-    return RECIPES[a.recipe.id].build(a.recipe.form, resolve(house, a.overrides))
+    return RECIPES[a.recipe.id].build(a.recipe.form, resolve(house, a.overrides), name=a.name)
 
 
 def effective_form(a: Automation, house: HouseSettings) -> dict:
@@ -95,4 +95,4 @@ def recipe_note(recipe_id: str) -> str:
 
 
 # The recipes register themselves on import (after RECIPES and register exist).
-from . import motion_light, staircase  # noqa: E402,F401
+from . import fan, motion_light, staircase  # noqa: E402,F401

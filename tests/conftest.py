@@ -121,7 +121,7 @@ def _record(hass: HomeAssistant, call: ServiceCall) -> None:
 
 
 def mock_services(hass: HomeAssistant) -> None:
-    """Record light, automation, notify and persistent-notification calls; lights and
+    """Record light, fan, automation, notify and persistent-notification calls; lights, fans and
     automations follow their calls."""
     if _CALLS in hass.data:
         return
@@ -140,6 +140,7 @@ def mock_services(hass: HomeAssistant) -> None:
 
     for service in ("turn_on", "turn_off"):
         hass.services.async_register("light", service, light)
+        hass.services.async_register("fan", service, light)  # fans follow their calls as lights do
         hass.services.async_register("automation", service, light)  # old automations follow their calls too
     for domain, service in (("notify", "send_message"), ("notify", "mobile_app_phone"),
                             ("persistent_notification", "create")):
@@ -186,6 +187,12 @@ async def turn_off_by_hand(hass: HomeAssistant, entity_id: str) -> None:
     """Someone turns the light off in Home Assistant (a user's context)."""
     old = hass.states.get(entity_id)
     await set_state(hass, entity_id, "off", dict(old.attributes) if old else None, context=Context(user_id="someone"))
+
+
+async def turn_on_by_hand(hass: HomeAssistant, entity_id: str) -> None:
+    """Someone turns it on in Home Assistant (a user's context)."""
+    old = hass.states.get(entity_id)
+    await set_state(hass, entity_id, "on", dict(old.attributes) if old else None, context=Context(user_id="someone"))
 
 
 async def reload(hass: HomeAssistant):

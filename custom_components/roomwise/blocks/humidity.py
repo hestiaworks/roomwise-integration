@@ -18,7 +18,9 @@ at the window's start (the carry-in).
 - `baseline_done` — the humidity is back to the baseline plus the margin (an
   unavailable sensor is never done: only the time limit can end the run then);
   `ends` adds "and below the level", so the level can't turn it straight back on;
-- `on_line`, `off_line`, `limit_line` — the Activity's "what" and "why".
+- `on_line`, `handover_line`, `off_line`, `limit_line` — the Activity's "what" and "why";
+  `on_entry`, `handover_entry`, `off_entry`, `limit_entry` the whole lines, and
+  `idle_live`/`running_live` the card — one builder each, the fan's off rule included.
 
 `HumidityBaseline` is the block built on them (the Steps add-menu's "Humidity
 baseline": remembers humidity before a rise; done when it's back near it). It
@@ -145,51 +147,157 @@ def limit_line(name: str, value: float | None, minutes: float = 60) -> tuple[str
     return f"{name} off · {_pct(minutes)} min limit", still
 
 
-# --- The block ---------------------------------------------------------------------
+def handover_line(before: float, value: float, margin: float, until: str) -> tuple[str, str]:
+    """A by-hand run handed over on a real rise: "Humidity rose 53 → 62 % · now off at ≤ 58 %" /
+    "53 % remembered · off at ≤ 58 % or 02:24"."""
+    return (f"Humidity rose {_pct(before)} → {_pct(value)} % · now off at ≤ {_pct(before + margin)} %",
+            f"{_pct(before)} % remembered · off at ≤ {_pct(before + margin)} % or {until}")
 
-def _by(settings: Mapping) -> float:
+
+# --- Settings, memory and the Activity, shared with the fan's off rule ---------------------
+#
+# `settings` here are the block's: `{humidity, name?, by, within_s, level, margin, max_s}`.
+
+def by_of(settings: Mapping) -> float:
     v = settings.get("by")
     return 8.0 if v is None else float(v)
 
 
-def _within(settings: Mapping) -> int:
+def within_of(settings: Mapping) -> int:
     return int(settings.get("within_s") or 600)
 
 
-def _level(settings: Mapping) -> float:
+def level_of(settings: Mapping) -> float:
     v = settings.get("level")
     return 75.0 if v is None else float(v)
 
 
-def _margin(settings: Mapping) -> float:
+def margin_of(settings: Mapping) -> float:
     v = settings.get("margin")
     return 5.0 if v is None else float(v)
 
 
-def _max_s(settings: Mapping) -> int:
+def max_s_of(settings: Mapping) -> int:
     return int(settings.get("max_s") or 3600)
 
 
-def _keep_s(settings: Mapping) -> int:
-    """How far back readings are kept: the time limit, the rise window, and at least 35 min."""
-    return max(_max_s(settings), _within(settings), LOOK_BACK_S)
+def keep_s(settings: Mapping, *windows_s: int) -> int:
+    """How far back readings are kept: the time limit, the rise window(s), and at least 35 min."""
+    return max(max_s_of(settings), within_of(settings), LOOK_BACK_S, *windows_s)
 
 
 def _name(settings: Mapping) -> str:
     return str(settings.get("name") or "Fan")
 
 
-def _samples(memory: Mapping) -> tuple[Sample, ...]:
+def samples_of(memory: Mapping) -> tuple[Sample, ...]:
     return tuple(Sample(datetime.fromisoformat(x["at"]), float(x["value"])) for x in memory.get("samples") or ())
 
 
-def _stored(samples: tuple[Sample, ...]) -> list[dict]:
+def stored(samples: tuple[Sample, ...]) -> list[dict]:
     return [{"at": x.at.isoformat(), "value": x.value} for x in samples]
 
 
-def _waiting(settings: Mapping) -> str:
-    return f"waiting for a rise of {_pct(_by(settings))} % in {_pct(_within(settings) / 60)} min"
+def until_of(settings: Mapping, memory: Mapping) -> datetime:
+    """When a running humidity run's time limit ends."""
+    return datetime.fromisoformat(memory["started"]) + timedelta(seconds=max_s_of(settings))
 
+
+def value_now(settings: Mapping, memory: Mapping, ctx: Ctx) -> float | None:
+    """The humidity now: the sensor's reading, else the last one remembered."""
+    r = ctx.states.get(settings.get("humidity") or "")
+    v = r.number() if r is not None else None
+    if v is None and memory.get("samples"):
+        v = float(memory["samples"][-1]["value"])
+    return v
+
+
+def rise_minutes(samples: tuple[Sample, ...], now: datetime, within_s: int) -> int:
+    """How long the rise took, as the Activity says it ("in 6 min"; never more than the window)."""
+    low = rise_from(samples, now, within_s)
+    return round((now - low.at).total_seconds() / 60)
+
+
+def _humidity(settings: Mapping, ctx: Ctx) -> str:
+    return f"{ctx.area} humidity" if ctx.area else name_of(ctx, settings["humidity"])
+
+
+def _line(ctx: Ctx, what: str, why: str, sentence: str, chain: tuple[Link, ...]) -> LogLine:
+    return LogLine(ctx.now, what, why, sentence, chain, key=True)
+
+
+def _before_link(baseline: float) -> Link:
+    return Link("blk", "Humidity baseline", f"before = {_pct(baseline)} %")
+
+
+def _remembered(settings: Mapping, baseline: float, until: datetime, ctx: Ctx) -> str:
+    return (f"{_pct(baseline)} % is remembered as “before”: the fan goes off at "
+            f"{_pct(baseline + margin_of(settings))} % or at {hhmm(ctx, until)}, whichever comes first.")
+
+
+def on_entry(settings: Mapping, ctx: Ctx, baseline: float, value: float, minutes: int | None,
+             until: datetime) -> LogLine:
+    """The fan came on: a rise (`minutes`) or the level reached (`minutes = None`). As drawn: "Bathroom
+    humidity rose from 51 % to 63 % in 6 min — more than 8 % within 10 min — so the fan came on. 51 % is
+    remembered as “before”: the fan goes off at 56 % or at 01:52, whichever comes first." """
+    what, why = on_line(_name(settings), baseline, value, minutes, margin_of(settings), hhmm(ctx, until))
+    if minutes is None:
+        head = (f"{_humidity(settings, ctx)} reached {_pct(value)} % — at or above "
+                f"{_pct(level_of(settings))} % — so the fan came on.")
+    else:
+        head = (f"{_humidity(settings, ctx)} rose from {_pct(baseline)} % to {_pct(value)} % in "
+                f"{minutes} min — more than {_pct(by_of(settings))} % within {_pct(within_of(settings) / 60)} min"
+                " — so the fan came on.")
+    sensor = Link("sensor", name_of(ctx, settings["humidity"]),
+                  f"{_pct(baseline)} → {_pct(value)} % in {minutes} min" if minutes is not None else f"{_pct(value)} %")
+    return _line(ctx, what, why, f"{head} {_remembered(settings, baseline, until, ctx)}", (sensor, _before_link(baseline)))
+
+
+def handover_entry(settings: Mapping, ctx: Ctx, baseline: float, value: float, minutes: int,
+                   until: datetime) -> LogLine:
+    """A by-hand run handed over to the humidity rule on a real rise (`by`/`within_s`: the hand-over's)."""
+    what, why = handover_line(baseline, value, margin_of(settings), hhmm(ctx, until))
+    head = (f"{_humidity(settings, ctx)} rose from {_pct(baseline)} % to {_pct(value)} % in {minutes} min — "
+            f"at least {_pct(by_of(settings))} % within {_pct(within_of(settings) / 60)} min — so the humidity "
+            "rule took over from clearing the air.")
+    sensor = Link("sensor", name_of(ctx, settings["humidity"]), f"{_pct(baseline)} → {_pct(value)} % in {minutes} min")
+    return _line(ctx, what, why, f"{head} {_remembered(settings, baseline, until, ctx)}", (sensor, _before_link(baseline)))
+
+
+def off_entry(settings: Mapping, ctx: Ctx, value: float, baseline: float) -> LogLine:
+    what, why = off_line(_name(settings), value, baseline, margin_of(settings))
+    sentence = (f"{_humidity(settings, ctx)} is back to {_pct(value)} %: {_pct(baseline)} % before, "
+                f"plus the {_pct(margin_of(settings))} % margin, so the fan went off.")
+    return _line(ctx, what, why, sentence,
+                 (Link("sensor", name_of(ctx, settings["humidity"]), f"{_pct(value)} %"), _before_link(baseline)))
+
+
+def limit_entry(settings: Mapping, ctx: Ctx, value: float | None) -> LogLine:
+    minutes = max_s_of(settings) / 60
+    what, why = limit_line(_name(settings), value, minutes)
+    now = f"; the humidity is still {_pct(value)} %" if value is not None else ""
+    return _line(ctx, what, why, f"The fan went off at its {_pct(minutes)} min limit{now}.",
+                 (Link("blk", f"At most {_pct(minutes)} min", ""),))
+
+
+def idle_live(settings: Mapping, memory: Mapping) -> dict[str, Any]:
+    samples = samples_of(memory)
+    return {"live": f"{_pct(samples[-1].value)} %" if samples else "No reading yet",
+            "live_sub": f"waiting for a rise of {_pct(by_of(settings))} % in {_pct(within_of(settings) / 60)} min"}
+
+
+def running_live(settings: Mapping, memory: Mapping, ctx: Ctx) -> dict[str, Any]:
+    """As the canvas: "66 % → off at ≤ 56 % or 01:52" / "On 18 min · 51 % before the bath"."""
+    samples = samples_of(memory)
+    now = f"{_pct(samples[-1].value)} %" if samples else None
+    baseline = memory["baseline"]
+    on_min = int((ctx.now - datetime.fromisoformat(memory["started"])).total_seconds() // 60)
+    off_at = f"off at ≤ {_pct(baseline + margin_of(settings))} % or {hhmm(ctx, until_of(settings, memory))}"
+    return {"live": f"{now} → {off_at}" if now else off_at.capitalize(),
+            "live_sub": f"On {on_min} min · {_pct(baseline)} % before the bath"}
+
+
+# --- The block ---------------------------------------------------------------------
 
 class HumidityBaseline:
     kind = "humidity_baseline"
@@ -205,18 +313,15 @@ class HumidityBaseline:
 
         if inp.kind == "start":
             if running:
-                return Result(mem, timers=(Timer(MAX, self._until(settings, mem)),))
+                return Result(mem, timers=(Timer(MAX, until_of(settings, mem)),))
             return Result(mem)
 
         if inp.kind == "timer" and inp.timer == MAX:
             if not running:
                 return Result(mem)
-            value = self._value(settings, mem, ctx)
-            what, why = limit_line(_name(settings), value, _max_s(settings) / 60)
-            line = self._line(ctx, what, why, self._limit_sentence(settings, value),
-                              (Link("blk", f"At most {_pct(_max_s(settings) / 60)} min", ""),))
+            line = limit_entry(settings, ctx, value_now(settings, mem, ctx))
             # still at or above the level: reaching it again needs a drop below it first
-            over = {**self._over(mem), "level_wait": reached(_samples(mem), _level(settings))}
+            over = {**self._over(mem), "level_wait": reached(samples_of(mem), level_of(settings))}
             return Result(over, outcomes=(Outcome("done"),), log=(line,))
 
         if inp.kind not in ("trigger", "state") or inp.entity != settings.get("humidity"):
@@ -224,104 +329,40 @@ class HumidityBaseline:
         value = inp.new.number() if inp.new is not None else None
         if value is None:
             return Result(mem)  # unavailable: only the time limit can end a run now
-        samples = add_sample(_samples(mem), Sample(ctx.now, value), _keep_s(settings))
-        mem["samples"] = _stored(samples)
-        if mem["level_wait"] and not reached(samples, _level(settings)):
+        samples = add_sample(samples_of(mem), Sample(ctx.now, value), keep_s(settings))
+        mem["samples"] = stored(samples)
+        if mem["level_wait"] and not reached(samples, level_of(settings)):
             mem["level_wait"] = False
 
         if running:
-            if not ends(value, mem["baseline"], _margin(settings), _level(settings)):
+            if not ends(value, mem["baseline"], margin_of(settings), level_of(settings)):
                 return Result(mem)
-            what, why = off_line(_name(settings), value, mem["baseline"], _margin(settings))
-            line = self._line(ctx, what, why, self._off_sentence(settings, value, mem["baseline"], ctx),
-                              (Link("sensor", name_of(ctx, settings["humidity"]), f"{_pct(value)} %"),
-                               Link("blk", "Humidity baseline", f"before = {_pct(mem['baseline'])} %")))
+            line = off_entry(settings, ctx, value, mem["baseline"])
             return Result(self._over(mem), outcomes=(Outcome("done"),), cancel=(MAX,), log=(line,))
 
-        rose, baseline = rise(samples, ctx.now, _by(settings), _within(settings))
+        rose, baseline = rise(samples, ctx.now, by_of(settings), within_of(settings))
         minutes: int | None = None
         if rose:
-            low = rise_from(samples, ctx.now, _within(settings))
-            minutes = round((ctx.now - low.at).total_seconds() / 60)
-        elif reached(samples, _level(settings)) and not mem["level_wait"]:
+            minutes = rise_minutes(samples, ctx.now, within_of(settings))
+        elif reached(samples, level_of(settings)) and not mem["level_wait"]:
             baseline = lowest(samples)
         else:
             return Result(mem)
         mem.update(baseline=baseline, started=ctx.now.isoformat())
-        until = self._until(settings, mem)
-        what, why = on_line(_name(settings), baseline, value, minutes, _margin(settings), hhmm(ctx, until))
-        line = self._line(ctx, what, why, self._on_sentence(settings, baseline, value, minutes, until, ctx),
-                          (Link("sensor", name_of(ctx, settings["humidity"]),
-                                f"{_pct(baseline)} → {_pct(value)} % in {minutes} min" if minutes is not None
-                                else f"{_pct(value)} %"),
-                           Link("blk", "Humidity baseline", f"before = {_pct(baseline)} %")))
+        until = until_of(settings, mem)
+        line = on_entry(settings, ctx, baseline, value, minutes, until)
         return Result(mem, outcomes=(Outcome("on"),), timers=(Timer(MAX, until),), log=(line,))
-
-    # ---- helpers ------------------------------------------------------------------------
 
     @staticmethod
     def _over(mem: dict) -> dict:
         return {**mem, "baseline": None, "started": None}
 
-    @staticmethod
-    def _until(settings: Mapping, mem: Mapping) -> datetime:
-        return datetime.fromisoformat(mem["started"]) + timedelta(seconds=_max_s(settings))
-
-    @staticmethod
-    def _value(settings: Mapping, mem: Mapping, ctx: Ctx) -> float | None:
-        """The humidity now: the sensor's reading, else the last one remembered."""
-        r = ctx.states.get(settings.get("humidity") or "")
-        v = r.number() if r is not None else None
-        if v is None and mem.get("samples"):
-            v = float(mem["samples"][-1]["value"])
-        return v
-
-    @staticmethod
-    def _line(ctx: Ctx, what: str, why: str, sentence: str, chain: tuple[Link, ...]) -> LogLine:
-        return LogLine(ctx.now, what, why, sentence, chain, key=True)
-
-    @staticmethod
-    def _humidity(settings: Mapping, ctx: Ctx) -> str:
-        return f"{ctx.area} humidity" if ctx.area else name_of(ctx, settings["humidity"])
-
-    def _on_sentence(self, settings, baseline: float, value: float, minutes: int | None, until: datetime,
-                     ctx: Ctx) -> str:
-        """As drawn: "Bathroom humidity rose from 51 % to 63 % in 6 min — more than 8 % within 10 min — so
-        the fan came on. 51 % is remembered as “before”: the fan goes off at 56 % or at 01:52, whichever
-        comes first." """
-        if minutes is None:
-            head = (f"{self._humidity(settings, ctx)} reached {_pct(value)} % — at or above "
-                    f"{_pct(_level(settings))} % — so the fan came on.")
-        else:
-            head = (f"{self._humidity(settings, ctx)} rose from {_pct(baseline)} % to {_pct(value)} % in "
-                    f"{minutes} min — more than {_pct(_by(settings))} % within {_pct(_within(settings) / 60)} min"
-                    " — so the fan came on.")
-        return (f"{head} {_pct(baseline)} % is remembered as “before”: the fan goes off at "
-                f"{_pct(baseline + _margin(settings))} % or at {hhmm(ctx, until)}, whichever comes first.")
-
-    def _off_sentence(self, settings, value: float, baseline: float, ctx: Ctx) -> str:
-        return (f"{self._humidity(settings, ctx)} is back to {_pct(value)} %: {_pct(baseline)} % before, "
-                f"plus the {_pct(_margin(settings))} % margin, so the fan went off.")
-
-    @staticmethod
-    def _limit_sentence(settings, value: float | None) -> str:
-        now = f"; the humidity is still {_pct(value)} %" if value is not None else ""
-        return f"The fan went off at its {_pct(_max_s(settings) / 60)} min limit{now}."
-
     # ---- what the card shows -------------------------------------------------------------
 
     def live(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Mapping[str, Any]:
-        samples = _samples(memory)
-        now = f"{_pct(samples[-1].value)} %" if samples else None
-        baseline = memory.get("baseline")
-        if baseline is None:
-            return {"live": now or "No reading yet", "live_sub": _waiting(settings)}
-        started = datetime.fromisoformat(memory["started"])
-        on_min = int((ctx.now - started).total_seconds() // 60)
-        # as the canvas: "66 % → off at ≤ 56 % or 01:52" / "On 18 min · 51 % before the bath"
-        off_at = f"off at ≤ {_pct(baseline + _margin(settings))} % or {hhmm(ctx, self._until(settings, memory))}"
-        return {"live": f"{now} → {off_at}" if now else off_at.capitalize(),
-                "live_sub": f"On {on_min} min · {_pct(baseline)} % before the bath"}
+        if memory.get("baseline") is None:
+            return idle_live(settings, memory)
+        return running_live(settings, memory, ctx)
 
 
 register(HumidityBaseline())

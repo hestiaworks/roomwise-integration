@@ -13,15 +13,20 @@ goes off, or something else happens). A fan turned on **by hand** clears the air
 
 Settings: `{fan, light, name?, after_s: 900, max_s: 3600, start_event: Trigger|dict|None,
 on_light_back: "cancel"|"restart"}`. Memory: `{"fan_on": iso|null, "light_seen": bool,
-"ends": iso|null, "from": "fan"|"event"|"light_back"|null}` (`from`: what the count runs
-from, for the words). Timers `end` (outcome "done") and `max`.
+"ends": iso|null, "from": "fan"|"event"|"light_back"|null, "by_hand": bool|null}` (`from`:
+what the count runs from, for the words; `by_hand`: whether that change was by hand, for
+"Started by"). Timers `end` (outcome "done") and `max`.
+
+Only the light turning on from off counts as it coming (back) on — not a light coming
+back from unavailable. Waiting for the light at a restart, a light that now reads off
+went off while Home Assistant was down: the count starts then.
 
 The fan's off rule (`blocks/fan.py`) reuses it whole: `step` and `live` are pure, so it
 feeds this block its own sub-memory; a real rise hands over by dropping that memory
 (`IDLE`) and cancelling `TIMERS`.
 
-`CountdownAfterEvent` (kind "countdown"): `{start: Trigger, after_s, stop: Trigger|null,
-restart: Trigger|null}`; memory `{"ends": iso|null}`; timer `end` → "done".
+`CountdownAfterEvent` (kind "countdown"): `{start: Trigger, after_s: 600, stop: Trigger|null,
+restart: Trigger|null}` (10 min: the old "Fan after event" default); memory `{"ends": iso|null}`; timer `end` → "done".
 """
 
 from __future__ import annotations
@@ -38,7 +43,7 @@ from .pause import hhmm, name_of
 
 END, MAX = "end", "max"
 TIMERS = (END, MAX)
-IDLE: Mapping[str, Any] = {"fan_on": None, "light_seen": False, "ends": None, "from": None}
+IDLE: Mapping[str, Any] = {"fan_on": None, "light_seen": False, "ends": None, "from": None, "by_hand": None}
 
 
 # --- Triggers ------------------------------------------------------------------------
@@ -80,7 +85,7 @@ def _min(seconds: float) -> str:
     return f"{round(seconds / 60, 1):g}"
 
 
-def _turned(inp: Input, to: str) -> bool:
+def turned(inp: Input, to: str) -> bool:
     """The entity changed to `to` (from anything else)."""
     return (inp.new is not None and inp.new.state == to
             and (inp.old is None or inp.old.state != to))
@@ -112,6 +117,11 @@ class ClearTheAir:
             r = ctx.states.get(fan or "")
             if r is not None and r.state == "off":  # turned off while Home Assistant was down
                 return Result(dict(IDLE), cancel=TIMERS)
+            lamp = ctx.states.get(light or "")
+            if (not mem["ends"] and mem["light_seen"] and lamp is not None and lamp.state == "off"
+                    and self._light_is_the_event(settings)):  # it went off while Home Assistant was down
+                counted = self._count(settings, mem, ctx, "event", light, "off", None)
+                return Result(counted.memory, timers=self._armed(settings, counted.memory), log=counted.log)
             return Result(mem, timers=self._armed(settings, mem))
 
         if inp.kind == "timer":
@@ -127,21 +137,21 @@ class ClearTheAir:
             return Result(mem)
 
         if inp.entity == fan:
-            if running and _turned(inp, "off"):
+            if running and turned(inp, "off"):
                 return Result(dict(IDLE), cancel=TIMERS)  # quietly
-            if not running and _turned(inp, "on") and inp.by_hand:
+            if not running and turned(inp, "on") and inp.by_hand:
                 return self._begin(settings, ctx)
             return Result(mem)
 
         if not running:
             return Result(mem)
         if fires(self._event(settings), inp):
-            return self._count(settings, mem, ctx, "event", inp)
-        if inp.entity == light and light and _turned(inp, "on"):
+            return self._count(settings, mem, ctx, "event", inp.entity, inp.new.state, inp.by_hand)
+        if inp.entity == light and light and inp.new.state == "on" and inp.old is not None and inp.old.state == "off":
             seen_before = mem["light_seen"]
             mem["light_seen"] = True
             if seen_before and mem["ends"] and settings.get("on_light_back") == "restart":
-                return self._count(settings, mem, ctx, "light_back", inp)
+                return self._count(settings, mem, ctx, "light_back", light, "on", inp.by_hand)
             if mem["ends"]:
                 return Result({**mem, "ends": None, "from": None}, cancel=(END,))
         return Result(mem)
@@ -164,21 +174,22 @@ class ClearTheAir:
                         Link("blk", "Clear the air", f"{_min(_after(settings))} min")), key=True)
         return Result(mem, timers=self._armed(settings, mem), log=(line,))
 
-    def _count(self, settings: Mapping, mem: dict, ctx: Ctx, source: str, inp: Input) -> Result:
+    def _count(self, settings: Mapping, mem: dict, ctx: Ctx, source: str, entity: str | None, state: str,
+               by_hand: bool | None) -> Result:
         ends = ctx.now + timedelta(seconds=_after(settings))
-        mem = {**mem, "ends": ends.isoformat(), "from": source}
-        name = name_of(ctx, inp.entity or "")
+        mem = {**mem, "ends": ends.isoformat(), "from": source, "by_hand": by_hand}
+        name = name_of(ctx, entity or "")
         what = f"Clearing the air · {_min(_after(settings))} min"
-        why = f"{name} {_went(inp.new.state, past=True)}"
+        why = f"{name} {_went(state, past=True)}"
         back = ("the light coming back on would start it again" if settings.get("on_light_back") == "restart"
                 else "the light coming back on would make it wait")
         sentence = (f"The fan was turned on by hand and the humidity didn’t rise, so it is clearing the air. "
-                    f"The {name} {_went(inp.new.state, ing=True)}"
+                    f"The {name} {_went(state, ing=True)}"
                     f" at {hhmm(ctx, ctx.now)} started its {_min(_after(settings))} min countdown"
                     + (f"; {back}." if settings.get("light") else "."))
         line = LogLine(ctx.now, what, why, sentence,
-                       (Link("light" if inp.entity == settings.get("light") else "sensor", name,
-                             f"{inp.new.state} {hhmm(ctx, ctx.now)}"),
+                       (Link("light" if entity == settings.get("light") else "sensor", name,
+                             f"{state} {hhmm(ctx, ctx.now)}"),
                         Link("cond", self._fan_name(settings, ctx), "on by hand · no rise"),
                         Link("blk", "Clear the air", f"{_min(_after(settings))} min"),
                         Link("light", f"{self._fan_name(settings, ctx)} off", f"at {hhmm(ctx, ends)}")), key=True)
@@ -199,6 +210,10 @@ class ClearTheAir:
         if ev is None and settings.get("light"):
             ev = Trigger("state", entity=settings["light"], to="off", from_="on")
         return ev
+
+    def _light_is_the_event(self, settings: Mapping) -> bool:
+        ev = self._event(settings)
+        return ev is not None and ev.entity == settings.get("light") and ev.to == "off"
 
     def _event_words(self, settings: Mapping, ctx: Ctx, past: bool) -> str:
         ev = self._event(settings)
@@ -252,7 +267,7 @@ class ClearTheAir:
                                 f" · at most {_min(_max(settings))} min",
                     "hero_sub": f"Fan on since {hhmm(ctx, fan_on)} · off at {hhmm(ctx, self._max_at(settings, fan_on))}"
                                 " at the latest",
-                    "facts": self._facts(settings, fan_on, ctx)}
+                    "facts": self._facts(settings, memory, fan_on, ctx)}
         left = max(0, math.ceil((ends - ctx.now).total_seconds() / 60))
         since = hhmm(ctx, ends - timedelta(seconds=_after(settings)))
         label = {"fan": "Fan on", "light_back": "Light back on"}.get(memory.get("from") or "", "")
@@ -264,17 +279,33 @@ class ClearTheAir:
                 "live_sub": f"{label} {since} · fan off at {hhmm(ctx, ends)}",
                 "hero": "Clearing the air",
                 "hero_sub": f"{label} {since} · {left} min left · off at {hhmm(ctx, ends)}",
-                "facts": self._facts(settings, fan_on, ctx)}
+                "facts": self._facts(settings, memory, fan_on, ctx)}
 
     @staticmethod
     def _max_at(settings: Mapping, fan_on: datetime) -> datetime:
         return fan_on + timedelta(seconds=_max(settings))
 
-    @staticmethod
-    def _facts(settings: Mapping, fan_on: datetime, ctx: Ctx) -> tuple[tuple[str, str], ...]:
+    def _facts(self, settings: Mapping, memory: Mapping, fan_on: datetime, ctx: Ctx) -> tuple[tuple[str, str], ...]:
         back = ("the countdown starts again" if settings.get("on_light_back") == "restart"
                 else "the countdown stops")
-        return (("Fan", f"on since {hhmm(ctx, fan_on)}"), ("If the light comes back on", back))
+        facts = (("Fan", f"on since {hhmm(ctx, fan_on)}"), ("If the light comes back on", back))
+        started = self._started_by(settings, memory, ctx)
+        return ((("Started by", started),) if started else ()) + facts
+
+    def _started_by(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> str | None:
+        """As drawn: "Toilet LED turned off by hand, 01:04" — while a count runs from an event."""
+        ends, source = _at(memory.get("ends")), memory.get("from")
+        if ends is None or source not in ("event", "light_back"):
+            return None
+        if source == "light_back":
+            entity, state = settings.get("light"), "on"
+        else:
+            ev = self._event(settings)
+            entity, state = (ev.entity, ev.to) if ev is not None else (None, None)
+        how = {True: " by hand", False: " by Roomwise"}.get(memory.get("by_hand"), "")
+        verb = {"off": "turned off", "on": "turned on"}.get(state, "changed")
+        since = hhmm(ctx, ends - timedelta(seconds=_after(settings)))
+        return f"{name_of(ctx, entity or '')} {verb}{how}, {since}"
 
 
 def _after(settings: Mapping) -> int:
@@ -298,7 +329,7 @@ class CountdownAfterEvent:
     def step(self, settings: Mapping, memory: Mapping, inp: Input, ctx: Ctx) -> Result:
         ends = _at(memory.get("ends"))
         mem = {"ends": memory.get("ends")}
-        after = int(settings.get("after_s") or 0)
+        after = _countdown_s(settings)
         if inp.kind == "start":
             return Result(mem, timers=(Timer(END, ends),) if ends else ())
         if inp.kind == "timer":
@@ -333,9 +364,14 @@ class CountdownAfterEvent:
     def live(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Mapping[str, Any]:
         ends = _at(memory.get("ends"))
         if ends is None:
-            return {"live": "Waiting", "live_sub": f"{_min(int(settings.get('after_s') or 0))} min after it starts"}
+            return {"live": "Waiting", "live_sub": f"{_min(_countdown_s(settings))} min after it starts"}
         left = max(0, math.ceil((ends - ctx.now).total_seconds() / 60))
         return {"live": f"{left} min left", "live_sub": f"done at {hhmm(ctx, ends)}"}
+
+
+def _countdown_s(settings: Mapping) -> int:
+    v = settings.get("after_s")
+    return 600 if v is None else int(v)
 
 
 register(ClearTheAir())
