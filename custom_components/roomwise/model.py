@@ -1,0 +1,296 @@
+"""The row model: automations as WHEN / IF / THEN / block rows. Pure module.
+
+JSON as stored uses the keys `from` and `is`; in code they are `from_` and `is_`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field, fields
+from typing import Any
+
+SCHEMA = 1
+ROW_KINDS = ("when", "if", "then", "block")
+TRIGGER_KINDS = ("state", "rise", "level", "button", "time", "ha_start", "cover_asked")
+CONDITION_KINDS = ("period", "state", "numeric", "trigger")
+ACTION_KINDS = ("light_on", "light_off", "toggle", "turn_on", "turn_off", "select", "notify",
+                "addon_restart", "gentle", "service")
+# Action targets that are not entity ids (notify service names, add-on slugs).
+_NOT_ENTITIES = ("notify", "addon_restart")
+_JSON_NAMES = {"from_": "from", "is_": "is"}
+
+
+@dataclass(frozen=True)
+class Trigger:
+    kind: str
+    entity: str | None = None
+    to: Any = None
+    from_: Any = None
+    for_s: float | None = None
+    by: Any = None
+    within_s: float | None = None
+    above: float | None = None
+    device_id: str | None = None
+    button: str | None = None
+    click: str | None = None
+    at: str | None = None
+    by_hand: bool | None = None
+    wait_min: float | None = None
+
+
+@dataclass(frozen=True)
+class Condition:
+    kind: str
+    periods: tuple[str, ...] = ()
+    entity: str | None = None
+    is_: Any = None
+    above: float | None = None
+    below: float | None = None
+    triggers: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Action:
+    kind: str
+    targets: tuple[str, ...] = ()
+    brightness: Mapping[str, int] | int | None = None
+    after_s: float | None = None
+    for_s: float | None = None
+    keep_on_while: str | None = None
+    params: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Row:
+    id: str
+    kind: str
+    triggers: tuple[Trigger, ...] = ()
+    condition: Condition | None = None
+    action: Action | None = None
+    block: str | None = None
+    settings: Mapping[str, Any] = field(default_factory=dict)
+    branches: Mapping[str, tuple[Row, ...]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Replaced:
+    kind: str  # "automation" | "gentle_cover"
+    id: str    # entity id | config entry id
+    name: str
+
+
+@dataclass(frozen=True)
+class RecipeLink:
+    id: str
+    version: int
+    form: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Automation:
+    id: str
+    name: str
+    area_id: str | None = None
+    enabled: bool = False
+    paused_reason: str | None = None
+    recipe: RecipeLink | None = None
+    made_from: str | None = None
+    replaces: tuple[Replaced, ...] = ()
+    overrides: Mapping[str, Any] = field(default_factory=dict)
+    rows: tuple[Row, ...] = ()
+    schema: int = SCHEMA
+
+
+# --- JSON ------------------------------------------------------------------
+
+def _flat_from(cls, d: Mapping, tuples: tuple[str, ...] = ()):
+    kw = {}
+    for f in fields(cls):
+        key = _JSON_NAMES.get(f.name, f.name)
+        if key in d and d[key] is not None:
+            v = d[key]
+            kw[f.name] = tuple(v) if f.name in tuples else v
+    return cls(**kw)
+
+
+def _flat_to(obj) -> dict:
+    """Only the fields that are set; empty tuples and maps are left out."""
+    out = {}
+    for f in fields(obj):
+        v = getattr(obj, f.name)
+        if v is None or (isinstance(v, (tuple, Mapping)) and not v):
+            continue
+        if f.name == "kind":
+            out["kind"] = v
+            continue
+        out[_JSON_NAMES.get(f.name, f.name)] = list(v) if isinstance(v, tuple) else _copy(v)
+    return out
+
+
+def _copy(v):
+    return dict(v) if isinstance(v, Mapping) else v
+
+
+def row_from_dict(d: Mapping) -> Row:
+    return Row(
+        id=d["id"],
+        kind=d["kind"],
+        triggers=tuple(_flat_from(Trigger, t) for t in d.get("triggers") or ()),
+        condition=_flat_from(Condition, d["condition"], ("periods", "triggers")) if d.get("condition") else None,
+        action=_flat_from(Action, d["action"], ("targets",)) if d.get("action") else None,
+        block=d.get("block"),
+        settings=dict(d.get("settings") or {}),
+        branches={k: tuple(row_from_dict(r) for r in v) for k, v in (d.get("branches") or {}).items()},
+    )
+
+
+def row_to_dict(r: Row) -> dict:
+    out: dict[str, Any] = {"id": r.id, "kind": r.kind}
+    if r.triggers:
+        out["triggers"] = [_flat_to(t) for t in r.triggers]
+    if r.condition is not None:
+        out["condition"] = _flat_to(r.condition)
+    if r.action is not None:
+        out["action"] = _flat_to(r.action)
+    if r.block is not None:
+        out["block"] = r.block
+    if r.settings:
+        out["settings"] = dict(r.settings)
+    if r.branches:
+        out["branches"] = {k: [row_to_dict(x) for x in v] for k, v in r.branches.items()}
+    return out
+
+
+def automation_from_dict(d: Mapping) -> Automation:
+    recipe = d.get("recipe")
+    return Automation(
+        id=d["id"],
+        name=d["name"],
+        area_id=d.get("area_id"),
+        enabled=bool(d.get("enabled", False)),
+        paused_reason=d.get("paused_reason"),
+        recipe=RecipeLink(recipe["id"], int(recipe["version"]), dict(recipe.get("form") or {})) if recipe else None,
+        made_from=d.get("made_from"),
+        replaces=tuple(Replaced(x["kind"], x["id"], x["name"]) for x in d.get("replaces") or ()),
+        overrides=dict(d.get("overrides") or {}),
+        rows=tuple(row_from_dict(r) for r in d.get("rows") or ()),
+        schema=int(d.get("schema", SCHEMA)),
+    )
+
+
+def automation_to_dict(a: Automation) -> dict:
+    """The stored JSON. `rows` is written only when the automation has no recipe:
+    a recipe-linked automation is rebuilt from its form at every load."""
+    out: dict[str, Any] = {
+        "id": a.id,
+        "name": a.name,
+        "area_id": a.area_id,
+        "enabled": a.enabled,
+        "paused_reason": a.paused_reason,
+        "recipe": {"id": a.recipe.id, "version": a.recipe.version, "form": dict(a.recipe.form)} if a.recipe else None,
+        "made_from": a.made_from,
+        "replaces": [{"kind": x.kind, "id": x.id, "name": x.name} for x in a.replaces],
+        "overrides": dict(a.overrides),
+        "schema": a.schema,
+    }
+    if a.recipe is None:
+        out["rows"] = [row_to_dict(r) for r in a.rows]
+    return out
+
+
+# --- Lanes -----------------------------------------------------------------
+
+def lanes(rows) -> list[tuple[Row, tuple[Row, ...]]]:
+    """Each WHEN row opens a lane: the rows after it, up to the next WHEN.
+    Rows before the first WHEN belong to no lane."""
+    out: list[tuple[Row, list[Row]]] = []
+    for r in rows:
+        if r.kind == "when":
+            out.append((r, []))
+        elif out:
+            out[-1][1].append(r)
+    return [(w, tuple(rest)) for w, rest in out]
+
+
+# --- Validation ------------------------------------------------------------
+
+@dataclass(frozen=True)
+class RowProblem:
+    row_id: str
+    text: str
+
+
+@dataclass(frozen=True)
+class Known:
+    entities: frozenset[str] = frozenset()
+    blocks: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # block kind -> outcomes
+
+
+def _words(name: str) -> str:
+    return name.replace("_", " ")
+
+
+def _either(items) -> str:
+    items = [_words(x) for x in items]
+    if len(items) < 2:
+        return "".join(items)
+    return ", ".join(items[:-1]) + " or " + items[-1]
+
+
+def _gone(entity: str) -> str:
+    return f"{entity} is not in Home Assistant any more."
+
+
+def _row_entities(r: Row) -> list[str]:
+    out = [t.entity for t in r.triggers if t.entity]
+    if r.condition is not None and r.condition.entity:
+        out.append(r.condition.entity)
+    if r.action is not None:
+        if r.action.kind not in _NOT_ENTITIES:
+            out.extend(r.action.targets)
+        if r.action.keep_on_while:
+            out.append(r.action.keep_on_while)
+    return out
+
+
+def _times(r: Row) -> list[float]:
+    out = [t.for_s for t in r.triggers if t.for_s is not None]
+    if r.action is not None:
+        out += [x for x in (r.action.after_s, r.action.for_s) if x is not None]
+    return out
+
+
+def _check_row(r: Row, known: Known, problems: list[RowProblem]) -> None:
+    for entity in _row_entities(r):
+        if entity not in known.entities:
+            problems.append(RowProblem(r.id, _gone(entity)))
+    if any(x < 0 for x in _times(r)):
+        problems.append(RowProblem(r.id, "A time can't be less than zero."))
+    if r.kind == "block":
+        if r.block not in known.blocks:
+            problems.append(RowProblem(r.id, f"There is no “{r.block}” block."))
+        else:
+            outcomes = known.blocks[r.block]
+            for outcome in r.branches:
+                if outcome not in outcomes:
+                    problems.append(RowProblem(
+                        r.id,
+                        f"{_words(r.block).capitalize()} has no “{_words(outcome)}” — it gives {_either(outcomes)}.",
+                    ))
+    for outcome, sub in r.branches.items():
+        for child in sub:
+            if child.kind not in ("then", "if"):
+                problems.append(RowProblem(child.id, f"Under “{_words(outcome)}” only IF and THEN rows can go."))
+            else:
+                _check_row(child, known, problems)
+
+
+def validate_rows(rows: tuple[Row, ...], known: Known) -> list[RowProblem]:
+    """Problems with an automation's rows, in plain words, in row order. Callers pass
+    `recipes.rows_of(a, house)` so recipe-linked automations are checked on their built rows."""
+    problems: list[RowProblem] = []
+    if not rows or rows[0].kind != "when":
+        problems.append(RowProblem(rows[0].id if rows else "", "Start with WHEN: something has to happen first."))
+    for r in rows:
+        _check_row(r, known, problems)
+    return problems
