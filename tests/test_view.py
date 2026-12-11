@@ -401,3 +401,96 @@ def test_detail_carries_what_settings_edits():
     assert d["names"]["binary_sensor.stairs_top"] == "Hallway Motion Sensor"
     assert set(d["names"]) >= {a.recipe.form["bottom"], *a.recipe.form["lights"]}
     assert d["old"] == ""
+
+
+# --- Task 37: the Steps screen, in the canvas's words, from the rows ------------------------------
+
+def _said(step):
+    return " ".join(p["text"] for p in step["parts"])
+
+
+def test_steps_bath_fan_as_drawn():
+    d = automation_detail(drawn(), "bath_fan", NOW)
+    assert [s["kw"] for s in d["steps"]] == ["WHEN", "THEN", "BLOCK", "rise", "by hand", "at most"]
+    assert _said(d["steps"][0]) == "Bathroom fan is turned on by hand · or Bathroom Temp Sensor rises 8 % within 10 min · or Bathroom Temp Sensor reaches 75 %"
+    assert d["steps"][0]["parts"][0]["cls"] == "chip fn"
+    assert _said(d["steps"][1]) == "Bathroom fan on" and d["steps"][1]["ids"] == ["fan.if_rose", "fan.then"]
+    assert _said(d["steps"][2]) == "Fan off rule — which way did it come on?"
+    assert d["steps"][2]["note"] == "Remembers the humidity from before a rise, and when the light went off, through a restart."
+    assert _said(d["steps"][3]) == "then off at the humidity before +5 %"
+    assert _said(d["steps"][4]) == "then off 15 min after Bathroom LED goes off · light never on: after the fan started"
+    assert _said(d["steps"][5]) == "then off after 60 min whatever the rule"
+    assert [(s["at"], s["ind"]) for s in d["steps"][3:]] == [("fan.rule/rise", True), ("fan.rule/by_hand", True),
+                                                             ("fan.rule/at_most", True)]
+
+
+def test_steps_toilet_fan_as_drawn():
+    d = automation_detail(drawn(), "toilet_fan", NOW)
+    assert [s["kw"] for s in d["steps"]] == ["WHEN", "BLOCK", "at most", "done"]
+    assert _said(d["steps"][0]) == "Toilet fan is turned on by hand"
+    assert _said(d["steps"][1]) == "Clear the air — off 15 min after Toilet LED goes off"
+    assert d["steps"][1]["note"] == "Light never on: counted from when the fan started. Remembers when it ends, through a restart."
+    assert _said(d["steps"][2]) == "then off after 60 min"
+    assert _said(d["steps"][3]) == "then Toilet fan off"
+
+
+def test_steps_wall_switch_as_drawn():
+    d = automation_detail(drawn(), "staircase_down_switch", NOW)
+    assert [s["kw"] for s in d["steps"]] == ["WHEN", "BLOCK", "single"]
+    assert _said(d["steps"][0]) == "Staircase Down Switch · bottom right is pressed"
+    assert _said(d["steps"][1]) == "Button — single click"
+    assert d["steps"][1]["note"] == "Reads the click types from the device; reacts at once."
+    assert _said(d["steps"][2]) == "then toggle Staircase LED"
+
+
+def test_steps_double_click_and_gentle_curtains_as_drawn():
+    from custom_components.roomwise.sentence import steps
+    from custom_components.roomwise.recipes import rows_of
+    sw = made("wall_switch", "S", {"devices": [{"device_id": "dev1", "topic": "zigbee2mqtt/Staircase Down Switch/action"}],
+                                   "buttons": {"dev1|Bottom right": {"double": {"do": "step", "light": "light.staircase_led"}}},
+                                   "steps": [5, 50, 100]}, "staircase")
+    st = steps(rows_of(sw, HOUSE), NAMES)
+    assert " ".join(p.text for p in st[-1]["parts"]) == "then Staircase LED next of 5 % 50 % 100 % and back down"
+    gc = made("gentle_curtains", "Gentle curtains", {"covers": [{"entity": "cover.living_room", "variant": "gentle"}]},
+              "living_room")
+    st = steps(rows_of(gc, HOUSE), {"cover.living_room": "Living Room Curtains"})
+    said = [" ".join(p.text for p in s["parts"]) for s in st]
+    assert [s["kw"] for s in st] == ["WHEN", "BLOCK", "open", "close"]
+    assert said == ["Living Room Curtains · gentle is asked to open or close",
+                    "Gentle move — a move every 150 s · smallest 5 %",
+                    "then Living Room Curtains open gently over 20 min · slow start",
+                    "then Living Room Curtains close gently over 10 min · even"]
+    assert st[1]["note"] == "Plans the moves along the curve and remembers where it is, through a restart."
+
+
+def test_steps_say_what_each_chip_changes():
+    d = automation_detail(drawn(), "staircase_lights", NOW)
+    edits = {p["text"]: p["edit"] for s in d["steps"] for p in s["parts"] if "edit" in p}
+    assert edits["30 s"] == {"id": "stairs.direction", "path": "settings/window_s", "kind": "number", "unit": "s", "scale": 1}
+    assert edits["3 min"] == {"id": "stairs.down", "path": "action/for_s", "kind": "number", "unit": "min", "scale": 60}
+    assert edits["evening"] == {"id": "stairs.if", "path": "condition/periods", "kind": "periods"}
+    assert edits["Kitchen LED"] == {"id": "stairs.down", "path": "action/targets", "kind": "entities", "role": "light"}
+    assert edits["2.6 m"]["path"] == "settings/within_m" and edits["2.6 m"]["int"] is False
+    down = d["steps"][5]
+    assert down["ids"] == ["stairs.down", "stairs.down_stairs"] and down["at"] == "stairs.direction/down"
+    assert [r["id"] for r in d["rows"]] == ["stairs.when", "stairs.if", "stairs.then", "stairs.direction"]
+
+
+def test_an_own_copy_keeps_the_recipe_words():
+    from custom_components.roomwise.recipes import edit_steps
+    co = drawn()
+    co.config.automations["bath_fan"] = edit_steps(co.config.automations["bath_fan"], HOUSE)
+    d = automation_detail(co, "bath_fan", NOW)
+    assert d["recipe_note"] == ""
+    assert _said(d["steps"][4]) == "then off 15 min after Bathroom LED goes off · light never on: after the fan started"
+
+
+def test_recipe_note_in_the_canvas_words():
+    d = automation_detail(drawn(), "staircase_lights", NOW)
+    assert d["recipe_note"] == ("Made from the Staircase recipe. Change a step and this becomes your own copy; "
+                                "the recipe and other automations made from it don’t change.")
+
+
+def test_one_walk_past_is_singular():
+    d = automation_detail(drawn(), "staircase_lights", NOW)
+    assert {"k": "Today", "v": "1 up · 1 down · 1 walk-past ignored"} in d["facts"]

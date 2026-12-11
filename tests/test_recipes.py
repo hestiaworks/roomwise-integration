@@ -102,8 +102,8 @@ def test_edit_steps_makes_own_copy_only():
 
 def test_recipe_note():
     assert recipe_note("motion_light") == (
-        "Made from the Motion light recipe. Changing a step keeps your version and drops the form; "
-        "the recipe stays in New automation.")
+        "Made from the Motion light recipe. Change a step and this becomes your own copy; "
+        "the recipe and other automations made from it don’t change.")
 
 
 def test_fields_and_house_keys():

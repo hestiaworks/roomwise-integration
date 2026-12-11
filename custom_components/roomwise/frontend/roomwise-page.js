@@ -807,6 +807,41 @@ const RECIPE_ORDER = ["motion_light", "staircase", "fan", "gentle_curtains", "wa
 const OWN_TILE = [{ text: "When", cls: "w" }, { text: "…", cls: "chip ph" }, { text: "if", cls: "w" }, { text: "…", cls: "chip ph" },
   { text: "then", cls: "w" }, { text: "…", cls: "chip ph" }, { text: "— with any block", cls: "w" }];
 
+// Steps: "+ Add a step" offers these (the canvas's eight); "BLOCK · more" opens the rest.
+const ADD_MENU = [
+  ["WHEN · something happens", "a sensor, a button, a light or fan, a time, Home Assistant starting", "when"],
+  ["IF · only while", "a period, a sensor clear or busy, a light on, a value above or below", "if"],
+  ["THEN · do", "lights, fans, switches, open or close curtains gently, a notification, any Home Assistant action", "then"],
+  ["BLOCK · Direction", "two sensors: which saw someone first, and how soon", "direction"],
+  ["BLOCK · Humidity baseline", "remembers humidity before a rise; done when it’s back near it", "humidity_baseline"],
+  ["BLOCK · Clear the air", "a countdown that starts when a light goes off, or something else happens", "clear_air"],
+  ["BLOCK · Presence light", "by period, off when nobody is seen, the turned-off-by-hand rule", "presence_light"],
+  ["BLOCK · more", "stuck sensor, button clicks, brightness steps, appliance finished, recovery", "more"],
+];
+const ADD_MORE = [
+  ["BLOCK · Stuck sensor", "a sensor unavailable or silent for a while: tell someone", "watchdog"],
+  ["THEN · Brightness steps", "a light’s next brightness step, up and back down", "step"],
+  ["BLOCK · Appliance finished", "a washer or dryer started and finished: tell someone", "appliance_cycle"],
+  ["BLOCK · Recovery", "power-cycle a device that looks stuck", "power_cycle"],
+  ["BLOCK · Countdown", "done a while after something happens", "countdown"],
+];
+// A new row of each kind, as "+ Add a step" puts it in (the dashed chips are filled in next).
+const NEW_ROWS = {
+  when: { kind: "when", triggers: [{ kind: "state", to: "on" }] },
+  if: { kind: "if", condition: { kind: "period", periods: ["evening", "night"] } },
+  then: { kind: "then", action: { kind: "light_on", targets: [] } },
+  step: { kind: "then", action: { kind: "step", targets: [] } },
+  direction: { kind: "block", block: "direction", settings: { window_s: 30 }, branches: { up: [], down: [], one_end: [] } },
+  humidity_baseline: { kind: "block", block: "humidity_baseline", settings: { by: 8, within_s: 600, margin: 5, max_s: 3600 }, branches: { on: [], done: [] } },
+  clear_air: { kind: "block", block: "clear_air", settings: { after_s: 900, max_s: 3600, on_light_back: "cancel" }, branches: { done: [], at_most: [] } },
+  presence_light: { kind: "block", block: "presence_light", settings: { sensors: [], lights: {} } },
+  watchdog: { kind: "block", block: "watchdog", settings: { entities: [], for_min: 120, notify_targets: [] }, branches: { silent: [] } },
+  appliance_cycle: { kind: "block", block: "appliance_cycle", settings: { targets: [] }, branches: { started: [], finished: [] } },
+  power_cycle: { kind: "block", block: "power_cycle", settings: { max_attempts: 3 } },
+  countdown: { kind: "block", block: "countdown", settings: { after_s: 600 }, branches: { done: [] } },
+};
+const PERIOD_NAMES = ["day", "evening", "night"];
+
 // The recipes the canvas does not draw share one field renderer: their sections and words. Kinds:
 // entity / entities (with the picker's role), bool, text, choice, action, and numbers (unit, scale:
 // what one shown unit is in the stored one).
@@ -902,6 +937,23 @@ class RoomwisePage extends HTMLElement {
     for (const ev of ["pointerup", "pointercancel", "pointerleave"]) this._root.addEventListener(ev, () => this._holdStop());
     this._root.addEventListener("input", (e) => this._input(e));
     this._root.addEventListener("change", (e) => this._input(e));
+    // Steps: a row dragged by its grip ⋮⋮ (a desk; on a phone ↑ ↓ move it)
+    this._root.addEventListener("dragstart", (e) => {
+      const grip = e.target.closest?.(".grip[draggable]");
+      if (!grip) return;
+      this._dragKey = grip.closest(".rwr").dataset.step;
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", this._dragKey);
+    });
+    this._root.addEventListener("dragover", (e) => { if (this._dragKey && e.target.closest?.(".rwr[data-step]")) e.preventDefault(); });
+    this._root.addEventListener("drop", (e) => {
+      const row = e.target.closest?.(".rwr[data-step]");
+      if (!row || !this._dragKey) return;
+      e.preventDefault();
+      this._dropStep(this._dragKey, row.dataset.step);
+      this._dragKey = null;
+    });
+    this._root.addEventListener("dragend", () => { this._dragKey = null; });
     this._onNav = () => this._follow();
   }
 
@@ -1077,6 +1129,7 @@ class RoomwisePage extends HTMLElement {
     if (el.dataset.seed && getAt(this._draft, el.dataset.seed) == null) setAt(this._draft, el.dataset.seed, JSON.parse(el.dataset.seedv));
     setAt(this._draft, path, v);
     if (this._fieldErr && this._fieldErr.field === path) this._fieldErr = null;
+    if (this._stepsDraft()) this._previewSteps();
     // While typing only the save bar follows; a stepper or leaving the field redraws what depends on it.
     if (e.type === "change") this._render(); else this._refreshSaveBar();
   }
@@ -1269,7 +1322,7 @@ class RoomwisePage extends HTMLElement {
     const title = inside
       ? `<div class="crumb"><button type="button" data-act="go" data-v="#automations">Automations</button><span class="sep">/</span><span class="appname">${esc(name)}</span></div>`
       : `<div class="appname">Roomwise</div>`;
-    const editing = draft ? r.recipe !== "steps" : inside ? r.part === "Settings" || r.part === "Steps" : r.top === "Settings";
+    const editing = draft ? true : inside ? r.part === "Settings" || r.part === "Steps" : r.top === "Settings";
     const right = editing ? this._saveBar()
       : !inside && r.top === "Automations" ? `<button type="button" class="btn sm" data-act="go" data-v="#new">New automation</button>` : "";
     return `<div class="appbar">${lead}<span class="mark"></span>${title}<span class="small hide-sm">${esc(this._data?.period_word || "")}</span><span class="spacer"></span>${right}</div>`;
@@ -1292,7 +1345,7 @@ class RoomwisePage extends HTMLElement {
     if (r.aid != null) return this._automationScreen();
     if (r.top === "Now") return this._now();
     if (r.top === "Automations") return this._automations();
-    if (r.top === "New") return r.recipe === "steps" ? this._ownStepsDraft() : r.recipe ? this._draftScreen() : this._newPick();
+    if (r.top === "New") return r.recipe === "steps" ? this._stepsScreen(null) : r.recipe ? this._draftScreen() : this._newPick();
     if (r.top === "Settings") return this._houseSettings();
     return "<main></main>";  // Activity: Task 38
   }
@@ -1452,7 +1505,7 @@ class RoomwisePage extends HTMLElement {
     if (r.part === "Now") return this._aNow(d);
     if (r.part === "Trips") return this._aTrips(d);
     if (r.part === "Settings") return this._aSettings(d);
-    return "<main></main>";  // Steps: Task 37
+    return this._stepsScreen(d);
   }
 
   _aNow(d) {
@@ -1541,6 +1594,252 @@ class RoomwisePage extends HTMLElement {
   _aSettings(d) {
     if (!this._draft || this._editFor !== `a:${d.id}`) return "<main></main>";
     return `<main>${this._recipeForm(d.recipe_id, { detail: d })}</main>`;
+  }
+
+  // ---- Steps: the rows, editable ------------------------------------------------------------------
+
+  /** Whether the draft on show is a Steps draft (an automation's, or a new one's). */
+  _stepsDraft() {
+    return !!this._editFor && (this._editFor.startsWith("s:") || this._editFor === "new:steps");
+  }
+
+  /** An automation's Steps (`d`), or a new one's (`#new/steps`, d null): the rows as the canvas words
+   * them, each with ↑ ↓ ✕, chips that open what they change, and "+ Add a step". */
+  _stepsScreen(d) {
+    if (!this._draft || !Array.isArray(this._draft.rows) || !this._stepsDraft()) return "<main></main>";
+    const steps = this._stepsNow(d);
+    const banner = d && d.recipe_id ? `<div class="confirm-row" style="box-shadow:none;border:1px solid var(--line)"><span class="grow">${esc(d.recipe_note)}</span></div>` : "";
+    const name = d ? "" : `<section><div class="sl">Name</div><div class="band"><div class="form"><div class="field"><span class="fl">Name</span><div class="inpu"><input class="inp" data-field="name" data-text value="${esc(this._draft.name)}" aria-label="Name" style="width:100%">${ferrHtml(this._fieldErrFor("name"))}</div></div></div></div></section>`;
+    const top = this._rowErrors?.[""] ? `<div class="blkset" role="alert" style="grid-column:auto">${ferrHtml(this._rowErrors[""])}</div>` : "";
+    const blockOf = (st) => (st.at ? st.at.split("/")[0] : st.kw === "BLOCK" ? st.ids[0] : null);
+    let rows = "";
+    steps.forEach((st, i) => {
+      rows += this._stepRow(st, steps);
+      const b = blockOf(st), next = steps[i + 1];
+      if (b && (!next || !next.at || next.at.split("/")[0] !== b)) rows += this._emptyBranches(b);
+    });
+    const item = ([label, small, kind]) => {
+      const [kw, rest] = label.split(" · ");
+      return `<button type="button" role="menuitem" ${this._on(() => this._addStep(kind))}>${esc(kw)} · ${esc(rest)}<small>${esc(small)}</small></button>`;
+    };
+    const items = this._addMore ? [...ADD_MENU.filter((x) => x[2] !== "more"), ...ADD_MORE] : ADD_MENU;
+    const menu = this._addOpen ? `<div class="addmenu" role="menu" aria-label="Add a step">${items.map(item).join("")}</div>` : "";
+    return `<main>${banner}${name}<section><div class="sl">Steps <span class="est">— when this happens, if that holds, then do this</span></div><div class="rws">${top}${rows}<div class="rwadd"><button type="button" class="btn sm" ${this._on(() => { this._addOpen = !this._addOpen; this._addMore = false; this._render(); })}>+ Add a step</button><span class="small">drag ⋮⋮ to reorder</span></div>${menu}</div></section></main>`;
+  }
+
+  /** One row: grip, keyword, words and chips, ↑ ↓ ✕, the block's note, an open chip's editor, its problem. */
+  _stepRow(st, steps) {
+    const key = st.ids.join("+");
+    const units = steps.filter((x) => x.at === st.at);
+    const k = units.indexOf(st);
+    const parts = (st.parts || []).map((p) => (String(p.cls).startsWith("chip")
+      ? `<button type="button" class="${esc(p.cls)}"${p.edit ? ` ${this._on(() => this._openChip(st, p))}` : ""}>${esc(p.text)}</button>`
+      : `<span class="${esc(p.cls)}">${esc(p.text)}</span>`)).join("");
+    const ib = (label, sym, f, off) => `<button type="button" class="ib" aria-label="${label}"${off ? " disabled" : ` ${this._on(f)}`}>${sym}</button>`;
+    const err = st.ids.map((id) => this._rowErrors?.[id]).filter(Boolean).join(" ");
+    return `<div class="rwr${st.ind ? " ind" : ""}" data-step="${esc(key)}" data-at="${esc(st.at)}"><span class="grip" aria-hidden="true"${st.ind ? "" : ' draggable="true"'}>${st.ind ? "" : "⋮⋮"}</span><span class="${esc(st.kw_cls)}">${esc(st.kw)}</span><div class="say">${parts}</div><span class="ibs">${
+      ib("Move up", "↑", () => this._moveStep(st, -1), k <= 0)}${ib("Move down", "↓", () => this._moveStep(st, 1), k < 0 || k >= units.length - 1)}${ib("Remove", "✕", () => this._removeStep(st))}</span>${
+      st.note ? `<div class="blkset">${esc(st.note)}</div>` : ""}${this._chipEditor(key)}${err ? `<div class="blkset" role="alert">${ferrHtml(err)}</div>` : ""}</div>`;
+  }
+
+  /** A block's outcomes with nothing under them yet: "+ then" puts a THEN row there. */
+  _emptyBranches(blockId) {
+    const b = this._findRow(blockId);
+    return Object.entries(b?.branches || {}).filter(([, list]) => !list.length).map(([outcome]) =>
+      `<div class="rwr ind"><span class="grip" aria-hidden="true"></span><span class="kw br">${esc(outcome.replace(/_/g, " "))}</span><div class="say"><button type="button" class="chip add" ${this._on(() => { b.branches[outcome].push(this._newRow("then")); this._stepsChanged(); })}>+ then</button></div></div>`).join("");
+  }
+
+  /** What the rows say now: the saved ones' words, else the words for the draft (steps/view). */
+  _stepsNow(d) {
+    const key = JSON.stringify(this._draft?.rows || []);
+    if (d && JSON.stringify(d.rows || []) === key) return d.steps || [];
+    if (this._stepsView && this._stepsView.key === key) return this._stepsView.steps;
+    if (!this._stepsView || this._stepsView.key !== key) this._previewSteps();
+    return this._stepsView?.steps || d?.steps || [];
+  }
+
+  /** Ask for the draft rows' words (a moment after the last change). */
+  _previewSteps() {
+    clearTimeout(this._previewSoon);
+    this._previewSoon = setTimeout(async () => {
+      const rows = this._draft?.rows;
+      if (!rows) return;
+      const key = JSON.stringify(rows);
+      if (this._stepsView?.key === key || this._previewFor === key) return;
+      if (!rows.length) { this._stepsView = { key, steps: [] }; this._render(); return; }
+      this._previewFor = key;
+      const aid = this._s.route.aid;
+      const res = await this._ws({ type: "roomwise/steps/view", rows, ...(aid != null ? { automation_id: aid } : {}) });
+      this._previewFor = null;
+      if (res && JSON.stringify(this._draft?.rows || null) === key) { this._stepsView = { key, steps: res.steps || [] }; this._render(); }
+    }, 120);
+  }
+
+  _stepsChanged() {
+    this._render();
+    this._previewSteps();
+  }
+
+  /** A row by its id, anywhere (in a branch too). */
+  _findRow(id, rows = this._draft?.rows || []) {
+    for (const r of rows) {
+      if (r.id === id) return r;
+      for (const sub of Object.values(r.branches || {})) { const f = this._findRow(id, sub); if (f) return f; }
+    }
+    return null;
+  }
+
+  /** "rows/3/branches/down/0": where a row is in the draft, for a chip's value. */
+  _rowPath(id, rows = this._draft?.rows || [], base = "rows") {
+    for (const [i, r] of rows.entries()) {
+      if (r.id === id) return `${base}/${i}`;
+      for (const [o, sub] of Object.entries(r.branches || {})) { const f = this._rowPath(id, sub, `${base}/${i}/branches/${o}`); if (f) return f; }
+    }
+    return null;
+  }
+
+  /** The list a step's rows are in: the top level (""), or a block's outcome ("<block id>/<outcome>"). */
+  _rowsIn(at) {
+    if (!at) return this._draft.rows;
+    const i = at.lastIndexOf("/");
+    return this._findRow(at.slice(0, i))?.branches?.[at.slice(i + 1)] || null;
+  }
+
+  /** Put a list's rows in the order of these steps (rows no step shows stay, at the end). */
+  _setOrder(at, order) {
+    const list = this._rowsIn(at);
+    if (!list) return;
+    const byId = new Map(list.map((r) => [r.id, r]));
+    const used = new Set();
+    const out = [];
+    for (const u of order) for (const id of u.ids) if (byId.has(id) && !used.has(id)) { out.push(byId.get(id)); used.add(id); }
+    for (const r of list) if (!used.has(r.id)) out.push(r);
+    list.splice(0, list.length, ...out);
+    this._stepsChanged();
+  }
+
+  _moveStep(st, dir) {
+    const units = this._stepsNow(this._details[this._s.route.aid] || null).filter((x) => x.at === st.at);
+    const k = units.findIndex((x) => x.ids.join("+") === st.ids.join("+"));
+    if (k < 0 || k + dir < 0 || k + dir >= units.length) return;
+    [units[k], units[k + dir]] = [units[k + dir], units[k]];
+    this._setOrder(st.at, units);
+  }
+
+  _dropStep(fromKey, toKey) {
+    if (fromKey === toKey) return;
+    const units = this._stepsNow(this._details[this._s.route.aid] || null);
+    const from = units.find((x) => x.ids.join("+") === fromKey), to = units.find((x) => x.ids.join("+") === toKey);
+    if (!from || !to || from.at !== to.at) return;
+    const list = units.filter((x) => x.at === from.at && x !== from);
+    list.splice(list.indexOf(to) + (units.indexOf(from) < units.indexOf(to) ? 1 : 0), 0, from);
+    this._setOrder(from.at, list);
+  }
+
+  _removeStep(st) {
+    const list = this._rowsIn(st.at);
+    if (!list) return;
+    list.splice(0, list.length, ...list.filter((r) => !st.ids.includes(r.id)));
+    this._chipEdit = null;
+    this._pick = null;
+    this._stepsChanged();
+  }
+
+  _newRow(kind) {
+    const ids = new Set();
+    const walk = (rows) => rows.forEach((r) => { ids.add(r.id); Object.values(r.branches || {}).forEach(walk); });
+    walk(this._draft.rows);
+    let n = 1;
+    while (ids.has(`step.${n}`)) n += 1;
+    return { id: `step.${n}`, ...clone(NEW_ROWS[kind]) };
+  }
+
+  _addStep(kind) {
+    if (kind === "more") { this._addMore = true; this._render(); return; }
+    this._draft.rows.push(this._newRow(kind));
+    this._addOpen = false;
+    this._addMore = false;
+    this._stepsChanged();
+  }
+
+  /** A chip opens what it changes: the picker, a list of picks, a number, the times of day. */
+  _openChip(st, p) {
+    const e = p.edit;
+    const base = this._rowPath(e.id);
+    if (!base) return;
+    const path = `${base}/${e.path}`;
+    const same = this._chipEdit?.path === path;
+    this._chipEdit = same ? null : { step: st.ids.join("+"), path, edit: e };
+    this._pick = null;
+    if (!same && e.kind === "entity") {
+      this._openPick(path, e.role || "sensor", false, (x) => { setAt(this._draft, path, x.id); this._chipEdit = null; this._stepsChanged(); });
+      return;
+    }
+    if (!same && e.kind === "entities") this._candidates(e.role || "light");
+    this._render();
+  }
+
+  _chipEditor(stepKey) {
+    const ce = this._chipEdit;
+    if (!ce || ce.step !== stepKey) return "";
+    const { edit: e, path } = ce;
+    const done = `<button type="button" class="btn sm quiet" ${this._on(() => { this._chipEdit = null; this._pick = null; this._render(); })}>Done</button>`;
+    let body = "";
+    if (e.kind === "entity") {
+      body = this._pickerFor(path);
+    } else if (e.kind === "entities") {
+      const list = getAt(this._draft, path) || [];
+      body = this._chipList(path, list, (v) => { setAt(this._draft, path, v); this._stepsChanged(); }, { cls: e.role === "light" ? "lt" : "", adds: [{ role: e.role || "light", label: "+ add" }] }) + `<div style="margin-top:8px">${done}</div>`;
+    } else if (e.kind === "number") {
+      body = `<div class="inpu">${this._num(path, { label: "Value", scale: e.scale || 1, min: e.min === undefined ? 0 : e.min, max: e.max ?? null, int: e.int !== false })}<span class="small">${esc(e.unit || "")}</span>${done}</div>`;
+    } else if (e.kind === "periods") {
+      const cur = getAt(this._draft, path) || [];
+      body = `<div class="flt" role="group" aria-label="Time of day">${PERIOD_NAMES.map((p) => `<button type="button" class="fbtn${cur.includes(p) ? " on" : ""}" aria-pressed="${cur.includes(p)}" ${this._on(() => {
+        const next = PERIOD_NAMES.filter((x) => (x === p ? !cur.includes(p) : cur.includes(x)));
+        if (next.length) { setAt(this._draft, path, next); this._stepsChanged(); }
+      })}>${p}</button>`).join("")}${done}</div>`;
+    }
+    return body ? `<div class="blkset">${body}</div>` : "";
+  }
+
+  async _saveSteps(id) {
+    const res = await this._ws({ type: "roomwise/automation/save", automation_id: id, rows: this._draft.rows });
+    if (!res) return;
+    if (res.errors) { this._rowsRefused(res.errors); return; }
+    this._rowErrors = {};
+    this._savedAt = Date.now();
+    setTimeout(() => this._render(), 3100);
+    await this._loadDetail();
+    const d = this._details[id];
+    if (d && Array.isArray(d.rows)) {
+      this._draft = { rows: clone(d.rows) };
+      this._settings = clone(this._draft);
+      this._stepsView = null;
+      this._chipEdit = null;
+    }
+    this._render();
+  }
+
+  async _saveNewSteps() {
+    const d = this._draft;
+    const res = await this._ws({ type: "roomwise/automation/create", rows: d.rows, area_id: d.area_id, name: d.name });
+    if (!res) return;
+    if (res.errors) { this._rowsRefused(res.errors); return; }
+    this._draft = null;
+    this._editFor = null;
+    this._s.open = res.id;
+    this._s.area = "All";
+    this._s.run = false;
+    this._go("#automations");
+  }
+
+  /** The server's problems, each under its row ("name": at the Name field). */
+  _rowsRefused(errors) {
+    const { name, ...rows } = errors || {};
+    this._rowErrors = rows;
+    if (name) { this._showErrors({ name }, () => "name"); return; }
+    this._render();
+    requestAnimationFrame(() => this._root.querySelector('.rws [role="alert"]')?.scrollIntoView?.({ block: "center", behavior: "smooth" }));
   }
 
   // ---- Settings: the drawn recipes, then the house ------------------------------------------------
@@ -2073,11 +2372,6 @@ class RoomwisePage extends HTMLElement {
     </main>`;
   }
 
-  /** "Your own steps": an empty Steps draft (the steps editor fills it). */
-  _ownStepsDraft() {
-    return `<main><section><div class="sl">Steps <span class="est">— when this happens, if that holds, then do this</span></div><div class="rws"><div class="rwadd"><button type="button" class="btn sm">+ Add a step</button><span class="small">drag ⋮⋮ to reorder</span></div></div></section></main>`;
-  }
-
   /** A new automation's Settings: the recipe's form, not saved until Save (then created switched off). */
   _draftScreen() {
     const rid = this._s.route.recipe;
@@ -2090,8 +2384,8 @@ class RoomwisePage extends HTMLElement {
 
   _editKey() {
     const r = this._s.route;
-    if (r.aid != null) return r.part === "Settings" ? `a:${r.aid}` : null;
-    if (r.top === "New" && r.recipe && r.recipe !== "steps") return `new:${r.recipe}`;
+    if (r.aid != null) return r.part === "Settings" ? `a:${r.aid}` : r.part === "Steps" ? `s:${r.aid}` : null;
+    if (r.top === "New" && r.recipe) return `new:${r.recipe}`;
     if (r.top === "Settings") return "house";
     return null;
   }
@@ -2108,6 +2402,11 @@ class RoomwisePage extends HTMLElement {
     this._fieldErr = null;
     this._pick = null;
     this._dd = null;
+    this._stepsView = null;
+    this._chipEdit = null;
+    this._rowErrors = {};
+    this._addOpen = !!window.PREVIEW?.addMenu;
+    this._addMore = false;
     this._stopListen?.();
   }
 
@@ -2116,6 +2415,17 @@ class RoomwisePage extends HTMLElement {
       const h = this._house?.house || this._data?.house;
       if (!h) return null;
       return { draft: { house: clone(h) }, saved: { house: clone(h) } };
+    }
+    if (key === "new:steps") {
+      if (!this._cand.light) return null;
+      const area = this._areaList().find((a) => a.id === this._parea());
+      const draft = { name: `${area && area.id != null ? area.name : "House"} automation`, area_id: area ? area.id : null, rows: [] };
+      return { draft, saved: { ...clone(draft), new: true } };
+    }
+    if (key.startsWith("s:")) {
+      const d = this._details[key.slice(2)];
+      if (!d || !Array.isArray(d.rows)) return null;
+      return { draft: { rows: clone(d.rows) }, saved: { rows: clone(d.rows) } };
     }
     if (key.startsWith("new:")) {
       const tile = (this._recipes || []).find((t) => `new:${t.id}` === key);
@@ -2149,6 +2459,9 @@ class RoomwisePage extends HTMLElement {
     this._draft = saved;
     this._fieldErr = null;
     this._pick = null;
+    this._stepsView = null;
+    this._chipEdit = null;
+    this._rowErrors = {};
     this._render();
   }
 
@@ -2169,6 +2482,8 @@ class RoomwisePage extends HTMLElement {
     try {
       const key = this._editFor;
       if (key === "house") await this._saveHouse();
+      else if (key === "new:steps") await this._saveNewSteps();
+      else if (key.startsWith("s:")) await this._saveSteps(key.slice(2));
       else if (key.startsWith("new:")) await this._saveNew(key.slice(4));
       else await this._saveAutomation(key.slice(2));
     } finally {
@@ -2367,7 +2682,20 @@ class RoomwisePage extends HTMLElement {
     if (following) {
       return `<span class="from">${esc(same)} · <button type="button" class="lnk" ${this._on(() => { paths.forEach((p, i) => setAt(this._draft, p, clone(ownValues[i]))); this._render(); })}>${esc(own)}</button></span>`;
     }
-    return `<span class="from">Its own · <button type="button" class="lnk" ${this._on(() => { paths.forEach((p) => setAt(this._draft, p, null)); this._render(); })}>same as Settings</button></span>`;
+    return `<span class="from">Its own · <button type="button" class="lnk" ${this._on(() => { paths.forEach((p) => { setAt(this._draft, p, null); this._dropOverrideOf(p); }); this._render(); })}>same as Settings</button></span>`;
+  }
+
+  /** "Same as Settings" for a form value an automation held in its overrides (Roomwise keeps such a
+   * value there, not in the form): the override goes too, so the house's value is used again. */
+  _dropOverrideOf(path) {
+    const m = String(path).match(/^form\/([^/]+)$/);
+    const d = this._details[this._s.route.aid];
+    const f = m && (d?.fields || []).find((x) => x.key === m[1]);
+    if (!f || !f.house_key || !this._draft.overrides) return;
+    const [key, sub] = f.house_key.split(".");
+    const own = this._draft.overrides[key];
+    if (sub && own && typeof own === "object") { delete own[sub]; if (!Object.keys(own).length) delete this._draft.overrides[key]; }
+    else if (!sub) delete this._draft.overrides[key];
   }
 
   // ---- one form per recipe ------------------------------------------------------------------------

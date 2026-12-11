@@ -72,3 +72,47 @@ def test_unknown_entity_falls_back_to_id():
 def test_period_condition_chips_as_drawn():
     parts = row_parts(Row("i1", "if", condition=Condition("period", periods=("evening", "night"))), NAMES)
     assert parts == [W("it is"), C("evening"), W("or"), C("night")]
+
+
+# --- Task 37: rows the Steps editor adds, before anything is picked ------------------------------
+
+from custom_components.roomwise.model import row_from_dict  # noqa: E402
+from custom_components.roomwise.sentence import steps  # noqa: E402
+
+# As the page's NEW_ROWS put them in.
+NEW_ROWS = {
+    "when": {"kind": "when", "triggers": [{"kind": "state", "to": "on"}]},
+    "if": {"kind": "if", "condition": {"kind": "period", "periods": ["evening", "night"]}},
+    "then": {"kind": "then", "action": {"kind": "light_on", "targets": []}},
+    "step": {"kind": "then", "action": {"kind": "step", "targets": []}},
+    "direction": {"kind": "block", "block": "direction", "settings": {"window_s": 30}, "branches": {"up": [], "down": [], "one_end": []}},
+    "humidity_baseline": {"kind": "block", "block": "humidity_baseline", "settings": {"by": 8, "within_s": 600, "margin": 5, "max_s": 3600}, "branches": {"on": [], "done": []}},
+    "clear_air": {"kind": "block", "block": "clear_air", "settings": {"after_s": 900, "max_s": 3600, "on_light_back": "cancel"}, "branches": {"done": [], "at_most": []}},
+    "presence_light": {"kind": "block", "block": "presence_light", "settings": {"sensors": [], "lights": {}}},
+    "watchdog": {"kind": "block", "block": "watchdog", "settings": {"entities": [], "for_min": 120, "notify_targets": []}, "branches": {"silent": []}},
+    "appliance_cycle": {"kind": "block", "block": "appliance_cycle", "settings": {"targets": []}, "branches": {"started": [], "finished": []}},
+    "power_cycle": {"kind": "block", "block": "power_cycle", "settings": {"max_attempts": 3}},
+    "countdown": {"kind": "block", "block": "countdown", "settings": {"after_s": 600}, "branches": {"done": []}},
+}
+
+
+def test_every_new_row_reads_with_its_blanks_to_fill():
+    rows = [row_from_dict({"id": k, **d}) for k, d in NEW_ROWS.items()]
+    st = steps(rows, {}, (5, 50, 100))
+    assert len(st) == len(rows)
+    said = {r.id: " ".join(p.text for p in s["parts"]) for r, s in zip(rows, st)}
+    assert said["when"] == "something turns on"
+    assert said["then"] == "lights on"
+    assert said["step"] == "a light next of 5 % 50 % 100 % and back down"
+    assert said["direction"] == "Direction — bottom sensor then top sensor within 30 s is up, the other way down"
+    assert said["watchdog"] == "Sensor watchdog — sensors silent or unavailable for 2 h → tell someone"
+    # every blank opens what fills it, but a presence light's lights by time of day (its recipe's form)
+    blanks = [p for s in st for p in s["parts"] if p.cls == "chip ph"]
+    assert [p.text for p in blanks if not p.edit] == ["lights"]
+
+
+def test_a_toggle_reads_verb_first_and_a_level_in_percent():
+    r = Row("t", "then", action=Action("toggle", targets=("light.living_room_led",)))
+    assert [p.text for p in row_parts(r, NAMES)] == ["toggle", "Living Room LED"]
+    lv = Row("w", "when", triggers=(Trigger("level", entity="sensor.h", above=75),))
+    assert [p.text for p in row_parts(lv, {})] == ["sensor.h", "reaches", "75 %"]

@@ -248,6 +248,69 @@ async def test_create_refuses_a_bad_wall_switch(hass, rw, hass_ws_client):
     assert r["success"] is False and r["error"]["code"] == "not_found"
 
 
+# --- Task 37: your own steps, the Steps editor's words, house values stay in overrides --------------
+
+OWN_ROWS = [Row("w", "when", triggers=(Trigger("state", entity="binary_sensor.toilet", to="on"),)),
+            Row("t", "then", action=Action("light_on", ("light.a",)))]
+
+
+async def test_create_your_own_steps(hass, rw_two_motion_lights, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/create", "rows": [row_to_dict(x) for x in OWN_ROWS],
+                       "area_id": "toilet", "name": "Toilet own"})
+    assert r["result"] == {"id": "toilet_own"}
+    a = rw_two_motion_lights.config.automations["toilet_own"]
+    assert (a.enabled, a.recipe, a.made_from, a.area_id) == (False, None, None, "toilet")
+    assert [x.id for x in a.rows] == ["w", "t"] and a.rows[1].action.targets == ("light.a",)
+
+
+async def test_create_your_own_steps_names_the_row_with_a_problem(hass, rw_two_motion_lights, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    rows = [row_to_dict(OWN_ROWS[1])]
+    r = await ask(ws, {"type": "roomwise/automation/create", "rows": rows, "name": "Mine"})
+    assert r["result"] == {"errors": {"t": "Start with WHEN: something has to happen first."}}
+    assert "mine" not in rw_two_motion_lights.config.automations
+    r = await ask(ws, {"type": "roomwise/automation/create", "name": "Mine"})
+    assert r["success"] is False and r["error"]["code"] == "invalid_format"
+    r = await ask(ws, {"type": "roomwise/automation/create", "rows": [{"kind": "when"}], "name": "Mine"})
+    assert r["success"] is False and r["error"]["code"] == "invalid_format"
+
+
+async def test_steps_view_words_draft_rows(hass, rw_two_motion_lights, hass_ws_client):
+    hass.states.async_set("light.a", "off", {"friendly_name": "Toilet LED"})
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/steps/view", "rows": [row_to_dict(x) for x in OWN_ROWS]})
+    steps = r["result"]["steps"]
+    assert [s["kw"] for s in steps] == ["WHEN", "THEN"]
+    assert [p["text"] for p in steps[1]["parts"]] == ["Toilet LED", "on"]
+    assert steps[1]["parts"][0]["edit"] == {"id": "t", "path": "action/targets", "kind": "entities", "role": "light"}
+    r = await ask(ws, {"type": "roomwise/steps/view", "rows": [{"kind": "when"}]})
+    assert r["success"] is False and r["error"]["code"] == "invalid_format"
+
+
+async def test_saving_settings_keeps_house_values_in_overrides(hass, rw_stairs, hass_ws_client):
+    """The page shows a value the automation has in its overrides (night brightness) in its form;
+    saving it back keeps it in the overrides only."""
+    await rw_stairs.coordinator.async_put_automation(replace(STAIRS, overrides={"brightness": {"night": 5}}))
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": STAIRS.id,
+                       "form": {"night_pct": 5, "evening_pct": None, "window_s": 35},
+                       "overrides": {"brightness": {"night": 5}}})
+    assert r["result"] == {"ok": True}
+    a = rw_stairs.config.automations[STAIRS.id]
+    assert a.recipe.form["night_pct"] is None and a.recipe.form["window_s"] == 35
+    assert dict(a.overrides) == {"brightness": {"night": 5}}
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": STAIRS.id,
+                       "form": {"night_pct": 7}, "overrides": {"brightness": {"night": 5}}})
+    a = rw_stairs.config.automations[STAIRS.id]
+    assert a.recipe.form["night_pct"] is None and dict(a.overrides) == {"brightness": {"night": 7}}
+    # with no override, a value of its own goes in the form, as before
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": STAIRS.id,
+                       "form": {"evening_pct": 40}, "overrides": {"brightness": {"night": 7}}})
+    a = rw_stairs.config.automations[STAIRS.id]
+    assert a.recipe.form["evening_pct"] == 40 and dict(a.overrides) == {"brightness": {"night": 7}}
+
+
 async def test_enable_turning_old_off_and_disable(hass, rw_with_old, hass_ws_client):
     ws = await hass_ws_client(hass)
     r = await ask(ws, {"type": "roomwise/automation/enable", "automation_id": PANTRY, "turn_old_off": True})

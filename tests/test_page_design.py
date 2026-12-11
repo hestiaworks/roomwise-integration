@@ -278,3 +278,60 @@ def test_settings_talk_to_the_websocket():
 
 def test_the_dropped_fan_test_is_not_named():   # spec: Fan test is dropped, nothing replaces it
     assert "Fan test" not in PAGE.read_text()
+
+
+# --- Task 37: the Steps editor --------------------------------------------------------------------
+
+DECLS_37 = [
+    ".rws{border:1px solid var(--line);background:var(--surface)}",
+    ".rwr{display:grid;grid-template-columns:24px 66px minmax(0,1fr) auto;align-items:start;gap:10px 12px;padding:12px 16px}",
+    ".rws > * + *{border-top:1px solid var(--line)}",
+    ".rwr.ind{padding-left:52px;background:linear-gradient(90deg,transparent 30px,var(--line) 30px,var(--line) 31px,transparent 31px)}",
+    ".grip{color:var(--disabled);font:700 14px/30px Barlow;text-align:center;cursor:grab;user-select:none}",
+    ".kw{height:30px;display:flex;align-items:center;justify-content:center;border-radius:2px;font:700 11px/1 Barlow;letter-spacing:.12em}",
+    ".kw.when{background:var(--raised);color:var(--c-when);box-shadow:inset 3px 0 0 var(--c-when)}",
+    ".kw.if{background:var(--raised);color:var(--muted)}", ".kw.then{background:var(--wash);color:var(--accent-ink)}",
+    ".kw.blk{background:var(--raised);color:var(--c-blk);box-shadow:inset 3px 0 0 var(--c-blk)}",
+    ".kw.br{background:transparent;border:1px solid var(--line);color:var(--ink);letter-spacing:.02em;font-size:12px}",
+    ".say{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font:400 14px/30px Barlow;min-width:0}",
+    ".say .w{color:var(--muted)}", ".say b{font-weight:600}",
+    ".blkset{grid-column:3 / 5;padding:8px 12px;background:var(--canvas);border:1px solid var(--line);font:400 13px/1.5 Barlow;color:var(--muted)}",
+    ".ibs{display:flex;gap:2px}",
+    ".ib{width:30px;height:30px;padding:0;border:1px solid transparent;border-radius:2px;background:transparent;color:var(--muted);font:600 14px/1 Barlow;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}",
+    ".rwadd{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px}",
+    ".addmenu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line)}",
+    ".addmenu button{display:flex;flex-direction:column;gap:3px;align-items:flex-start;padding:10px 16px;border:0;background:var(--canvas);color:var(--ink);text-align:left;font:600 14px/1.3 Barlow;cursor:pointer}",
+    ".addmenu button small{font:400 12px/1.4 Barlow;color:var(--muted)}",
+    " .rwr .grip{display:none}", " .rwr .say{grid-column:1 / -1;grid-row:2}", " .rwr .ibs{grid-column:3;grid-row:1}",
+    " .rwr.ind{padding-left:24px;background:var(--canvas)}", " .blkset{grid-column:1 / -1}", " .addmenu{grid-template-columns:minmax(0,1fr)}",
+]
+# The add menu's eight drawn items, word for word (the page splits "KW · rest" only to escape each half).
+COPY_37 = [
+    'Steps <span class="est">— when this happens, if that holds, then do this</span>', "+ Add a step", "drag ⋮⋮ to reorder",
+    '"WHEN · something happens", "a sensor, a button, a light or fan, a time, Home Assistant starting"',
+    '"IF · only while", "a period, a sensor clear or busy, a light on, a value above or below"',
+    '"THEN · do", "lights, fans, switches, open or close curtains gently, a notification, any Home Assistant action"',
+    '"BLOCK · Direction", "two sensors: which saw someone first, and how soon"',
+    '"BLOCK · Humidity baseline", "remembers humidity before a rise; done when it’s back near it"',
+    '"BLOCK · Clear the air", "a countdown that starts when a light goes off, or something else happens"',
+    '"BLOCK · Presence light", "by period, off when nobody is seen, the turned-off-by-hand rule"',
+    '"BLOCK · more", "stuck sensor, button clicks, brightness steps, appliance finished, recovery"',
+    'role="menu" aria-label="Add a step"', 'role="menuitem"', 'aria-label="${label}"', '"Move up", "↑"', '"Move down", "↓"',
+    '"Remove", "✕"', '<span class="grip" aria-hidden="true"',
+    '<div class="confirm-row" style="box-shadow:none;border:1px solid var(--line)"><span class="grow">${esc(d.recipe_note)}</span></div>',
+]
+
+
+def test_steps_declarations_and_copy():
+    js = PAGE.read_text()
+    for d in DECLS_37 + COPY_37:
+        assert d in js, d
+
+
+def test_steps_talk_to_the_websocket():
+    js = PAGE.read_text()
+    for here in ('type: "roomwise/automation/save", automation_id: id, rows: this._draft.rows',
+                 'type: "roomwise/automation/create", rows: d.rows, area_id: d.area_id, name: d.name',
+                 'type: "roomwise/steps/view", rows', "d.steps", "d.rows", "st.kw_cls", "st.note", "st.ind", "st.ids",
+                 "st.at", "p.edit", "this._rowErrors", 'draggable="true"', '"dragstart"', '"drop"', "_dropOverrideOf"):
+        assert here in js, here

@@ -27,7 +27,7 @@ from .blocks.humidity import LOOK_BACK_S, margin_of, samples_of
 from .blocks.pause import hhmm
 from .blocks.presence import _all_lights
 from .house import HouseSettings, own_keys
-from .model import Automation
+from .model import Automation, row_to_dict
 from .recipes import wall_switch
 from .sentence import C, W
 
@@ -48,7 +48,8 @@ def _walk(rows):
 
 
 def _parts(parts) -> list[dict]:
-    return [{"text": p.text, "cls": p.cls} for p in parts]
+    """Parts as the page reads them; a chip the Steps editor can change also says what it edits."""
+    return [{"text": p.text, "cls": p.cls, **({"edit": dict(p.edit)} if p.edit else {})} for p in parts]
 
 
 def _g(v: float) -> str:
@@ -546,63 +547,9 @@ def day_line_view(house: HouseSettings, sun_for, now: datetime, tz=None) -> dict
 
 # --- One automation ------------------------------------------------------------------------
 
-def _kw(kind: str) -> tuple[str, str]:
-    return {"when": ("WHEN", "when"), "if": ("IF", "if"), "then": ("THEN", "then"), "block": ("BLOCK", "blk")}[kind]
-
-
-def _step(kw: str, cls: str, parts, note: str = "", ind: bool = False) -> dict:
-    return {"kw": kw, "kw_cls": f"kw {cls}", "parts": _parts(parts), "note": note, "ind": ind}
-
-
-def _pct_chip(v) -> sentence.Part:
-    return C(f"{_g(v)} %", "num")
-
-
-def _staircase_steps(form: Mapping, names: Mapping[str, str], rows) -> list[dict]:
-    """The Steps screen's staircase rows, in the canvas's words."""
-    n = lambda e: names.get(e) or e  # noqa: E731
-    lights = [C(n(e), "lt") for e in form.get("lights") or ()]
-    off, one = C(sentence._secs(form["off_after_s"]), "num"), C(sentence._secs(form["one_end_s"]), "num")
-    down = form.get("down_lights") or ()
-    by_id = {r.id: r for r in rows}
-    steps = [
-        _step("WHEN", "when", sentence.row_parts(by_id["stairs.when"], names)),
-        _step("IF", "if", sentence.row_parts(by_id["stairs.if"], names)),
-        _step("THEN", "then", [*lights, W("on at"), _pct_chip(form["evening_pct"]), W("evening,"),
-                               _pct_chip(form["night_pct"]), W("night")]),
-        _step("BLOCK", "blk", [sentence.B("Direction"), W("— bottom then top within"),
-                               C(sentence._secs(form["window_s"]), "num"), W("is up, the other way down")],
-              "Remembers which end saw someone first, through a restart. Every trip shows in Trips."),
-        _step("up", "br", [W("then"), *lights, W("off after"), off], ind=True),
-    ]
-    if down:
-        keep = ([W("· longer while"), C(n(form["keep_on_while"]), "sn"), W("sees someone · stairs off after")]
-                if form.get("keep_on_while") else [W("· stairs off after")])
-        steps.append(_step("down", "br", [W("then"), *(C(n(e), "lt") for e in down), W("on at"),
-                                          _pct_chip(form["down_evening_pct"]), _pct_chip(form["down_night_pct"]),
-                                          W("for"), C(sentence._secs(form["down_for_s"]), "num"), *keep, off], ind=True))
-    else:
-        steps.append(_step("down", "br", [W("then"), *lights, W("off after"), off], ind=True))
-    steps.append(_step("one end", "br", [W("then"), *lights, W("off after"), one], ind=True))
-    return steps
-
-
-def _steps(a: Automation, form: Mapping, rows, names) -> list[dict]:
-    if a.recipe is not None and a.recipe.id == "staircase":
-        return _staircase_steps(form, names, rows)
-    out: list[dict] = []
-    for r in rows:
-        kw, cls = _kw(r.kind)
-        parts = sentence.row_parts(r, names)
-        if r.kind == "when" and any(t.kind == "ha_start" and t.wait_min is not None for t in r.triggers):
-            wait = next(t.wait_min for t in r.triggers if t.kind == "ha_start" and t.wait_min is not None)
-            parts += [W("· wait"), C(sentence.num(wait, "min"), "num")]
-        out.append(_step(kw, cls, parts))
-        for outcome, sub in r.branches.items():
-            for child in sub:
-                lead = [W("then")] if child.kind == "then" else []
-                out.append(_step(outcome.replace("_", " "), "br", [*lead, *sentence.row_parts(child, names)], ind=True))
-    return out
+def steps_view(rows, names, house: HouseSettings) -> list[dict]:
+    """The Steps screen, from the rows (so an own copy keeps the recipe's words)."""
+    return [{**st, "parts": _parts(st["parts"])} for st in sentence.steps(rows, names, tuple(house.steps or ()))]
 
 
 def _follows_house(a: Automation, f: recipes.Field) -> bool:
@@ -678,7 +625,7 @@ def _stair_facts(co, a, form, ctx, now, live) -> list[dict]:
         r = ctx.states.get(form["keep_on_while"])
         facts.append({"k": n(form["keep_on_while"]),
                       "v": "someone · keeping it on" if r is not None and r.state == "on" else "nobody · not keeping it on"})
-    facts.append({"k": "Today", "v": f"{up} up · {down} down" + (f" · {ignored} walk-pasts ignored" if ignored else "")})
+    facts.append({"k": "Today", "v": f"{up} up · {down} down" + (f" · {ignored} walk-past{'' if ignored == 1 else 's'} ignored" if ignored else "")})
     return facts
 
 
@@ -742,7 +689,7 @@ def automation_detail(co, automation_id: str, now: datetime) -> dict:
         "names": _form_names(form, names),
         "does": does, "hero": live["hero"], "hero_sub": live["hero_sub"], "hero_cls": live["hero_cls"],
         "facts": facts, "log": _log(co, a, now, ctx.tz), "chart": chart, "trip": trip, "cdown": cdown,
-        "steps": _steps(a, form, rows, names), "recipe_note": note, "form": form, "fields": fields,
+        "steps": steps_view(rows, names, h), "rows": [row_to_dict(r) for r in rows], "recipe_note": note, "form": form, "fields": fields,
         "house_from": [f.key for f in recipes.RECIPES[a.recipe.id].fields if _follows_house(a, f)]
         if a.recipe is not None and a.recipe.id in recipes.RECIPES else [],
     }

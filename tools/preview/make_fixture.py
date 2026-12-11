@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from custom_components.roomwise import blocks, periods  # noqa: E402
-from custom_components.roomwise.activity import Entry, Link  # noqa: E402
+from custom_components.roomwise.activity import Entry, Link, days, foot  # noqa: E402
 from custom_components.roomwise.blocks.base import Ctx, Pending, Reading  # noqa: E402
 from custom_components.roomwise.engine import RunState  # noqa: E402
 from custom_components.roomwise.house import HouseSettings  # noqa: E402
@@ -177,17 +177,32 @@ def entries():
     E = lambda t, aid, area, what, why, s="", key=True, chain=(), day=DAY: Entry(  # noqa: E731
         at(t, day), aid, area, what, why, s, tuple(Link(*c) for c in chain), key)
     return [
-        E("01:09", "staircase_lights", "Staircase", "Staircase · going down (5.5 s, 2.4 m)", "Stairs 10 %, Kitchen LED 40 % for 3 min"),
+        E("01:09", "staircase_lights", "Staircase", "Staircase · going down (5.5 s, 2.4 m)", "Stairs 10 %, Kitchen LED 40 % for 3 min",
+          "Someone came down the stairs: the top sensor saw them first, the bottom one 5.5 s later and 2.4 m away. It’s night, so the stairs and handrail went to 10 % and the Kitchen LED to 40 % for 3 min. Nobody is in the entryway, so it won’t stay on longer.",
+          chain=(("sensor", "Hallway Motion Sensor", "01:09:12 · top"), ("sensor", "Staircase Down Motion Sensor", "01:09:18 · 2.4 m"),
+                 ("blk", "Direction: down", "5.5 s, within 30 s"), ("cond", "Night", "from 23:00"), ("light", "Kitchen LED 40 %", "until 01:12"))),
         E("01:08", "hallway_light", "Hallway", "Hallway LED 10 %", "Someone seen · night", key=False),
-        E("01:04", "toilet_fan", "Toilet", "Toilet LED turned off by hand", "Toilet fan clears the air · off at 01:19"),
-        E("00:58", "wardrobe_light", "Wardrobe", "Wardrobe LED turned off by hand", "Left off until the wardrobe is empty for 60 s"),
+        E("01:04", "toilet_fan", "Toilet", "Toilet LED turned off by hand", "Toilet fan clears the air · off at 01:19",
+          "The fan was turned on by hand and the humidity didn’t rise, so it is clearing the air. The Toilet LED going off at 01:04 started its 15 min countdown; the light coming back on would make it wait.",
+          chain=(("light", "Toilet LED", "off by hand 01:04"), ("cond", "Toilet fan", "on by hand · no rise"),
+                 ("blk", "Clear the air", "15 min"), ("light", "Toilet fan off", "at 01:19"))),
+        E("00:58", "wardrobe_light", "Wardrobe", "Wardrobe LED turned off by hand", "Left off until the wardrobe is empty for 60 s",
+          "The Wardrobe LED was turned off by hand while someone was still seen there. A light turned off by hand stays off until the room has been empty for 60 s.",
+          chain=(("light", "Wardrobe LED", "off by hand 00:58"), ("sensor", "Wardrobe Sensor", "someone there"),
+                 ("blk", "Left off by hand", "until empty 60 s"))),
         E("00:55", "toilet_light", "Toilet", "Toilet LED 10 %", "Someone seen · night", key=False),
-        E("00:52", "bath_fan", "Bathroom", "Bath fan on · humidity 51 → 63 % in 6 min", "51 % remembered · off at ≤ 56 % or 01:52"),
+        E("00:52", "bath_fan", "Bathroom", "Bath fan on · humidity 51 → 63 % in 6 min", "51 % remembered · off at ≤ 56 % or 01:52",
+          "Bathroom humidity rose from 51 % to 63 % in 6 min — more than 8 % within 10 min — so the fan came on. 51 % is remembered as “before”: the fan goes off at 56 % or at 01:52, whichever comes first.",
+          chain=(("sensor", "Bathroom Temp Sensor", "51 → 63 % in 6 min"), ("blk", "Humidity baseline", "before = 51 %"),
+                 ("light", "Bathroom fan on", "off ≤ 56 % or 01:52"))),
         E("00:50", "bathroom_switches", "Bathroom", "Inside bottom · single", "Bathroom LED 10 %", key=False),
         E("00:47", "staircase_lights", "Staircase", "Staircase · going up (2.5 s, 2.3 m)", "Stairs 10 %"),
         E("00:41", "wardrobe_light", "Wardrobe", "Wardrobe LED 5 %", "Someone seen · night", key=False),
         E("00:31", "staircase_down_switch", "Staircase", "Bottom right · single", "Staircase LED off"),
         E("00:00", "silent_battery_sensors", "House", "Bathroom Temp Sensor silent for 2 h", "Told Phone"),
+        E("23:00", None, "House", "Night starts", "Settings · 23:00",
+          "Night starts at 23:00, as set in Settings. Lights that come on from now use their night brightness.",
+          key=False, chain=(("cond", "Night starts", "23:00"),), day=YESTERDAY),
         E("19:20", "washing_machine", "House", "Washing machine finished", "1 h 42 min · 0.9 kWh", day=YESTERDAY),
         E("07:30", "gentle_curtains", "Living Room", "Opened gently · 20 min", "8 moves, slow start", day=YESTERDAY),
     ]
@@ -273,7 +288,9 @@ def main() -> None:
     data = {**build_data(co, NOW), "house": HOUSE.to_dict()}
     quiet = build_data(coordinator(problems=False), NOW)
     details = {aid: automation_detail(co, aid, NOW) for aid in co.config.automations}
-    blob = json.dumps({"data": data, "no_problems": quiet["problems"], "details": details, "recipes": recipe_tiles(),
+    every = entries()
+    act = {k: {"days": days(every, NOW, TZ, k == "all"), "foot": foot(every, k == "all")} for k in ("key", "all")}
+    blob = json.dumps({"activity": act, "data": data, "no_problems": quiet["problems"], "details": details, "recipes": recipe_tiles(),
                        "candidates": candidates(), "buttons": BUTTONS,
                        "house": {"house": HOUSE.to_dict(), "lights": {"light.kitchen_led": {"steps": [10, 50, 100]}}}},
                       ensure_ascii=False, indent=1, default=str)
@@ -304,6 +321,25 @@ FIXTURE_HASS = """(() => {
     "roomwise/house/save": () => ({ ok: true }),
     "roomwise/lights/save": () => ({ ok: true }),
     "roomwise/switch/buttons": (m) => F.buttons[m.device_id],
+    "roomwise/activity": (m) => (m.everything ? F.activity.all : F.activity.key),
+    // steps/view: the drawn automations' words for rows they have; a new row a dashed stand-in
+    "roomwise/steps/view": (m) => {
+      const known = Object.values(F.details).flatMap((d) => d.steps || []);
+      const KW = { when: ["WHEN", "kw when"], if: ["IF", "kw if"], then: ["THEN", "kw then"], block: ["BLOCK", "kw blk"] };
+      const out = [], used = new Set();
+      const walk = (rows, at) => rows.forEach((r) => {
+        if (used.has(r.id)) return;
+        const st = known.find((x) => x.ids.includes(r.id) && x.at === at);
+        if (st) { st.ids.forEach((i) => used.add(i)); out.push(st); } else {
+          used.add(r.id);
+          const [kw, cls] = at ? [at.split("/").pop().replace(/_/g, " "), "kw br"] : KW[r.kind] || [r.kind, "kw if"];
+          out.push({ kw, kw_cls: cls, parts: [{ text: (r.block || r.kind).replace(/_/g, " "), cls: "" }, { text: "…", cls: "chip ph" }], note: "", ind: !!at, ids: [r.id], at });
+        }
+        for (const [o, sub] of Object.entries(r.branches || {})) walk(sub, `${r.id}/${o}`);
+      });
+      walk(m.rows, "");
+      return { steps: out };
+    },
   };
   window.PREVIEW_HASS = {
     language: "en", themes: { darkMode: true }, user: { is_admin: true },

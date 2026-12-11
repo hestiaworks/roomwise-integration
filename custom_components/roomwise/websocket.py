@@ -4,7 +4,8 @@
   change; ends with the error `closed` when Roomwise unloads.
 - One automation: `automation/get`, `save` (form or rows, name, overrides: `{ok}` or
   `{errors: {field | row id: words}}`), `quick` (one stepper of the expanded row, saved at once),
-  `create`, `enable` (error `old_on` with the old ones' `names`), `disable`, `edit_steps`, `delete`.
+  `create` (from a recipe, or your own steps: `rows`), `enable` (error `old_on` with the old ones'
+  `names`), `disable`, `edit_steps`, `delete`; `steps/view` words rows being edited.
 - Settings: `house/get`, `house/save`, `lights/save` (a dimmable light's own steps and start-low).
 - `recipes` (the New automation tiles, with each recipe's fields for a draft), `activity`, `trips`.
 - Pickers: `candidates {role}` (entities for a field, the areas, Zigbee2MQTT switches),
@@ -123,6 +124,41 @@ def _overrides(values: Mapping) -> dict[str, Any]:
     return out
 
 
+def _rows(connection, msg) -> tuple | None:
+    """The message's rows, or None after an `invalid_format` error."""
+    try:
+        return tuple(row_from_dict(r) for r in msg["rows"])
+    except (KeyError, TypeError, ValueError) as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"A step can't be read: {err}")
+        return None
+
+
+def _row_errors(rows, co) -> dict[str, str]:
+    errors: dict[str, str] = {}
+    for problem in validate_rows(rows, co.known()):
+        errors[problem.row_id] = f"{errors[problem.row_id]} {problem.text}" if problem.row_id in errors else problem.text
+    return errors
+
+
+def _house_values_stay_put(a: Automation, form: dict, overrides: Mapping) -> tuple[dict, dict]:
+    """A house-linked field the automation sets through its overrides (night brightness, say) is
+    shown in its form; what comes back for it is kept in the overrides, never in the form too."""
+    own = {k: dict(v) if isinstance(v, Mapping) else v for k, v in overrides.items()}
+    for f in recipes.RECIPES[a.recipe.id].fields if a.recipe.id in recipes.RECIPES else ():
+        if f.house_key is None or a.recipe.form.get(f.key) is not None or form.get(f.key) is None:
+            continue
+        key, _, sub = f.house_key.partition(".")
+        held = own.get(key)
+        if sub and isinstance(held, Mapping) and held.get(sub) is not None:
+            own[key] = {**held, sub: form[f.key]}
+        elif not sub and held is not None:
+            own[key] = form[f.key]
+        else:
+            continue
+        form[f.key] = None
+    return form, own
+
+
 def _and(names: list[str]) -> str:
     quoted = [f"‘{n}’" for n in names]
     return quoted[0] if len(quoted) == 1 else ", ".join(quoted[:-1]) + " and " + quoted[-1]
@@ -186,17 +222,13 @@ async def ws_save(hass, connection, msg, co) -> None:
         if a.recipe is None:
             connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"{a.name} has its own steps, not a form")
             return
-        form = {**a.recipe.form, **msg["form"]}
+        form, own = _house_values_stay_put(a, {**a.recipe.form, **msg["form"]}, new.overrides)
         errors.update(_form_errors(a.recipe.id, form))
-        new = replace(new, recipe=replace(a.recipe, form=form))
+        new = replace(new, recipe=replace(a.recipe, form=form), overrides=own)
     if "rows" in msg:
-        try:
-            rows = tuple(row_from_dict(r) for r in msg["rows"])
-        except (KeyError, TypeError, ValueError) as err:
-            connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"A step can't be read: {err}")
+        if (rows := _rows(connection, msg)) is None:
             return
-        for problem in validate_rows(rows, co.known()):
-            errors[problem.row_id] = f"{errors[problem.row_id]} {problem.text}" if problem.row_id in errors else problem.text
+        errors.update(_row_errors(rows, co))
         # changing a step keeps the automation's own version and drops the form
         new = replace(new, rows=rows, recipe=None, made_from=a.recipe.id if a.recipe is not None else a.made_from)
     if errors:
@@ -236,20 +268,31 @@ async def ws_quick(hass, connection, msg, co) -> None:
     connection.send_result(msg["id"], {"ok": True})
 
 
-@_command({"type": "automation/create", vol.Required("recipe"): str, vol.Optional("area_id"): vol.Any(str, None),
-           vol.Optional("form", default=dict): dict, vol.Required("name"): str})
+@_command({"type": "automation/create", vol.Exclusive("recipe", "what"): str, vol.Exclusive("rows", "what"): [dict],
+           vol.Optional("area_id"): vol.Any(str, None), vol.Optional("form", default=dict): dict,
+           vol.Required("name"): str})
 async def ws_create(hass, connection, msg, co) -> None:
-    """A new automation from a recipe, switched off."""
-    if msg["recipe"] not in recipes.RECIPES:
+    """A new automation, switched off: from a recipe (its form), or your own steps (`rows`)."""
+    if "rows" not in msg and "recipe" not in msg:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, "A recipe or the steps")
+        return
+    if "recipe" in msg and msg["recipe"] not in recipes.RECIPES:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"There is no recipe {msg['recipe']}")
+        return
+    rows = _rows(connection, msg) if "rows" in msg else ()
+    if rows is None:
         return
     name = msg["name"].strip()
     errors = {} if name else {"name": NO_NAME}
-    errors.update(_form_errors(msg["recipe"], msg["form"]))
+    if "rows" in msg:
+        errors.update(_row_errors(rows, co))
+    else:
+        errors.update(_form_errors(msg["recipe"], msg["form"]))
     if errors:
         connection.send_result(msg["id"], {"errors": errors})
         return
-    a = recipes.new_from_recipe(msg["recipe"], msg.get("area_id"), msg["form"], name)
+    a = (recipes.new_from_recipe(msg["recipe"], msg.get("area_id"), msg["form"], name) if "recipe" in msg
+         else recipes.new_own(msg.get("area_id"), rows, name))
     aid, n = a.id, 2
     while aid in co.config.automations:
         aid, n = f"{a.id}_{n}", n + 1
@@ -285,6 +328,16 @@ async def ws_disable(hass, connection, msg, co) -> None:
         connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, str(err))
         return
     connection.send_result(msg["id"], {"ok": True})
+
+
+@_command({"type": "steps/view", vol.Required("rows"): [dict], vol.Optional("automation_id"): str}, is_async=False)
+def ws_steps_view(hass, connection, msg, co) -> None:
+    """The Steps screen's words for rows being edited (not saved): as `automation/get`'s `steps`."""
+    if (rows := _rows(connection, msg)) is None:
+        return
+    a = co.config.automations.get(msg.get("automation_id") or "")
+    names = view.names_for(co, co.ctx(dt_util.utcnow(), a), rows)
+    connection.send_result(msg["id"], {"steps": view.steps_view(rows, names, co.config.house)})
 
 
 @_command({"type": "automation/edit_steps", vol.Required("automation_id"): str})
@@ -473,8 +526,8 @@ def ws_listen(hass, connection, msg, co) -> None:
     connection.send_result(msg_id)
 
 
-COMMANDS = (ws_subscribe, ws_get, ws_save, ws_quick, ws_create, ws_enable, ws_disable, ws_edit_steps, ws_delete,
-            ws_house_get, ws_house_save, ws_light_save, ws_recipes, ws_activity, ws_trips, ws_candidates,
+COMMANDS = (ws_subscribe, ws_get, ws_save, ws_quick, ws_create, ws_enable, ws_disable, ws_steps_view, ws_edit_steps,
+            ws_delete, ws_house_get, ws_house_save, ws_light_save, ws_recipes, ws_activity, ws_trips, ws_candidates,
             ws_buttons, ws_listen)
 
 

@@ -81,6 +81,11 @@ def new_from_recipe(recipe_id: str, area_id: str | None, form: Mapping, name: st
                       recipe=RecipeLink(recipe.id, recipe.version, full))
 
 
+def new_own(area_id: str | None, rows, name: str) -> Automation:
+    """A new automation with your own steps (switched off)."""
+    return Automation(id=_slug(name), name=name, area_id=area_id, rows=tuple(rows))
+
+
 def edit_steps(a: Automation, house: HouseSettings) -> Automation:
     """The automation with its built rows as its own; the form goes, nothing else changes."""
     if a.recipe is None:
@@ -90,8 +95,8 @@ def edit_steps(a: Automation, house: HouseSettings) -> Automation:
 
 def recipe_note(recipe_id: str) -> str:
     name = RECIPES[recipe_id].name
-    return (f"Made from the {name} recipe. Changing a step keeps your version and drops the form; "
-            "the recipe stays in New automation.")
+    return (f"Made from the {name} recipe. Change a step and this becomes your own copy; "
+            "the recipe and other automations made from it don’t change.")
 
 
 # The recipes register themselves on import (after RECIPES and register exist).

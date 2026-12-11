@@ -2,6 +2,386 @@
 // tools/preview/make_fixture.py with view.py from a made-up house; do not edit it by hand.
 // window.PREVIEW_PROBLEMS = "None" leaves the problems out.
 window.RW_FIXTURE = {
+ "activity": {
+  "key": {
+   "days": [
+    {
+     "day": "Today",
+     "rows": [
+      {
+       "t": "01:09",
+       "what": "Staircase · going down (5.5 s, 2.4 m)",
+       "why": "Stairs 10 %, Kitchen LED 40 % for 3 min",
+       "src": "Staircase",
+       "sentence": "Someone came down the stairs: the top sensor saw them first, the bottom one 5.5 s later and 2.4 m away. It’s night, so the stairs and handrail went to 10 % and the Kitchen LED to 40 % for 3 min. Nobody is in the entryway, so it won’t stay on longer.",
+       "chain": [
+        {
+         "cls": "sensor",
+         "name": "Hallway Motion Sensor",
+         "sub": "01:09:12 · top"
+        },
+        {
+         "cls": "sensor",
+         "name": "Staircase Down Motion Sensor",
+         "sub": "01:09:18 · 2.4 m"
+        },
+        {
+         "cls": "blk",
+         "name": "Direction: down",
+         "sub": "5.5 s, within 30 s"
+        },
+        {
+         "cls": "cond",
+         "name": "Night",
+         "sub": "from 23:00"
+        },
+        {
+         "cls": "light",
+         "name": "Kitchen LED 40 %",
+         "sub": "until 01:12"
+        }
+       ]
+      },
+      {
+       "t": "01:04",
+       "what": "Toilet LED turned off by hand",
+       "why": "Toilet fan clears the air · off at 01:19",
+       "src": "Toilet",
+       "sentence": "The fan was turned on by hand and the humidity didn’t rise, so it is clearing the air. The Toilet LED going off at 01:04 started its 15 min countdown; the light coming back on would make it wait.",
+       "chain": [
+        {
+         "cls": "light",
+         "name": "Toilet LED",
+         "sub": "off by hand 01:04"
+        },
+        {
+         "cls": "cond",
+         "name": "Toilet fan",
+         "sub": "on by hand · no rise"
+        },
+        {
+         "cls": "blk",
+         "name": "Clear the air",
+         "sub": "15 min"
+        },
+        {
+         "cls": "light",
+         "name": "Toilet fan off",
+         "sub": "at 01:19"
+        }
+       ]
+      },
+      {
+       "t": "00:58",
+       "what": "Wardrobe LED turned off by hand",
+       "why": "Left off until the wardrobe is empty for 60 s",
+       "src": "Wardrobe",
+       "sentence": "The Wardrobe LED was turned off by hand while someone was still seen there. A light turned off by hand stays off until the room has been empty for 60 s.",
+       "chain": [
+        {
+         "cls": "light",
+         "name": "Wardrobe LED",
+         "sub": "off by hand 00:58"
+        },
+        {
+         "cls": "sensor",
+         "name": "Wardrobe Sensor",
+         "sub": "someone there"
+        },
+        {
+         "cls": "blk",
+         "name": "Left off by hand",
+         "sub": "until empty 60 s"
+        }
+       ]
+      },
+      {
+       "t": "00:52",
+       "what": "Bath fan on · humidity 51 → 63 % in 6 min",
+       "why": "51 % remembered · off at ≤ 56 % or 01:52",
+       "src": "Bathroom",
+       "sentence": "Bathroom humidity rose from 51 % to 63 % in 6 min — more than 8 % within 10 min — so the fan came on. 51 % is remembered as “before”: the fan goes off at 56 % or at 01:52, whichever comes first.",
+       "chain": [
+        {
+         "cls": "sensor",
+         "name": "Bathroom Temp Sensor",
+         "sub": "51 → 63 % in 6 min"
+        },
+        {
+         "cls": "blk",
+         "name": "Humidity baseline",
+         "sub": "before = 51 %"
+        },
+        {
+         "cls": "light",
+         "name": "Bathroom fan on",
+         "sub": "off ≤ 56 % or 01:52"
+        }
+       ]
+      },
+      {
+       "t": "00:47",
+       "what": "Staircase · going up (2.5 s, 2.3 m)",
+       "why": "Stairs 10 %",
+       "src": "Staircase",
+       "sentence": "",
+       "chain": []
+      },
+      {
+       "t": "00:31",
+       "what": "Bottom right · single",
+       "why": "Staircase LED off",
+       "src": "Staircase",
+       "sentence": "",
+       "chain": []
+      },
+      {
+       "t": "00:00",
+       "what": "Bathroom Temp Sensor silent for 2 h",
+       "why": "Told Phone",
+       "src": "House",
+       "sentence": "",
+       "chain": []
+      }
+     ]
+    },
+    {
+     "day": "Yesterday",
+     "rows": [
+      {
+       "t": "19:20",
+       "what": "Washing machine finished",
+       "why": "1 h 42 min · 0.9 kWh",
+       "src": "House",
+       "sentence": "",
+       "chain": []
+      },
+      {
+       "t": "07:30",
+       "what": "Opened gently · 20 min",
+       "why": "8 moves, slow start",
+       "src": "Living Room",
+       "sentence": "",
+       "chain": []
+      }
+     ]
+    }
+   ],
+   "foot": "5 routine entries left out · Everything shows them."
+  },
+  "all": {
+   "days": [
+    {
+     "day": "Today",
+     "rows": [
+      {
+       "t": "01:09",
+       "what": "Staircase · going down (5.5 s, 2.4 m)",
+       "why": "Stairs 10 %, Kitchen LED 40 % for 3 min",
+       "src": "Staircase",
+       "sentence": "Someone came down the stairs: the top sensor saw them first, the bottom one 5.5 s later and 2.4 m away. It’s night, so the stairs and handrail went to 10 % and the Kitchen LED to 40 % for 3 min. Nobody is in the entryway, so it won’t stay on longer.",
+       "chain": [
+        {
+         "cls": "sensor",
+         "name": "Hallway Motion Sensor",
+         "sub": "01:09:12 · top"
+        },
+        {
+         "cls": "sensor",
+         "name": "Staircase Down Motion Sensor",
+         "sub": "01:09:18 · 2.4 m"
+        },
+        {
+         "cls": "blk",
+         "name": "Direction: down",
+         "sub": "5.5 s, within 30 s"
+        },
+        {
+         "cls": "cond",
+         "name": "Night",
+         "sub": "from 23:00"
+        },
+        {
+         "cls": "light",
+         "name": "Kitchen LED 40 %",
+         "sub": "until 01:12"
+        }
+       ]
+      },
+      {
+       "t": "01:08",
+       "what": "Hallway LED 10 %",
+       "why": "Someone seen · night",
+       "src": "Hallway",
+       "sentence": "",
+       "chain": []
+      },
+      {
+       "t": "01:04",
+       "what": "Toilet LED turned off by hand",
+       "why": "Toilet fan clears the air · off at 01:19",
+       "src": "Toilet",
+       "sentence": "The fan was turned on by hand and the humidity didn’t rise, so it is clearing the air. The Toilet LED going off at 01:04 started its 15 min countdown; the light coming back on would make it wait.",
+       "chain": [
+        {
+         "cls": "light",
+         "name": "Toilet LED",
+         "sub": "off by hand 01:04"
+        },
+        {
+         "cls": "cond",
+         "name": "Toilet fan",
+         "sub": "on by hand · no rise"
+        },
+        {
+         "cls": "blk",
+         "name": "Clear the air",
+         "sub": "15 min"
+        },
+        {
+         "cls": "light",
+         "name": "Toilet fan off",
+         "sub": "at 01:19"
+        }
+       ]
+      },
+      {
+       "t": "00:58",
+       "what": "Wardrobe LED turned off by hand",
+       "why": "Left off until the wardrobe is empty for 60 s",
+       "src": "Wardrobe",
+       "sentence": "The Wardrobe LED was turned off by hand while someone was still seen there. A light turned off by hand stays off until the room has been empty for 60 s.",
+       "chain": [
+        {
+         "cls": "light",
+         "name": "Wardrobe LED",
+         "sub": "off by hand 00:58"
+        },
+        {
+         "cls": "sensor",
+         "name": "Wardrobe Sensor",
+         "sub": "someone there"
+        },
+        {
+         "cls": "blk",
+         "name": "Left off by hand",
+         "sub": "until empty 60 s"
+        }
+       ]
+      },
+      {
+       "t": "00:55",
+       "what": "Toilet LED 10 %",
+       "why": "Someone seen · night",
+       "src": "Toilet",
+       "sentence": "",
+       "chain": []
+      },
+      {
+       "t": "00:52",
+       "what": "Bath fan on · humidity 51 → 63 % in 6 min",
+       "why": "51 % remembered · off at ≤ 56 % or 01:52",
+       "src": "Bathroom",
+       "sentence": "Bathroom humidity rose from 51 % to 63 % in 6 min — more than 8 % within 10 min — so the fan came on. 51 % is remembered as “before”: the fan goes off at 56 % or at 01:52, whichever comes first.",
+       "chain": [
+        {
+         "cls": "sensor",
+         "name": "Bathroom Temp Sensor",
+         "sub": "51 → 63 % in 6 min"
+        },
+        {
+         "cls": "blk",
+         "name": "Humidity baseline",
+         "sub": "before = 51 %"
+        },
+        {
+         "cls": "light",
+         "name": "Bathroom fan on",
+         "sub": "off ≤ 56 % or 01:52"
+        }
+       ]
+      },
+      {
+       "t": "00:50",
+       "what": "Inside bottom · single",
+       "why": "Bathroom LED 10 %",
+       "src": "Bathroom",
+       "sentence": "",
+       "chain": []
+      },
+      {
+       "t": "00:47",
+       "what": "Staircase · going up (2.5 s, 2.3 m)",
+       "why": "Stairs 10 %",
+       "src": "Staircase",
+       "sentence": "",
+       "chain": []
+      },
+      {
+       "t": "00:41",
+       "what": "Wardrobe LED 5 %",
+       "why": "Someone seen · night",
+       "src": "Wardrobe",
+       "sentence": "",
+       "chain": []
+      },
+      {
+       "t": "00:31",
+       "what": "Bottom right · single",
+       "why": "Staircase LED off",
+       "src": "Staircase",
+       "sentence": "",
+       "chain": []
+      },
+      {
+       "t": "00:00",
+       "what": "Bathroom Temp Sensor silent for 2 h",
+       "why": "Told Phone",
+       "src": "House",
+       "sentence": "",
+       "chain": []
+      }
+     ]
+    },
+    {
+     "day": "Yesterday",
+     "rows": [
+      {
+       "t": "23:00",
+       "what": "Night starts",
+       "why": "Settings · 23:00",
+       "src": "House",
+       "sentence": "Night starts at 23:00, as set in Settings. Lights that come on from now use their night brightness.",
+       "chain": [
+        {
+         "cls": "cond",
+         "name": "Night starts",
+         "sub": "23:00"
+        }
+       ]
+      },
+      {
+       "t": "19:20",
+       "what": "Washing machine finished",
+       "why": "1 h 42 min · 0.9 kWh",
+       "src": "House",
+       "sentence": "",
+       "chain": []
+      },
+      {
+       "t": "07:30",
+       "what": "Opened gently · 20 min",
+       "why": "8 moves, slow start",
+       "src": "Living Room",
+       "sentence": "",
+       "chain": []
+      }
+     ]
+    }
+   ],
+   "foot": "Everything, including time-of-day changes and ignored readings."
+  }
+ },
  "data": {
   "period_word": "Night · until 07:58",
   "problems": [
@@ -52,32 +432,111 @@ window.RW_FIXTURE = {
     "what": "Staircase · going down (5.5 s, 2.4 m)",
     "why": "Stairs 10 %, Kitchen LED 40 % for 3 min",
     "src": "Staircase",
-    "sentence": "",
-    "chain": []
+    "sentence": "Someone came down the stairs: the top sensor saw them first, the bottom one 5.5 s later and 2.4 m away. It’s night, so the stairs and handrail went to 10 % and the Kitchen LED to 40 % for 3 min. Nobody is in the entryway, so it won’t stay on longer.",
+    "chain": [
+     {
+      "cls": "sensor",
+      "name": "Hallway Motion Sensor",
+      "sub": "01:09:12 · top"
+     },
+     {
+      "cls": "sensor",
+      "name": "Staircase Down Motion Sensor",
+      "sub": "01:09:18 · 2.4 m"
+     },
+     {
+      "cls": "blk",
+      "name": "Direction: down",
+      "sub": "5.5 s, within 30 s"
+     },
+     {
+      "cls": "cond",
+      "name": "Night",
+      "sub": "from 23:00"
+     },
+     {
+      "cls": "light",
+      "name": "Kitchen LED 40 %",
+      "sub": "until 01:12"
+     }
+    ]
    },
    {
     "t": "01:04",
     "what": "Toilet LED turned off by hand",
     "why": "Toilet fan clears the air · off at 01:19",
     "src": "Toilet",
-    "sentence": "",
-    "chain": []
+    "sentence": "The fan was turned on by hand and the humidity didn’t rise, so it is clearing the air. The Toilet LED going off at 01:04 started its 15 min countdown; the light coming back on would make it wait.",
+    "chain": [
+     {
+      "cls": "light",
+      "name": "Toilet LED",
+      "sub": "off by hand 01:04"
+     },
+     {
+      "cls": "cond",
+      "name": "Toilet fan",
+      "sub": "on by hand · no rise"
+     },
+     {
+      "cls": "blk",
+      "name": "Clear the air",
+      "sub": "15 min"
+     },
+     {
+      "cls": "light",
+      "name": "Toilet fan off",
+      "sub": "at 01:19"
+     }
+    ]
    },
    {
     "t": "00:58",
     "what": "Wardrobe LED turned off by hand",
     "why": "Left off until the wardrobe is empty for 60 s",
     "src": "Wardrobe",
-    "sentence": "",
-    "chain": []
+    "sentence": "The Wardrobe LED was turned off by hand while someone was still seen there. A light turned off by hand stays off until the room has been empty for 60 s.",
+    "chain": [
+     {
+      "cls": "light",
+      "name": "Wardrobe LED",
+      "sub": "off by hand 00:58"
+     },
+     {
+      "cls": "sensor",
+      "name": "Wardrobe Sensor",
+      "sub": "someone there"
+     },
+     {
+      "cls": "blk",
+      "name": "Left off by hand",
+      "sub": "until empty 60 s"
+     }
+    ]
    },
    {
     "t": "00:52",
     "what": "Bath fan on · humidity 51 → 63 % in 6 min",
     "why": "51 % remembered · off at ≤ 56 % or 01:52",
     "src": "Bathroom",
-    "sentence": "",
-    "chain": []
+    "sentence": "Bathroom humidity rose from 51 % to 63 % in 6 min — more than 8 % within 10 min — so the fan came on. 51 % is remembered as “before”: the fan goes off at 56 % or at 01:52, whichever comes first.",
+    "chain": [
+     {
+      "cls": "sensor",
+      "name": "Bathroom Temp Sensor",
+      "sub": "51 → 63 % in 6 min"
+     },
+     {
+      "cls": "blk",
+      "name": "Humidity baseline",
+      "sub": "before = 51 %"
+     },
+     {
+      "cls": "light",
+      "name": "Bathroom fan on",
+      "sub": "off ≤ 56 % or 01:52"
+     }
+    ]
    }
   ],
   "today_line": "4 of 7 today",
@@ -1123,7 +1582,7 @@ window.RW_FIXTURE = {
     },
     {
      "k": "Today",
-     "v": "1 up · 1 down · 1 walk-pasts ignored"
+     "v": "1 up · 1 down · 1 walk-past ignored"
     }
    ],
    "log": [
@@ -1247,7 +1706,13 @@ window.RW_FIXTURE = {
      "parts": [
       {
        "text": "Staircase Down Motion Sensor",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "stairs.when",
+        "path": "triggers/0/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
       },
       {
        "text": "sees someone within",
@@ -1255,7 +1720,17 @@ window.RW_FIXTURE = {
       },
       {
        "text": "2.6 m",
-       "cls": "chip num"
+       "cls": "chip num",
+       "edit": {
+        "id": "stairs.when",
+        "path": "settings/within_m",
+        "kind": "number",
+        "unit": "m",
+        "scale": 1,
+        "int": false,
+        "min": 0,
+        "max": null
+       }
       },
       {
        "text": "· or",
@@ -1263,7 +1738,13 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Hallway Motion Sensor",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "stairs.when",
+        "path": "triggers/1/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
       },
       {
        "text": "does",
@@ -1271,7 +1752,11 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "stairs.when"
+     ],
+     "at": ""
     },
     {
      "kw": "IF",
@@ -1283,7 +1768,12 @@ window.RW_FIXTURE = {
       },
       {
        "text": "evening",
-       "cls": "chip"
+       "cls": "chip",
+       "edit": {
+        "id": "stairs.if",
+        "path": "condition/periods",
+        "kind": "periods"
+       }
       },
       {
        "text": "or",
@@ -1291,11 +1781,20 @@ window.RW_FIXTURE = {
       },
       {
        "text": "night",
-       "cls": "chip"
+       "cls": "chip",
+       "edit": {
+        "id": "stairs.if",
+        "path": "condition/periods",
+        "kind": "periods"
+       }
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "stairs.if"
+     ],
+     "at": ""
     },
     {
      "kw": "THEN",
@@ -1303,11 +1802,23 @@ window.RW_FIXTURE = {
      "parts": [
       {
        "text": "Staircase LED",
-       "cls": "chip lt"
+       "cls": "chip lt",
+       "edit": {
+        "id": "stairs.then",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       },
       {
        "text": "Handrail LED",
-       "cls": "chip lt"
+       "cls": "chip lt",
+       "edit": {
+        "id": "stairs.then",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       },
       {
        "text": "on at",
@@ -1315,7 +1826,17 @@ window.RW_FIXTURE = {
       },
       {
        "text": "30 %",
-       "cls": "chip num"
+       "cls": "chip num",
+       "edit": {
+        "id": "stairs.then",
+        "path": "action/brightness/evening",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 1,
+        "max": 100
+       }
       },
       {
        "text": "evening,",
@@ -1323,7 +1844,17 @@ window.RW_FIXTURE = {
       },
       {
        "text": "10 %",
-       "cls": "chip num"
+       "cls": "chip num",
+       "edit": {
+        "id": "stairs.then",
+        "path": "action/brightness/night",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 1,
+        "max": 100
+       }
       },
       {
        "text": "night",
@@ -1331,7 +1862,11 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "stairs.then"
+     ],
+     "at": ""
     },
     {
      "kw": "BLOCK",
@@ -1347,7 +1882,14 @@ window.RW_FIXTURE = {
       },
       {
        "text": "30 s",
-       "cls": "chip num"
+       "cls": "chip num",
+       "edit": {
+        "id": "stairs.direction",
+        "path": "settings/window_s",
+        "kind": "number",
+        "unit": "s",
+        "scale": 1
+       }
       },
       {
        "text": "is up, the other way down",
@@ -1355,7 +1897,11 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "Remembers which end saw someone first, through a restart. Every trip shows in Trips.",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "stairs.direction"
+     ],
+     "at": ""
     },
     {
      "kw": "up",
@@ -1367,23 +1913,50 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Staircase LED",
-       "cls": "chip lt"
+       "cls": "chip lt",
+       "edit": {
+        "id": "stairs.up",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       },
       {
        "text": "Handrail LED",
-       "cls": "chip lt"
+       "cls": "chip lt",
+       "edit": {
+        "id": "stairs.up",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       },
       {
-       "text": "off after",
+       "text": "off",
+       "cls": "w"
+      },
+      {
+       "text": "after",
        "cls": "w"
       },
       {
        "text": "10 s",
-       "cls": "chip num"
+       "cls": "chip num",
+       "edit": {
+        "id": "stairs.up",
+        "path": "action/after_s",
+        "kind": "number",
+        "unit": "s",
+        "scale": 1
+       }
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "stairs.up"
+     ],
+     "at": "stairs.direction/up"
     },
     {
      "kw": "down",
@@ -1395,7 +1968,13 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Kitchen LED",
-       "cls": "chip lt"
+       "cls": "chip lt",
+       "edit": {
+        "id": "stairs.down",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       },
       {
        "text": "on at",
@@ -1403,11 +1982,31 @@ window.RW_FIXTURE = {
       },
       {
        "text": "60 %",
-       "cls": "chip num"
+       "cls": "chip num",
+       "edit": {
+        "id": "stairs.down",
+        "path": "action/brightness/evening",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 1,
+        "max": 100
+       }
       },
       {
        "text": "40 %",
-       "cls": "chip num"
+       "cls": "chip num",
+       "edit": {
+        "id": "stairs.down",
+        "path": "action/brightness/night",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 1,
+        "max": 100
+       }
       },
       {
        "text": "for",
@@ -1415,7 +2014,14 @@ window.RW_FIXTURE = {
       },
       {
        "text": "3 min",
-       "cls": "chip num"
+       "cls": "chip num",
+       "edit": {
+        "id": "stairs.down",
+        "path": "action/for_s",
+        "kind": "number",
+        "unit": "min",
+        "scale": 60
+       }
       },
       {
        "text": "· longer while",
@@ -1423,7 +2029,13 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Entryway Motion Sensor",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "stairs.down",
+        "path": "action/keep_on_while",
+        "kind": "entity",
+        "role": "presence"
+       }
       },
       {
        "text": "sees someone · stairs off after",
@@ -1431,11 +2043,23 @@ window.RW_FIXTURE = {
       },
       {
        "text": "10 s",
-       "cls": "chip num"
+       "cls": "chip num",
+       "edit": {
+        "id": "stairs.down_stairs",
+        "path": "action/after_s",
+        "kind": "number",
+        "unit": "s",
+        "scale": 1
+       }
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "stairs.down",
+      "stairs.down_stairs"
+     ],
+     "at": "stairs.direction/down"
     },
     {
      "kw": "one end",
@@ -1447,26 +2071,250 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Staircase LED",
-       "cls": "chip lt"
+       "cls": "chip lt",
+       "edit": {
+        "id": "stairs.one_end",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       },
       {
        "text": "Handrail LED",
-       "cls": "chip lt"
+       "cls": "chip lt",
+       "edit": {
+        "id": "stairs.one_end",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       },
       {
-       "text": "off after",
+       "text": "off",
+       "cls": "w"
+      },
+      {
+       "text": "after",
        "cls": "w"
       },
       {
        "text": "20 s",
-       "cls": "chip num"
+       "cls": "chip num",
+       "edit": {
+        "id": "stairs.one_end",
+        "path": "action/after_s",
+        "kind": "number",
+        "unit": "s",
+        "scale": 1
+       }
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "stairs.one_end"
+     ],
+     "at": "stairs.direction/one_end"
     }
    ],
-   "recipe_note": "Made from the Staircase recipe. Changing a step keeps your version and drops the form; the recipe stays in New automation.",
+   "rows": [
+    {
+     "id": "stairs.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "state",
+       "entity": "binary_sensor.stairs_bottom",
+       "to": "on",
+       "from": "off"
+      },
+      {
+       "kind": "state",
+       "entity": "binary_sensor.stairs_top",
+       "to": "on",
+       "from": "off"
+      }
+     ],
+     "settings": {
+      "within_m": 2.6
+     }
+    },
+    {
+     "id": "stairs.if",
+     "kind": "if",
+     "condition": {
+      "kind": "period",
+      "periods": [
+       "evening",
+       "night"
+      ]
+     }
+    },
+    {
+     "id": "stairs.then",
+     "kind": "then",
+     "action": {
+      "kind": "light_on",
+      "targets": [
+       "light.staircase_led",
+       "light.handrail_led"
+      ],
+      "brightness": {
+       "evening": 30,
+       "night": 10
+      }
+     },
+     "settings": {
+      "holds": true
+     }
+    },
+    {
+     "id": "stairs.direction",
+     "kind": "block",
+     "block": "direction",
+     "settings": {
+      "a": "binary_sensor.stairs_bottom",
+      "b": "binary_sensor.stairs_top",
+      "a_distance": "sensor.stairs_bottom_distance",
+      "a_max_m": 2.6,
+      "window_s": 30,
+      "did": {
+       "up": {
+        "evening": "Stairs 30 %",
+        "night": "Stairs 10 %"
+       },
+       "down": {
+        "evening": "Stairs 30 %, {light.kitchen_led} 60 % for 3 min",
+        "night": "Stairs 10 %, {light.kitchen_led} 40 % for 3 min"
+       },
+       "one_end": "One end only · stairs lit 20 s"
+      },
+      "say": {
+       "up": {
+        "evening": {
+         "so": "Evening, so the stairs and handrail went to 30 % and off 10 s after.",
+         "light": [
+          "Stairs 30 %",
+          "off 10 s after"
+         ]
+        },
+        "night": {
+         "so": "Night, so the stairs and handrail went to 10 % and off 10 s after.",
+         "light": [
+          "Stairs 10 %",
+          "off 10 s after"
+         ]
+        }
+       },
+       "down": {
+        "evening": {
+         "so": "It’s evening, so the stairs and handrail went to 30 % and the {light.kitchen_led} to 60 % for 3 min, longer while {binary_sensor.entryway} sees someone.",
+         "light": [
+          "{light.kitchen_led} 60 %",
+          "for 3 min"
+         ]
+        },
+        "night": {
+         "so": "It’s night, so the stairs and handrail went to 10 % and the {light.kitchen_led} to 40 % for 3 min, longer while {binary_sensor.entryway} sees someone.",
+         "light": [
+          "{light.kitchen_led} 40 %",
+          "for 3 min"
+         ]
+        }
+       },
+       "one_end": {
+        "evening": {
+         "so": "It’s evening, so the stairs go off 20 s later.",
+         "light": [
+          "Stairs 30 %",
+          "off 20 s after"
+         ]
+        },
+        "night": {
+         "so": "It’s night, so the stairs go off 20 s later.",
+         "light": [
+          "Stairs 10 %",
+          "off 20 s after"
+         ]
+        }
+       }
+      }
+     },
+     "branches": {
+      "up": [
+       {
+        "id": "stairs.up",
+        "kind": "then",
+        "action": {
+         "kind": "light_off",
+         "targets": [
+          "light.staircase_led",
+          "light.handrail_led"
+         ],
+         "after_s": 10
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ],
+      "down": [
+       {
+        "id": "stairs.down",
+        "kind": "then",
+        "action": {
+         "kind": "light_on",
+         "targets": [
+          "light.kitchen_led"
+         ],
+         "brightness": {
+          "evening": 60,
+          "night": 40
+         },
+         "for_s": 180,
+         "keep_on_while": "binary_sensor.entryway"
+        },
+        "settings": {
+         "holds": true
+        }
+       },
+       {
+        "id": "stairs.down_stairs",
+        "kind": "then",
+        "action": {
+         "kind": "light_off",
+         "targets": [
+          "light.staircase_led",
+          "light.handrail_led"
+         ],
+         "after_s": 10
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ],
+      "one_end": [
+       {
+        "id": "stairs.one_end",
+        "kind": "then",
+        "action": {
+         "kind": "light_off",
+         "targets": [
+          "light.staircase_led",
+          "light.handrail_led"
+         ],
+         "after_s": 20
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "recipe_note": "Made from the Staircase recipe. Change a step and this becomes your own copy; the recipe and other automations made from it don’t change.",
    "form": {
     "bottom": "binary_sensor.stairs_bottom",
     "top": "binary_sensor.stairs_top",
@@ -1646,7 +2494,15 @@ window.RW_FIXTURE = {
      "kw_cls": "kw when",
      "parts": [
       {
-       "text": "Top left",
+       "text": "Staircase Down Switch",
+       "cls": "chip sn"
+      },
+      {
+       "text": "·",
+       "cls": "w"
+      },
+      {
+       "text": "top left",
        "cls": "chip"
       },
       {
@@ -1655,19 +2511,31 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "switch.1.when"
+     ],
+     "at": ""
     },
     {
      "kw": "BLOCK",
      "kw_cls": "kw blk",
      "parts": [
       {
-       "text": "button",
+       "text": "Button",
+       "cls": ""
+      },
+      {
+       "text": "— single click",
        "cls": "w"
       }
      ],
-     "note": "",
-     "ind": false
+     "note": "Reads the click types from the device; reacts at once.",
+     "ind": false,
+     "ids": [
+      "switch.1.button"
+     ],
+     "at": ""
     },
     {
      "kw": "single",
@@ -1679,15 +2547,23 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Kitchen LED",
-       "cls": "chip lt"
-      },
-      {
-       "text": "+",
-       "cls": "w"
+       "cls": "chip lt",
+       "edit": {
+        "id": "switch.1.single",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       },
       {
        "text": "Kitchen Sink LED",
-       "cls": "chip lt"
+       "cls": "chip lt",
+       "edit": {
+        "id": "switch.1.single",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       },
       {
        "text": "off",
@@ -1695,14 +2571,26 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "switch.1.single"
+     ],
+     "at": "switch.1.button/single"
     },
     {
      "kw": "WHEN",
      "kw_cls": "kw when",
      "parts": [
       {
-       "text": "Bottom left",
+       "text": "Staircase Down Switch",
+       "cls": "chip sn"
+      },
+      {
+       "text": "·",
+       "cls": "w"
+      },
+      {
+       "text": "bottom left",
        "cls": "chip"
       },
       {
@@ -1711,19 +2599,31 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "switch.2.when"
+     ],
+     "at": ""
     },
     {
      "kw": "BLOCK",
      "kw_cls": "kw blk",
      "parts": [
       {
-       "text": "button",
+       "text": "Button",
+       "cls": ""
+      },
+      {
+       "text": "— single or double click",
        "cls": "w"
       }
      ],
-     "note": "",
-     "ind": false
+     "note": "Reads the click types from the device; reacts at once.",
+     "ind": false,
+     "ids": [
+      "switch.2.button"
+     ],
+     "at": ""
     },
     {
      "kw": "single",
@@ -1734,16 +2634,26 @@ window.RW_FIXTURE = {
        "cls": "w"
       },
       {
-       "text": "Kitchen LED",
-       "cls": "chip lt"
+       "text": "toggle",
+       "cls": "w"
       },
       {
-       "text": "toggled",
-       "cls": "w"
+       "text": "Kitchen LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "switch.2.single",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "switch.2.single"
+     ],
+     "at": "switch.2.button/single"
     },
     {
      "kw": "double",
@@ -1755,22 +2665,64 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Kitchen LED",
-       "cls": "chip lt"
+       "cls": "chip lt",
+       "edit": {
+        "id": "switch.2.double",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       },
       {
-       "text": "step",
+       "text": "next of",
+       "cls": "w"
+      },
+      {
+       "text": "5 %",
+       "cls": "chip num"
+      },
+      {
+       "text": "25 %",
+       "cls": "chip num"
+      },
+      {
+       "text": "50 %",
+       "cls": "chip num"
+      },
+      {
+       "text": "75 %",
+       "cls": "chip num"
+      },
+      {
+       "text": "100 %",
+       "cls": "chip num"
+      },
+      {
+       "text": "and back down",
        "cls": "w"
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "switch.2.double"
+     ],
+     "at": "switch.2.button/double"
     },
     {
      "kw": "WHEN",
      "kw_cls": "kw when",
      "parts": [
       {
-       "text": "Bottom right",
+       "text": "Staircase Down Switch",
+       "cls": "chip sn"
+      },
+      {
+       "text": "·",
+       "cls": "w"
+      },
+      {
+       "text": "bottom right",
        "cls": "chip"
       },
       {
@@ -1779,19 +2731,31 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "switch.3.when"
+     ],
+     "at": ""
     },
     {
      "kw": "BLOCK",
      "kw_cls": "kw blk",
      "parts": [
       {
-       "text": "button",
+       "text": "Button",
+       "cls": ""
+      },
+      {
+       "text": "— single or double click",
        "cls": "w"
       }
      ],
-     "note": "",
-     "ind": false
+     "note": "Reads the click types from the device; reacts at once.",
+     "ind": false,
+     "ids": [
+      "switch.3.button"
+     ],
+     "at": ""
     },
     {
      "kw": "single",
@@ -1802,16 +2766,26 @@ window.RW_FIXTURE = {
        "cls": "w"
       },
       {
-       "text": "Staircase LED",
-       "cls": "chip lt"
+       "text": "toggle",
+       "cls": "w"
       },
       {
-       "text": "toggled",
-       "cls": "w"
+       "text": "Staircase LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "switch.3.single",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "switch.3.single"
+     ],
+     "at": "switch.3.button/single"
     },
     {
      "kw": "double",
@@ -1823,18 +2797,220 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Staircase LED",
-       "cls": "chip lt"
+       "cls": "chip lt",
+       "edit": {
+        "id": "switch.3.double",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       },
       {
-       "text": "step",
+       "text": "next of",
+       "cls": "w"
+      },
+      {
+       "text": "5 %",
+       "cls": "chip num"
+      },
+      {
+       "text": "25 %",
+       "cls": "chip num"
+      },
+      {
+       "text": "50 %",
+       "cls": "chip num"
+      },
+      {
+       "text": "75 %",
+       "cls": "chip num"
+      },
+      {
+       "text": "100 %",
+       "cls": "chip num"
+      },
+      {
+       "text": "and back down",
        "cls": "w"
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "switch.3.double"
+     ],
+     "at": "switch.3.button/double"
     }
    ],
-   "recipe_note": "Made from the Wall switch recipe. Changing a step keeps your version and drops the form; the recipe stays in New automation.",
+   "rows": [
+    {
+     "id": "switch.1.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "button",
+       "device_id": "dev1",
+       "topic": "zigbee2mqtt/Staircase Down Switch/action",
+       "button": "Top left"
+      }
+     ]
+    },
+    {
+     "id": "switch.1.button",
+     "kind": "block",
+     "block": "button",
+     "settings": {
+      "device_id": "dev1",
+      "topic": "zigbee2mqtt/Staircase Down Switch/action",
+      "button": "Top left",
+      "clicks": {
+       "single": {
+        "do": "off",
+        "targets": [
+         "light.kitchen_led",
+         "light.kitchen_sink_led"
+        ]
+       }
+      }
+     },
+     "branches": {
+      "single": [
+       {
+        "id": "switch.1.single",
+        "kind": "then",
+        "action": {
+         "kind": "turn_off",
+         "targets": [
+          "light.kitchen_led",
+          "light.kitchen_sink_led"
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "switch.2.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "button",
+       "device_id": "dev1",
+       "topic": "zigbee2mqtt/Staircase Down Switch/action",
+       "button": "Bottom left"
+      }
+     ]
+    },
+    {
+     "id": "switch.2.button",
+     "kind": "block",
+     "block": "button",
+     "settings": {
+      "device_id": "dev1",
+      "topic": "zigbee2mqtt/Staircase Down Switch/action",
+      "button": "Bottom left",
+      "clicks": {
+       "single": {
+        "do": "toggle",
+        "targets": [
+         "light.kitchen_led"
+        ]
+       },
+       "double": {
+        "do": "step",
+        "light": "light.kitchen_led"
+       }
+      }
+     },
+     "branches": {
+      "single": [
+       {
+        "id": "switch.2.single",
+        "kind": "then",
+        "action": {
+         "kind": "toggle",
+         "targets": [
+          "light.kitchen_led"
+         ]
+        }
+       }
+      ],
+      "double": [
+       {
+        "id": "switch.2.double",
+        "kind": "then",
+        "action": {
+         "kind": "step",
+         "targets": [
+          "light.kitchen_led"
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "switch.3.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "button",
+       "device_id": "dev1",
+       "topic": "zigbee2mqtt/Staircase Down Switch/action",
+       "button": "Bottom right"
+      }
+     ]
+    },
+    {
+     "id": "switch.3.button",
+     "kind": "block",
+     "block": "button",
+     "settings": {
+      "device_id": "dev1",
+      "topic": "zigbee2mqtt/Staircase Down Switch/action",
+      "button": "Bottom right",
+      "clicks": {
+       "single": {
+        "do": "toggle",
+        "targets": [
+         "light.staircase_led"
+        ]
+       },
+       "double": {
+        "do": "step",
+        "light": "light.staircase_led"
+       }
+      }
+     },
+     "branches": {
+      "single": [
+       {
+        "id": "switch.3.single",
+        "kind": "then",
+        "action": {
+         "kind": "toggle",
+         "targets": [
+          "light.staircase_led"
+         ]
+        }
+       }
+      ],
+      "double": [
+       {
+        "id": "switch.3.double",
+        "kind": "then",
+        "action": {
+         "kind": "step",
+         "targets": [
+          "light.staircase_led"
+         ]
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "recipe_note": "Made from the Wall switch recipe. Change a step and this becomes your own copy; the recipe and other automations made from it don’t change.",
    "form": {
     "devices": [
      {
@@ -2069,10 +3245,16 @@ window.RW_FIXTURE = {
      "parts": [
       {
        "text": "Bathroom fan",
-       "cls": "chip sn"
+       "cls": "chip fn",
+       "edit": {
+        "id": "fan.when",
+        "path": "triggers/0/entity",
+        "kind": "entity",
+        "role": "plug"
+       }
       },
       {
-       "text": "turns on",
+       "text": "is turned on by hand",
        "cls": "w"
       },
       {
@@ -2081,7 +3263,13 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Bathroom Temp Sensor",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "fan.when",
+        "path": "triggers/1/entity",
+        "kind": "entity",
+        "role": "humidity"
+       }
       },
       {
        "text": "rises",
@@ -2089,15 +3277,32 @@ window.RW_FIXTURE = {
       },
       {
        "text": "8 %",
-       "cls": "chip num"
+       "cls": "chip num",
+       "edit": {
+        "id": "fan.when",
+        "path": "triggers/1/by",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 1,
+        "max": 100
+       }
       },
       {
-       "text": "in",
+       "text": "within",
        "cls": "w"
       },
       {
        "text": "10 min",
-       "cls": "chip num"
+       "cls": "chip num",
+       "edit": {
+        "id": "fan.when",
+        "path": "triggers/1/within_s",
+        "kind": "number",
+        "unit": "min",
+        "scale": 60
+       }
       },
       {
        "text": "· or",
@@ -2105,35 +3310,39 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Bathroom Temp Sensor",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "fan.when",
+        "path": "triggers/2/entity",
+        "kind": "entity",
+        "role": "humidity"
+       }
       },
       {
-       "text": "is above",
+       "text": "reaches",
        "cls": "w"
       },
       {
-       "text": "75",
-       "cls": "chip num"
+       "text": "75 %",
+       "cls": "chip num",
+       "edit": {
+        "id": "fan.when",
+        "path": "triggers/2/above",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 1,
+        "max": 100
+       }
       }
      ],
      "note": "",
-     "ind": false
-    },
-    {
-     "kw": "IF",
-     "kw_cls": "kw if",
-     "parts": [
-      {
-       "text": "only if",
-       "cls": "w"
-      },
-      {
-       "text": "rise or level",
-       "cls": "chip"
-      }
+     "ind": false,
+     "ids": [
+      "fan.when"
      ],
-     "note": "",
-     "ind": false
+     "at": ""
     },
     {
      "kw": "THEN",
@@ -2141,7 +3350,13 @@ window.RW_FIXTURE = {
      "parts": [
       {
        "text": "Bathroom fan",
-       "cls": "chip"
+       "cls": "chip",
+       "edit": {
+        "id": "fan.then",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "plug"
+       }
       },
       {
        "text": "on",
@@ -2149,82 +3364,263 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "fan.if_rose",
+      "fan.then"
+     ],
+     "at": ""
     },
     {
      "kw": "BLOCK",
      "kw_cls": "kw blk",
      "parts": [
       {
-       "text": "fan rule",
+       "text": "Fan off rule",
+       "cls": ""
+      },
+      {
+       "text": "— which way did it come on?",
        "cls": "w"
       }
      ],
-     "note": "",
-     "ind": false
+     "note": "Remembers the humidity from before a rise, and when the light went off, through a restart.",
+     "ind": false,
+     "ids": [
+      "fan.rule"
+     ],
+     "at": ""
     },
     {
      "kw": "rise",
      "kw_cls": "kw br",
      "parts": [
       {
-       "text": "then",
+       "text": "then off at the humidity before",
        "cls": "w"
       },
       {
-       "text": "Bathroom fan",
-       "cls": "chip"
-      },
-      {
-       "text": "off",
-       "cls": "w"
+       "text": "+5 %",
+       "cls": "chip num",
+       "edit": {
+        "id": "fan.rule",
+        "path": "settings/margin",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 0,
+        "max": null
+       }
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "fan.rise"
+     ],
+     "at": "fan.rule/rise"
     },
     {
      "kw": "by hand",
      "kw_cls": "kw br",
      "parts": [
       {
-       "text": "then",
+       "text": "then off",
        "cls": "w"
       },
       {
-       "text": "Bathroom fan",
-       "cls": "chip"
+       "text": "15 min",
+       "cls": "chip num",
+       "edit": {
+        "id": "fan.rule",
+        "path": "settings/after_s",
+        "kind": "number",
+        "unit": "min",
+        "scale": 60
+       }
       },
       {
-       "text": "off",
+       "text": "after",
+       "cls": "w"
+      },
+      {
+       "text": "Bathroom LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "fan.rule",
+        "path": "settings/light",
+        "kind": "entity",
+        "role": "light"
+       }
+      },
+      {
+       "text": "goes off",
+       "cls": "w"
+      },
+      {
+       "text": "· light never on: after the fan started",
        "cls": "w"
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "fan.by_hand"
+     ],
+     "at": "fan.rule/by_hand"
     },
     {
      "kw": "at most",
      "kw_cls": "kw br",
      "parts": [
       {
-       "text": "then",
+       "text": "then off after",
        "cls": "w"
       },
       {
-       "text": "Bathroom fan",
-       "cls": "chip"
+       "text": "60 min",
+       "cls": "chip num",
+       "edit": {
+        "id": "fan.rule",
+        "path": "settings/max_s",
+        "kind": "number",
+        "unit": "min",
+        "scale": 60
+       }
       },
       {
-       "text": "off",
+       "text": "whatever the rule",
        "cls": "w"
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "fan.at_most"
+     ],
+     "at": "fan.rule/at_most"
     }
    ],
-   "recipe_note": "Made from the Fan recipe. Changing a step keeps your version and drops the form; the recipe stays in New automation.",
+   "rows": [
+    {
+     "id": "fan.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "state",
+       "entity": "switch.bath_fan",
+       "to": "on",
+       "by_hand": true
+      },
+      {
+       "kind": "rise",
+       "entity": "sensor.bath_humidity",
+       "by": 8,
+       "within_s": 600
+      },
+      {
+       "kind": "level",
+       "entity": "sensor.bath_humidity",
+       "above": 75
+      }
+     ]
+    },
+    {
+     "id": "fan.if_rose",
+     "kind": "if",
+     "condition": {
+      "kind": "trigger",
+      "triggers": [
+       "rise",
+       "level"
+      ]
+     }
+    },
+    {
+     "id": "fan.then",
+     "kind": "then",
+     "action": {
+      "kind": "turn_on",
+      "targets": [
+       "switch.bath_fan"
+      ]
+     },
+     "settings": {
+      "holds": true
+     }
+    },
+    {
+     "id": "fan.rule",
+     "kind": "block",
+     "block": "fan_rule",
+     "settings": {
+      "fan": "switch.bath_fan",
+      "humidity": "sensor.bath_humidity",
+      "light": "light.bath_led",
+      "name": "Bath fan",
+      "by_hand": true,
+      "auto_rise_by": 8,
+      "auto_within_s": 600,
+      "auto_level": 75,
+      "margin": 5,
+      "after_s": 900,
+      "max_s": 3600,
+      "handover_by": null,
+      "handover_within_s": null,
+      "start_event": null,
+      "on_light_back": "cancel"
+     },
+     "branches": {
+      "rise": [
+       {
+        "id": "fan.rise",
+        "kind": "then",
+        "action": {
+         "kind": "turn_off",
+         "targets": [
+          "switch.bath_fan"
+         ]
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ],
+      "by_hand": [
+       {
+        "id": "fan.by_hand",
+        "kind": "then",
+        "action": {
+         "kind": "turn_off",
+         "targets": [
+          "switch.bath_fan"
+         ]
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ],
+      "at_most": [
+       {
+        "id": "fan.at_most",
+        "kind": "then",
+        "action": {
+         "kind": "turn_off",
+         "targets": [
+          "switch.bath_fan"
+         ]
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "recipe_note": "Made from the Fan recipe. Change a step and this becomes your own copy; the recipe and other automations made from it don’t change.",
    "form": {
     "fan": "switch.bath_fan",
     "humidity": "sensor.bath_humidity",
@@ -2392,7 +3788,15 @@ window.RW_FIXTURE = {
      "kw_cls": "kw when",
      "parts": [
       {
-       "text": "Top",
+       "text": "Bathroom Inside Switch",
+       "cls": "chip sn"
+      },
+      {
+       "text": "·",
+       "cls": "w"
+      },
+      {
+       "text": "top",
        "cls": "chip"
       },
       {
@@ -2401,19 +3805,31 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "switch.1.when"
+     ],
+     "at": ""
     },
     {
      "kw": "BLOCK",
      "kw_cls": "kw blk",
      "parts": [
       {
-       "text": "button",
+       "text": "Button",
+       "cls": ""
+      },
+      {
+       "text": "— single click",
        "cls": "w"
       }
      ],
-     "note": "",
-     "ind": false
+     "note": "Reads the click types from the device; reacts at once.",
+     "ind": false,
+     "ids": [
+      "switch.1.button"
+     ],
+     "at": ""
     },
     {
      "kw": "single",
@@ -2424,23 +3840,41 @@ window.RW_FIXTURE = {
        "cls": "w"
       },
       {
-       "text": "Bathroom Ceiling Light",
-       "cls": "chip lt"
+       "text": "toggle",
+       "cls": "w"
       },
       {
-       "text": "toggled",
-       "cls": "w"
+       "text": "Bathroom Ceiling Light",
+       "cls": "chip lt",
+       "edit": {
+        "id": "switch.1.single",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "switch.1.single"
+     ],
+     "at": "switch.1.button/single"
     },
     {
      "kw": "WHEN",
      "kw_cls": "kw when",
      "parts": [
       {
-       "text": "Bottom",
+       "text": "Bathroom Inside Switch",
+       "cls": "chip sn"
+      },
+      {
+       "text": "·",
+       "cls": "w"
+      },
+      {
+       "text": "bottom",
        "cls": "chip"
       },
       {
@@ -2449,19 +3883,31 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "switch.2.when"
+     ],
+     "at": ""
     },
     {
      "kw": "BLOCK",
      "kw_cls": "kw blk",
      "parts": [
       {
-       "text": "button",
+       "text": "Button",
+       "cls": ""
+      },
+      {
+       "text": "— single or double click",
        "cls": "w"
       }
      ],
-     "note": "",
-     "ind": false
+     "note": "Reads the click types from the device; reacts at once.",
+     "ind": false,
+     "ids": [
+      "switch.2.button"
+     ],
+     "at": ""
     },
     {
      "kw": "single",
@@ -2472,24 +3918,36 @@ window.RW_FIXTURE = {
        "cls": "w"
       },
       {
-       "text": "Bathroom LED",
-       "cls": "chip lt"
+       "text": "toggle",
+       "cls": "w"
       },
       {
-       "text": "+",
-       "cls": "w"
+       "text": "Bathroom LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "switch.2.single",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       },
       {
        "text": "Mirror LED",
-       "cls": "chip lt"
-      },
-      {
-       "text": "toggled",
-       "cls": "w"
+       "cls": "chip lt",
+       "edit": {
+        "id": "switch.2.single",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "switch.2.single"
+     ],
+     "at": "switch.2.button/single"
     },
     {
      "kw": "double",
@@ -2501,22 +3959,64 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Bathroom LED",
-       "cls": "chip lt"
+       "cls": "chip lt",
+       "edit": {
+        "id": "switch.2.double",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
       },
       {
-       "text": "step",
+       "text": "next of",
+       "cls": "w"
+      },
+      {
+       "text": "5 %",
+       "cls": "chip num"
+      },
+      {
+       "text": "25 %",
+       "cls": "chip num"
+      },
+      {
+       "text": "50 %",
+       "cls": "chip num"
+      },
+      {
+       "text": "75 %",
+       "cls": "chip num"
+      },
+      {
+       "text": "100 %",
+       "cls": "chip num"
+      },
+      {
+       "text": "and back down",
        "cls": "w"
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "switch.2.double"
+     ],
+     "at": "switch.2.button/double"
     },
     {
      "kw": "WHEN",
      "kw_cls": "kw when",
      "parts": [
       {
-       "text": "Right",
+       "text": "Bathroom Inside Switch",
+       "cls": "chip sn"
+      },
+      {
+       "text": "·",
+       "cls": "w"
+      },
+      {
+       "text": "right",
        "cls": "chip"
       },
       {
@@ -2525,19 +4025,31 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "switch.3.when"
+     ],
+     "at": ""
     },
     {
      "kw": "BLOCK",
      "kw_cls": "kw blk",
      "parts": [
       {
-       "text": "button",
+       "text": "Button",
+       "cls": ""
+      },
+      {
+       "text": "— single click",
        "cls": "w"
       }
      ],
-     "note": "",
-     "ind": false
+     "note": "Reads the click types from the device; reacts at once.",
+     "ind": false,
+     "ids": [
+      "switch.3.button"
+     ],
+     "at": ""
     },
     {
      "kw": "single",
@@ -2548,19 +4060,181 @@ window.RW_FIXTURE = {
        "cls": "w"
       },
       {
-       "text": "Bathroom fan",
-       "cls": "chip"
+       "text": "toggle",
+       "cls": "w"
       },
       {
-       "text": "toggled",
-       "cls": "w"
+       "text": "Bathroom fan",
+       "cls": "chip",
+       "edit": {
+        "id": "switch.3.single",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "plug"
+       }
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "switch.3.single"
+     ],
+     "at": "switch.3.button/single"
     }
    ],
-   "recipe_note": "Made from the Wall switch recipe. Changing a step keeps your version and drops the form; the recipe stays in New automation.",
+   "rows": [
+    {
+     "id": "switch.1.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "button",
+       "device_id": "dev2",
+       "topic": "zigbee2mqtt/Bathroom Inside Switch/action",
+       "button": "Top"
+      }
+     ]
+    },
+    {
+     "id": "switch.1.button",
+     "kind": "block",
+     "block": "button",
+     "settings": {
+      "device_id": "dev2",
+      "topic": "zigbee2mqtt/Bathroom Inside Switch/action",
+      "button": "Top",
+      "clicks": {
+       "single": {
+        "do": "toggle",
+        "targets": [
+         "light.bath_ceiling"
+        ]
+       }
+      }
+     },
+     "branches": {
+      "single": [
+       {
+        "id": "switch.1.single",
+        "kind": "then",
+        "action": {
+         "kind": "toggle",
+         "targets": [
+          "light.bath_ceiling"
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "switch.2.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "button",
+       "device_id": "dev2",
+       "topic": "zigbee2mqtt/Bathroom Inside Switch/action",
+       "button": "Bottom"
+      }
+     ]
+    },
+    {
+     "id": "switch.2.button",
+     "kind": "block",
+     "block": "button",
+     "settings": {
+      "device_id": "dev2",
+      "topic": "zigbee2mqtt/Bathroom Inside Switch/action",
+      "button": "Bottom",
+      "clicks": {
+       "single": {
+        "do": "toggle",
+        "targets": [
+         "light.bath_led",
+         "light.mirror_led"
+        ]
+       },
+       "double": {
+        "do": "step",
+        "light": "light.bath_led"
+       }
+      }
+     },
+     "branches": {
+      "single": [
+       {
+        "id": "switch.2.single",
+        "kind": "then",
+        "action": {
+         "kind": "toggle",
+         "targets": [
+          "light.bath_led",
+          "light.mirror_led"
+         ]
+        }
+       }
+      ],
+      "double": [
+       {
+        "id": "switch.2.double",
+        "kind": "then",
+        "action": {
+         "kind": "step",
+         "targets": [
+          "light.bath_led"
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "switch.3.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "button",
+       "device_id": "dev2",
+       "topic": "zigbee2mqtt/Bathroom Inside Switch/action",
+       "button": "Right"
+      }
+     ]
+    },
+    {
+     "id": "switch.3.button",
+     "kind": "block",
+     "block": "button",
+     "settings": {
+      "device_id": "dev2",
+      "topic": "zigbee2mqtt/Bathroom Inside Switch/action",
+      "button": "Right",
+      "clicks": {
+       "single": {
+        "do": "toggle",
+        "targets": [
+         "switch.bath_fan"
+        ]
+       }
+      }
+     },
+     "branches": {
+      "single": [
+       {
+        "id": "switch.3.single",
+        "kind": "then",
+        "action": {
+         "kind": "toggle",
+         "targets": [
+          "switch.bath_fan"
+         ]
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "recipe_note": "Made from the Wall switch recipe. Change a step and this becomes your own copy; the recipe and other automations made from it don’t change.",
    "form": {
     "devices": [
      {
@@ -2736,79 +4410,119 @@ window.RW_FIXTURE = {
      "parts": [
       {
        "text": "Toilet fan",
-       "cls": "chip sn"
+       "cls": "chip fn",
+       "edit": {
+        "id": "fan.when",
+        "path": "triggers/0/entity",
+        "kind": "entity",
+        "role": "plug"
+       }
       },
       {
-       "text": "turns on",
+       "text": "is turned on by hand",
        "cls": "w"
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "fan.when"
+     ],
+     "at": ""
     },
     {
      "kw": "BLOCK",
      "kw_cls": "kw blk",
      "parts": [
       {
-       "text": "fan rule",
+       "text": "Clear the air",
+       "cls": ""
+      },
+      {
+       "text": "— off",
+       "cls": "w"
+      },
+      {
+       "text": "15 min",
+       "cls": "chip num",
+       "edit": {
+        "id": "fan.rule",
+        "path": "settings/after_s",
+        "kind": "number",
+        "unit": "min",
+        "scale": 60
+       }
+      },
+      {
+       "text": "after",
+       "cls": "w"
+      },
+      {
+       "text": "Toilet LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "fan.rule",
+        "path": "settings/light",
+        "kind": "entity",
+        "role": "light"
+       }
+      },
+      {
+       "text": "goes off",
        "cls": "w"
       }
      ],
-     "note": "",
-     "ind": false
-    },
-    {
-     "kw": "rise",
-     "kw_cls": "kw br",
-     "parts": [
-      {
-       "text": "then",
-       "cls": "w"
-      },
-      {
-       "text": "Toilet fan",
-       "cls": "chip"
-      },
-      {
-       "text": "off",
-       "cls": "w"
-      }
+     "note": "Light never on: counted from when the fan started. Remembers when it ends, through a restart.",
+     "ind": false,
+     "ids": [
+      "fan.rule"
      ],
-     "note": "",
-     "ind": true
-    },
-    {
-     "kw": "by hand",
-     "kw_cls": "kw br",
-     "parts": [
-      {
-       "text": "then",
-       "cls": "w"
-      },
-      {
-       "text": "Toilet fan",
-       "cls": "chip"
-      },
-      {
-       "text": "off",
-       "cls": "w"
-      }
-     ],
-     "note": "",
-     "ind": true
+     "at": ""
     },
     {
      "kw": "at most",
      "kw_cls": "kw br",
      "parts": [
       {
+       "text": "then off after",
+       "cls": "w"
+      },
+      {
+       "text": "60 min",
+       "cls": "chip num",
+       "edit": {
+        "id": "fan.rule",
+        "path": "settings/max_s",
+        "kind": "number",
+        "unit": "min",
+        "scale": 60
+       }
+      }
+     ],
+     "note": "",
+     "ind": true,
+     "ids": [
+      "fan.at_most"
+     ],
+     "at": "fan.rule/at_most"
+    },
+    {
+     "kw": "done",
+     "kw_cls": "kw br",
+     "parts": [
+      {
        "text": "then",
        "cls": "w"
       },
       {
        "text": "Toilet fan",
-       "cls": "chip"
+       "cls": "chip",
+       "edit": {
+        "id": "fan.by_hand",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "plug"
+       }
       },
       {
        "text": "off",
@@ -2816,10 +4530,97 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "fan.by_hand"
+     ],
+     "at": "fan.rule/by_hand"
     }
    ],
-   "recipe_note": "Made from the Fan recipe. Changing a step keeps your version and drops the form; the recipe stays in New automation.",
+   "rows": [
+    {
+     "id": "fan.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "state",
+       "entity": "switch.toilet_fan",
+       "to": "on",
+       "by_hand": true
+      }
+     ]
+    },
+    {
+     "id": "fan.rule",
+     "kind": "block",
+     "block": "fan_rule",
+     "settings": {
+      "fan": "switch.toilet_fan",
+      "humidity": null,
+      "light": "light.toilet_led",
+      "name": "Toilet fan",
+      "by_hand": true,
+      "auto_rise_by": 0,
+      "auto_within_s": 600,
+      "auto_level": 0,
+      "margin": 5,
+      "after_s": 900,
+      "max_s": 3600,
+      "handover_by": null,
+      "handover_within_s": null,
+      "start_event": null,
+      "on_light_back": "cancel"
+     },
+     "branches": {
+      "rise": [
+       {
+        "id": "fan.rise",
+        "kind": "then",
+        "action": {
+         "kind": "turn_off",
+         "targets": [
+          "switch.toilet_fan"
+         ]
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ],
+      "by_hand": [
+       {
+        "id": "fan.by_hand",
+        "kind": "then",
+        "action": {
+         "kind": "turn_off",
+         "targets": [
+          "switch.toilet_fan"
+         ]
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ],
+      "at_most": [
+       {
+        "id": "fan.at_most",
+        "kind": "then",
+        "action": {
+         "kind": "turn_off",
+         "targets": [
+          "switch.toilet_fan"
+         ]
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "recipe_note": "Made from the Fan recipe. Change a step and this becomes your own copy; the recipe and other automations made from it don’t change.",
    "form": {
     "fan": "switch.toilet_fan",
     "humidity": null,
@@ -2978,7 +4779,13 @@ window.RW_FIXTURE = {
      "parts": [
       {
        "text": "Toilet Presence Sensor",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "motion.when",
+        "path": "triggers/0/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
       },
       {
        "text": "turns on",
@@ -2986,22 +4793,103 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "motion.when"
+     ],
+     "at": ""
     },
     {
      "kw": "BLOCK",
      "kw_cls": "kw blk",
      "parts": [
       {
-       "text": "presence light",
+       "text": "Presence light",
+       "cls": ""
+      },
+      {
+       "text": "—",
        "cls": "w"
+      },
+      {
+       "text": "regular",
+       "cls": "chip lt"
+      },
+      {
+       "text": "dimmable",
+       "cls": "chip lt"
+      },
+      {
+       "text": "by time of day, off when nobody is seen by",
+       "cls": "w"
+      },
+      {
+       "text": "Toilet Presence Sensor",
+       "cls": "chip sn",
+       "edit": {
+        "id": "motion.presence",
+        "path": "settings/sensors",
+        "kind": "entities",
+        "role": "presence"
+       }
       }
      ],
-     "note": "",
-     "ind": false
+     "note": "A light turned off by hand stays off until the room is empty.",
+     "ind": false,
+     "ids": [
+      "motion.presence"
+     ],
+     "at": ""
     }
    ],
-   "recipe_note": "Made from the Motion light recipe. Changing a step keeps your version and drops the form; the recipe stays in New automation.",
+   "rows": [
+    {
+     "id": "motion.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "state",
+       "entity": "binary_sensor.toilet",
+       "to": "on"
+      }
+     ]
+    },
+    {
+     "id": "motion.presence",
+     "kind": "block",
+     "block": "presence_light",
+     "settings": {
+      "sensors": [
+       "binary_sensor.toilet"
+      ],
+      "lights": {
+       "day": {
+        "regular": [],
+        "dimmable": [
+         "light.toilet_led"
+        ]
+       },
+       "evening": {
+        "regular": [],
+        "dimmable": [
+         "light.toilet_led"
+        ]
+       },
+       "night": {
+        "regular": [],
+        "dimmable": [
+         "light.toilet_led"
+        ]
+       }
+      },
+      "distance_sensors": [],
+      "max_distance_m": null,
+      "ranges": [],
+      "pause_lights": null
+     }
+    }
+   ],
+   "recipe_note": "Made from the Motion light recipe. Change a step and this becomes your own copy; the recipe and other automations made from it don’t change.",
    "form": {
     "sensors": [
      "binary_sensor.toilet"
@@ -3167,7 +5055,13 @@ window.RW_FIXTURE = {
      "parts": [
       {
        "text": "Hallway Motion Sensor",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "motion.when",
+        "path": "triggers/0/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
       },
       {
        "text": "turns on",
@@ -3175,22 +5069,103 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "motion.when"
+     ],
+     "at": ""
     },
     {
      "kw": "BLOCK",
      "kw_cls": "kw blk",
      "parts": [
       {
-       "text": "presence light",
+       "text": "Presence light",
+       "cls": ""
+      },
+      {
+       "text": "—",
        "cls": "w"
+      },
+      {
+       "text": "regular",
+       "cls": "chip lt"
+      },
+      {
+       "text": "dimmable",
+       "cls": "chip lt"
+      },
+      {
+       "text": "by time of day, off when nobody is seen by",
+       "cls": "w"
+      },
+      {
+       "text": "Hallway Motion Sensor",
+       "cls": "chip sn",
+       "edit": {
+        "id": "motion.presence",
+        "path": "settings/sensors",
+        "kind": "entities",
+        "role": "presence"
+       }
       }
      ],
-     "note": "",
-     "ind": false
+     "note": "A light turned off by hand stays off until the room is empty.",
+     "ind": false,
+     "ids": [
+      "motion.presence"
+     ],
+     "at": ""
     }
    ],
-   "recipe_note": "Made from the Motion light recipe. Changing a step keeps your version and drops the form; the recipe stays in New automation.",
+   "rows": [
+    {
+     "id": "motion.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "state",
+       "entity": "binary_sensor.stairs_top",
+       "to": "on"
+      }
+     ]
+    },
+    {
+     "id": "motion.presence",
+     "kind": "block",
+     "block": "presence_light",
+     "settings": {
+      "sensors": [
+       "binary_sensor.stairs_top"
+      ],
+      "lights": {
+       "day": {
+        "regular": [],
+        "dimmable": [
+         "light.hallway_led"
+        ]
+       },
+       "evening": {
+        "regular": [],
+        "dimmable": [
+         "light.hallway_led"
+        ]
+       },
+       "night": {
+        "regular": [],
+        "dimmable": [
+         "light.hallway_led"
+        ]
+       }
+      },
+      "distance_sensors": [],
+      "max_distance_m": null,
+      "ranges": [],
+      "pause_lights": null
+     }
+    }
+   ],
+   "recipe_note": "Made from the Motion light recipe. Change a step and this becomes your own copy; the recipe and other automations made from it don’t change.",
    "form": {
     "sensors": [
      "binary_sensor.stairs_top"
@@ -3362,7 +5337,13 @@ window.RW_FIXTURE = {
      "parts": [
       {
        "text": "Wardrobe Sensor",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "motion.when",
+        "path": "triggers/0/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
       },
       {
        "text": "turns on",
@@ -3370,22 +5351,108 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "motion.when"
+     ],
+     "at": ""
     },
     {
      "kw": "BLOCK",
      "kw_cls": "kw blk",
      "parts": [
       {
-       "text": "presence light",
+       "text": "Presence light",
+       "cls": ""
+      },
+      {
+       "text": "—",
        "cls": "w"
+      },
+      {
+       "text": "regular",
+       "cls": "chip lt"
+      },
+      {
+       "text": "dimmable",
+       "cls": "chip lt"
+      },
+      {
+       "text": "by time of day, off when nobody is seen by",
+       "cls": "w"
+      },
+      {
+       "text": "Wardrobe Sensor",
+       "cls": "chip sn",
+       "edit": {
+        "id": "motion.presence",
+        "path": "settings/sensors",
+        "kind": "entities",
+        "role": "presence"
+       }
       }
      ],
-     "note": "",
-     "ind": false
+     "note": "A light turned off by hand stays off until the room is empty.",
+     "ind": false,
+     "ids": [
+      "motion.presence"
+     ],
+     "at": ""
     }
    ],
-   "recipe_note": "Made from the Motion light recipe. Changing a step keeps your version and drops the form; the recipe stays in New automation.",
+   "rows": [
+    {
+     "id": "motion.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "state",
+       "entity": "binary_sensor.wardrobe",
+       "to": "on"
+      }
+     ]
+    },
+    {
+     "id": "motion.presence",
+     "kind": "block",
+     "block": "presence_light",
+     "settings": {
+      "sensors": [
+       "binary_sensor.wardrobe"
+      ],
+      "lights": {
+       "day": {
+        "regular": [],
+        "dimmable": [
+         "light.wardrobe_led"
+        ]
+       },
+       "evening": {
+        "regular": [],
+        "dimmable": [
+         "light.wardrobe_led"
+        ]
+       },
+       "night": {
+        "regular": [],
+        "dimmable": [
+         "light.wardrobe_led"
+        ]
+       }
+      },
+      "distance_sensors": [],
+      "max_distance_m": null,
+      "ranges": [],
+      "pause_lights": null,
+      "brightness": {
+       "day": 75,
+       "evening": 25,
+       "night": 5
+      }
+     }
+    }
+   ],
+   "recipe_note": "Made from the Motion light recipe. Change a step and this becomes your own copy; the recipe and other automations made from it don’t change.",
    "form": {
     "sensors": [
      "binary_sensor.wardrobe"
@@ -3555,24 +5622,69 @@ window.RW_FIXTURE = {
      "kw_cls": "kw when",
      "parts": [
       {
-       "text": "a cover is asked to move",
+       "text": "Living Room Curtains Left, Living Room Curtains Right · gentle",
+       "cls": "chip"
+      },
+      {
+       "text": "is asked to open or close",
        "cls": "w"
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "gentle.when"
+     ],
+     "at": ""
     },
     {
      "kw": "BLOCK",
      "kw_cls": "kw blk",
      "parts": [
       {
-       "text": "gentle move",
+       "text": "Gentle move",
+       "cls": ""
+      },
+      {
+       "text": "— a move every",
        "cls": "w"
+      },
+      {
+       "text": "150 s",
+       "cls": "chip num",
+       "edit": {
+        "id": "gentle.move",
+        "path": "settings/every_s",
+        "kind": "number",
+        "unit": "s",
+        "scale": 1
+       }
+      },
+      {
+       "text": "· smallest",
+       "cls": "w"
+      },
+      {
+       "text": "5 %",
+       "cls": "chip num",
+       "edit": {
+        "id": "gentle.move",
+        "path": "settings/min_step",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 1,
+        "max": 100
+       }
       }
      ],
-     "note": "",
-     "ind": false
+     "note": "Plans the moves along the curve and remembers where it is, through a restart.",
+     "ind": false,
+     "ids": [
+      "gentle.move"
+     ],
+     "at": ""
     },
     {
      "kw": "open",
@@ -3581,10 +5693,44 @@ window.RW_FIXTURE = {
       {
        "text": "then",
        "cls": "w"
+      },
+      {
+       "text": "Living Room Curtains Left, Living Room Curtains Right",
+       "cls": "chip"
+      },
+      {
+       "text": "open gently over",
+       "cls": "w"
+      },
+      {
+       "text": "20 min",
+       "cls": "chip num",
+       "edit": {
+        "id": "gentle.move",
+        "path": "settings/open_min",
+        "kind": "number",
+        "unit": "min",
+        "scale": 1,
+        "int": false,
+        "min": 0,
+        "max": null
+       }
+      },
+      {
+       "text": "·",
+       "cls": "w"
+      },
+      {
+       "text": "slow start",
+       "cls": "chip"
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "gentle.open"
+     ],
+     "at": "gentle.move/open"
     },
     {
      "kw": "close",
@@ -3593,13 +5739,97 @@ window.RW_FIXTURE = {
       {
        "text": "then",
        "cls": "w"
+      },
+      {
+       "text": "Living Room Curtains Left, Living Room Curtains Right",
+       "cls": "chip"
+      },
+      {
+       "text": "close gently over",
+       "cls": "w"
+      },
+      {
+       "text": "10 min",
+       "cls": "chip num",
+       "edit": {
+        "id": "gentle.move",
+        "path": "settings/close_min",
+        "kind": "number",
+        "unit": "min",
+        "scale": 1,
+        "int": false,
+        "min": 0,
+        "max": null
+       }
+      },
+      {
+       "text": "·",
+       "cls": "w"
+      },
+      {
+       "text": "even",
+       "cls": "chip"
       }
      ],
      "note": "",
-     "ind": true
+     "ind": true,
+     "ids": [
+      "gentle.close"
+     ],
+     "at": "gentle.move/close"
     }
    ],
-   "recipe_note": "Made from the Gentle curtains recipe. Changing a step keeps your version and drops the form; the recipe stays in New automation.",
+   "rows": [
+    {
+     "id": "gentle.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "cover_asked"
+      }
+     ]
+    },
+    {
+     "id": "gentle.move",
+     "kind": "block",
+     "block": "gentle_move",
+     "settings": {
+      "covers": [
+       {
+        "entity": "cover.living_left",
+        "variant": "gentle"
+       },
+       {
+        "entity": "cover.living_right",
+        "variant": "gentle"
+       }
+      ],
+      "open_min": 20,
+      "open_curve": "slow_start",
+      "close_min": 10,
+      "close_curve": "even",
+      "every_s": 150,
+      "min_step": 5,
+      "tilt_gentle": true,
+      "scale": "open_is_100"
+     },
+     "branches": {
+      "open": [
+       {
+        "id": "gentle.open",
+        "kind": "then"
+       }
+      ],
+      "close": [
+       {
+        "id": "gentle.close",
+        "kind": "then"
+       }
+      ]
+     }
+    }
+   ],
+   "recipe_note": "Made from the Gentle curtains recipe. Change a step and this becomes your own copy; the recipe and other automations made from it don’t change.",
    "form": {
     "covers": [
      {
@@ -3732,7 +5962,13 @@ window.RW_FIXTURE = {
      "parts": [
       {
        "text": "Pantry Motion Sensor",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "motion.when",
+        "path": "triggers/0/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
       },
       {
        "text": "turns on",
@@ -3740,22 +5976,104 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "motion.when"
+     ],
+     "at": ""
     },
     {
      "kw": "BLOCK",
      "kw_cls": "kw blk",
      "parts": [
       {
-       "text": "presence light",
+       "text": "Presence light",
+       "cls": ""
+      },
+      {
+       "text": "—",
        "cls": "w"
+      },
+      {
+       "text": "regular",
+       "cls": "chip lt"
+      },
+      {
+       "text": "dimmable",
+       "cls": "chip lt"
+      },
+      {
+       "text": "by time of day, off when nobody is seen by",
+       "cls": "w"
+      },
+      {
+       "text": "Pantry Motion Sensor",
+       "cls": "chip sn",
+       "edit": {
+        "id": "motion.presence",
+        "path": "settings/sensors",
+        "kind": "entities",
+        "role": "presence"
+       }
       }
      ],
-     "note": "",
-     "ind": false
+     "note": "A light turned off by hand stays off until the room is empty.",
+     "ind": false,
+     "ids": [
+      "motion.presence"
+     ],
+     "at": ""
     }
    ],
-   "recipe_note": "Made from the Motion light recipe. Changing a step keeps your version and drops the form; the recipe stays in New automation.",
+   "rows": [
+    {
+     "id": "motion.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "state",
+       "entity": "binary_sensor.pantry",
+       "to": "on"
+      }
+     ]
+    },
+    {
+     "id": "motion.presence",
+     "kind": "block",
+     "block": "presence_light",
+     "settings": {
+      "sensors": [
+       "binary_sensor.pantry"
+      ],
+      "lights": {
+       "day": {
+        "regular": [
+         "light.pantry"
+        ],
+        "dimmable": []
+       },
+       "evening": {
+        "regular": [
+         "light.pantry"
+        ],
+        "dimmable": []
+       },
+       "night": {
+        "regular": [
+         "light.pantry"
+        ],
+        "dimmable": []
+       }
+      },
+      "distance_sensors": [],
+      "max_distance_m": null,
+      "ranges": [],
+      "pause_lights": null,
+      "off_after_s": 20
+     }
+    }
+   ],
+   "recipe_note": "Made from the Motion light recipe. Change a step and this becomes your own copy; the recipe and other automations made from it don’t change.",
    "form": {
     "sensors": [
      "binary_sensor.pantry"
@@ -3927,7 +6245,13 @@ window.RW_FIXTURE = {
      "parts": [
       {
        "text": "Room 1 Temp Sensor",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "watchdog.when",
+        "path": "triggers/0/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
       },
       {
        "text": "changes",
@@ -3939,7 +6263,13 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Room 2 Temp Sensor",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "watchdog.when",
+        "path": "triggers/1/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
       },
       {
        "text": "changes",
@@ -3951,7 +6281,13 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Room 3 Temp Sensor",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "watchdog.when",
+        "path": "triggers/2/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
       },
       {
        "text": "changes",
@@ -3963,7 +6299,13 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Room 4 Temp Sensor",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "watchdog.when",
+        "path": "triggers/3/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
       },
       {
        "text": "changes",
@@ -3975,7 +6317,13 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Room 5 Temp Sensor",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "watchdog.when",
+        "path": "triggers/4/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
       },
       {
        "text": "changes",
@@ -3987,7 +6335,13 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Bathroom Temp Sensor",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "watchdog.when",
+        "path": "triggers/5/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
       },
       {
        "text": "changes",
@@ -3995,22 +6349,181 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "watchdog.when"
+     ],
+     "at": ""
     },
     {
      "kw": "BLOCK",
      "kw_cls": "kw blk",
      "parts": [
       {
-       "text": "watchdog",
+       "text": "Sensor watchdog",
+       "cls": ""
+      },
+      {
+       "text": "—",
        "cls": "w"
+      },
+      {
+       "text": "Room 1 Temp Sensor",
+       "cls": "chip sn",
+       "edit": {
+        "id": "watchdog.block",
+        "path": "settings/entities",
+        "kind": "entities",
+        "role": "sensor"
+       }
+      },
+      {
+       "text": "Room 2 Temp Sensor",
+       "cls": "chip sn",
+       "edit": {
+        "id": "watchdog.block",
+        "path": "settings/entities",
+        "kind": "entities",
+        "role": "sensor"
+       }
+      },
+      {
+       "text": "Room 3 Temp Sensor",
+       "cls": "chip sn",
+       "edit": {
+        "id": "watchdog.block",
+        "path": "settings/entities",
+        "kind": "entities",
+        "role": "sensor"
+       }
+      },
+      {
+       "text": "Room 4 Temp Sensor",
+       "cls": "chip sn",
+       "edit": {
+        "id": "watchdog.block",
+        "path": "settings/entities",
+        "kind": "entities",
+        "role": "sensor"
+       }
+      },
+      {
+       "text": "Room 5 Temp Sensor",
+       "cls": "chip sn",
+       "edit": {
+        "id": "watchdog.block",
+        "path": "settings/entities",
+        "kind": "entities",
+        "role": "sensor"
+       }
+      },
+      {
+       "text": "Bathroom Temp Sensor",
+       "cls": "chip sn",
+       "edit": {
+        "id": "watchdog.block",
+        "path": "settings/entities",
+        "kind": "entities",
+        "role": "sensor"
+       }
+      },
+      {
+       "text": "silent or unavailable for",
+       "cls": "w"
+      },
+      {
+       "text": "2 h",
+       "cls": "chip num",
+       "edit": {
+        "id": "watchdog.block",
+        "path": "settings/for_min",
+        "kind": "number",
+        "unit": "h",
+        "scale": 60,
+        "int": true,
+        "min": 0,
+        "max": null
+       }
+      },
+      {
+       "text": "→ tell",
+       "cls": "w"
+      },
+      {
+       "text": "Phone",
+       "cls": "chip",
+       "edit": {
+        "id": "watchdog.block",
+        "path": "settings/notify_targets",
+        "kind": "entities",
+        "role": "notify"
+       }
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "watchdog.block"
+     ],
+     "at": ""
     }
    ],
-   "recipe_note": "Made from the Sensor watchdog recipe. Changing a step keeps your version and drops the form; the recipe stays in New automation.",
+   "rows": [
+    {
+     "id": "watchdog.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "state",
+       "entity": "sensor.room_1_temperature"
+      },
+      {
+       "kind": "state",
+       "entity": "sensor.room_2_temperature"
+      },
+      {
+       "kind": "state",
+       "entity": "sensor.room_3_temperature"
+      },
+      {
+       "kind": "state",
+       "entity": "sensor.room_4_temperature"
+      },
+      {
+       "kind": "state",
+       "entity": "sensor.room_5_temperature"
+      },
+      {
+       "kind": "state",
+       "entity": "sensor.bath_humidity"
+      }
+     ]
+    },
+    {
+     "id": "watchdog.block",
+     "kind": "block",
+     "block": "watchdog",
+     "settings": {
+      "entities": [
+       "sensor.room_1_temperature",
+       "sensor.room_2_temperature",
+       "sensor.room_3_temperature",
+       "sensor.room_4_temperature",
+       "sensor.room_5_temperature",
+       "sensor.bath_humidity"
+      ],
+      "when": "silent",
+      "for_min": 120,
+      "title": "Zigbee sensor stopped reporting",
+      "message": "{name} has been silent since {since}. Press the button on the device.",
+      "phone_message": "Check the disconnected sensors",
+      "notify_targets": [
+       "notify.phone"
+      ]
+     }
+    }
+   ],
+   "recipe_note": "Made from the Sensor watchdog recipe. Change a step and this becomes your own copy; the recipe and other automations made from it don’t change.",
    "form": {
     "entities": [
      "sensor.room_1_temperature",
@@ -4129,7 +6642,13 @@ window.RW_FIXTURE = {
      "parts": [
       {
        "text": "Washing machine",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "appliance.when",
+        "path": "triggers/0/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
       },
       {
        "text": "becomes running",
@@ -4141,7 +6660,13 @@ window.RW_FIXTURE = {
       },
       {
        "text": "Washing machine",
-       "cls": "chip sn"
+       "cls": "chip sn",
+       "edit": {
+        "id": "appliance.when",
+        "path": "triggers/1/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
       },
       {
        "text": "becomes finished",
@@ -4149,22 +6674,97 @@ window.RW_FIXTURE = {
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "appliance.when"
+     ],
+     "at": ""
     },
     {
      "kw": "BLOCK",
      "kw_cls": "kw blk",
      "parts": [
       {
-       "text": "appliance cycle",
+       "text": "Appliance finished",
+       "cls": ""
+      },
+      {
+       "text": "—",
        "cls": "w"
+      },
+      {
+       "text": "Washing machine",
+       "cls": "chip sn",
+       "edit": {
+        "id": "appliance.cycle",
+        "path": "settings/sensor",
+        "kind": "entity",
+        "role": "sensor"
+       }
+      },
+      {
+       "text": "starts and finishes → tell",
+       "cls": "w"
+      },
+      {
+       "text": "Phone",
+       "cls": "chip",
+       "edit": {
+        "id": "appliance.cycle",
+        "path": "settings/targets",
+        "kind": "entities",
+        "role": "notify"
+       }
       }
      ],
      "note": "",
-     "ind": false
+     "ind": false,
+     "ids": [
+      "appliance.cycle"
+     ],
+     "at": ""
     }
    ],
-   "recipe_note": "Made from the Appliance finished recipe. Changing a step keeps your version and drops the form; the recipe stays in New automation.",
+   "rows": [
+    {
+     "id": "appliance.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "state",
+       "entity": "sensor.washer_cycle",
+       "to": "running",
+       "from": [
+        "idle",
+        "finished"
+       ]
+      },
+      {
+       "kind": "state",
+       "entity": "sensor.washer_cycle",
+       "to": "finished",
+       "from": "running"
+      }
+     ]
+    },
+    {
+     "id": "appliance.cycle",
+     "kind": "block",
+     "block": "appliance_cycle",
+     "settings": {
+      "sensor": "sensor.washer_cycle",
+      "name": "Washing machine",
+      "emoji": "🧺",
+      "currency": "UAH",
+      "targets": [
+       "notify.phone"
+      ],
+      "notify_start": false,
+      "notify_finish": true
+     }
+    }
+   ],
+   "recipe_note": "Made from the Appliance finished recipe. Change a step and this becomes your own copy; the recipe and other automations made from it don’t change.",
    "form": {
     "cycle_sensor": "sensor.washer_cycle",
     "appliance_name": "Washing machine",
@@ -6200,6 +8800,25 @@ window.RW_FIXTURE = {
     "roomwise/house/save": () => ({ ok: true }),
     "roomwise/lights/save": () => ({ ok: true }),
     "roomwise/switch/buttons": (m) => F.buttons[m.device_id],
+    "roomwise/activity": (m) => (m.everything ? F.activity.all : F.activity.key),
+    // steps/view: the drawn automations' words for rows they have; a new row a dashed stand-in
+    "roomwise/steps/view": (m) => {
+      const known = Object.values(F.details).flatMap((d) => d.steps || []);
+      const KW = { when: ["WHEN", "kw when"], if: ["IF", "kw if"], then: ["THEN", "kw then"], block: ["BLOCK", "kw blk"] };
+      const out = [], used = new Set();
+      const walk = (rows, at) => rows.forEach((r) => {
+        if (used.has(r.id)) return;
+        const st = known.find((x) => x.ids.includes(r.id) && x.at === at);
+        if (st) { st.ids.forEach((i) => used.add(i)); out.push(st); } else {
+          used.add(r.id);
+          const [kw, cls] = at ? [at.split("/").pop().replace(/_/g, " "), "kw br"] : KW[r.kind] || [r.kind, "kw if"];
+          out.push({ kw, kw_cls: cls, parts: [{ text: (r.block || r.kind).replace(/_/g, " "), cls: "" }, { text: "…", cls: "chip ph" }], note: "", ind: !!at, ids: [r.id], at });
+        }
+        for (const [o, sub] of Object.entries(r.branches || {})) walk(sub, `${r.id}/${o}`);
+      });
+      walk(m.rows, "");
+      return { steps: out };
+    },
   };
   window.PREVIEW_HASS = {
     language: "en", themes: { darkMode: true }, user: { is_admin: true },
