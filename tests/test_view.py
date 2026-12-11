@@ -517,3 +517,14 @@ def test_an_own_copy_keeps_its_live_screens():
     assert {"k": "Staircase LED · Handrail LED", "v": "10 %"} in detail["facts"]
     toilet = automation_detail(co, "toilet_fan", NOW)
     assert toilet["cdown"]["total_min"] == 15.0
+
+
+def test_a_fan_that_is_a_switch_is_a_fan_chip_and_a_set_zero_shows():
+    """Final review M8 (page M1) and M7."""
+    d = automation_detail(drawn(), "bath_fan", NOW)
+    then = next(s for s in d["steps"] if s["kw"] == "THEN")
+    assert ("Bathroom fan", "chip fn") in [(p["text"], p["cls"]) for p in then["parts"]]
+    from custom_components.roomwise.model import Row
+    from custom_components.roomwise.sentence import steps
+    (st,) = steps((Row("g", "block", block="gentle_move", settings={"every_s": 150, "min_step": 0}),), {})
+    assert "0 %" in [p.text for p in st["parts"]]

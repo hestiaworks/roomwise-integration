@@ -135,3 +135,11 @@ def test_bad_or_empty_steps_fall_back_a_level():
     house = HouseSettings()
     assert settings_for("light.a", {"light.a": {"steps": []}}, {"steps": [10, 60]}, house)[0] == (10, 60)
     assert settings_for("light.a", {"light.a": {"steps": [5]}}, {}, house)[0] == house.steps
+
+
+def test_line_says_a_light_once():
+    """Final review (ledger 31–33): two buttons acting on the same light don't repeat it."""
+    form = {**STAIRCASE_SWITCH_FORM, "buttons": {
+        "dev1|Top": {"single": {"do": "on", "targets": ["light.staircase_led"]}},
+        "dev1|Bottom": {"single": {"do": "on", "targets": ["light.staircase_led"]}}}}
+    assert RECIPE.line(form, NAMES) == "*2 buttons* · Staircase LED on"

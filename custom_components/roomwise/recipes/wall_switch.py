@@ -162,6 +162,7 @@ def line(form: Mapping, names: Mapping[str, str]) -> str:
     """"*4 buttons* · Kitchen LED, Staircase LED, kitchen lights off"."""
     parts = _names(_toggled(form), names)
     parts += [_on_off(click, names) for _l, _c, click in _clicks(form) if click["do"] in ("on", "off")]
+    parts = list(dict.fromkeys(parts))  # a light two buttons act on is said once
     return " · ".join([f"*{_count(form)}*", ", ".join(parts)]) if parts else f"*{_count(form)}*"
 
 

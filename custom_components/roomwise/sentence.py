@@ -9,6 +9,7 @@ and what kind of value (`entity`, `entities`, `number`, `periods`).
 
 from __future__ import annotations
 
+from collections import ChainMap
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -73,6 +74,12 @@ def _secs(seconds: float) -> str:
 
 def _name(entity: str, names: Mapping[str, str]) -> str:
     return names.get(entity) or entity
+
+
+def _or(s: Mapping, key: str, default: Any) -> Any:
+    """A setting, or its default when it isn't set (a 0 that is set is shown as 0)."""
+    v = s.get(key)
+    return default if v is None else v
 
 
 def _kind(entity: str, default: str) -> str:
@@ -274,7 +281,9 @@ def _then_parts(row: Row, names: Mapping[str, str], rid: str | None = None, hous
     a = row.action
     if a is None:
         return []
-    targets = lambda empty: _ents(a.targets, names, "", rid, "action/targets", "light", empty)  # noqa: E731
+    # a fan that is a switch is still drawn as the fan (`steps` marks the automation's fans)
+    role = "fn" if a.targets and all(names.get(f"role:{t}") == "fn" for t in a.targets) else ""
+    targets = lambda empty: _ents(a.targets, names, role, rid, "action/targets", "light", empty)  # noqa: E731
     if a.kind == "notify":
         return [W("tell"), *_ents(a.targets, names, "", rid, "action/targets", "notify", "someone")]
     if a.kind == "addon_restart":
@@ -344,7 +353,7 @@ def _block(r: Row, names: Mapping[str, str]) -> tuple[list[Part], str]:
     """A block row: its name in bold, what it does, and the note under it."""
     s, rid, k = r.settings, r.id, r.block or ""
     if k == "direction":
-        window = _sec(s.get("window_s") or 30, rid, "settings/window_s")
+        window = _sec(_or(s, "window_s", 30), rid, "settings/window_s")
         if not (s.get("a") and s.get("b")):   # a new one: its two sensors to pick first
             return ([B("Direction"), W("—"), _ent(s.get("a"), names, "sn", rid, "settings/a", "presence", "bottom sensor"),
                      W("then"), _ent(s.get("b"), names, "sn", rid, "settings/b", "presence", "top sensor"), W("within"),
@@ -354,19 +363,19 @@ def _block(r: Row, names: Mapping[str, str]) -> tuple[list[Part], str]:
                 "Remembers which end saw someone first, through a restart. Every trip shows in Trips.")
     if k == "fan_rule":
         if not s.get("humidity"):
-            return ([B("Clear the air"), W("— off"), _sec(s.get("after_s") or 900, rid, "settings/after_s"),
+            return ([B("Clear the air"), W("— off"), _sec(_or(s, "after_s", 900), rid, "settings/after_s"),
                      *_start_words(s, names, rid)],
                     "Light never on: counted from when the fan started. Remembers when it ends, through a restart.")
         return ([B("Fan off rule"), W("— which way did it come on?")],
                 "Remembers the humidity from before a rise, and when the light went off, through a restart.")
     if k == "clear_air":
         return ([B("Clear the air"), W("—"), _ent(s.get("fan"), names, "fn", rid, "settings/fan", "fan", "the fan"),
-                 W("off"), _sec(s.get("after_s") or 900, rid, "settings/after_s"),
+                 W("off"), _sec(_or(s, "after_s", 900), rid, "settings/after_s"),
                  *_start_words(s, names, rid)],
                 "Light never on: counted from when the fan started. Remembers when it ends, through a restart.")
     if k == "gentle_move":
-        return ([B("Gentle move"), W("— a move every"), _sec(s.get("every_s") or 150, rid, "settings/every_s"),
-                 W("· smallest"), _pct(s.get("min_step") or 5, rid, "settings/min_step")],
+        return ([B("Gentle move"), W("— a move every"), _sec(_or(s, "every_s", 150), rid, "settings/every_s"),
+                 W("· smallest"), _pct(_or(s, "min_step", 5), rid, "settings/min_step")],
                 "Plans the moves along the curve and remembers where it is, through a restart.")
     if k == "button":
         clicks = [c for c in ("single", "double", "long") if c in r.branches]
@@ -374,8 +383,8 @@ def _block(r: Row, names: Mapping[str, str]) -> tuple[list[Part], str]:
         return [B("Button"), W(f"— {said} click")], "Reads the click types from the device; reacts at once."
     if k == "humidity_baseline":
         return ([B("Humidity baseline"), W("—"), _ent(s.get("humidity"), names, "sn", rid, "settings/humidity", "humidity", "humidity"),
-                 W("rises"), _pct(s.get("by") or 8, rid, "settings/by"), W("within"),
-                 _sec(s.get("within_s") or 600, rid, "settings/within_s"), W("· done back at before"),
+                 W("rises"), _pct(_or(s, "by", 8), rid, "settings/by"), W("within"),
+                 _sec(_or(s, "within_s", 600), rid, "settings/within_s"), W("· done back at before"),
                  _numc(f"+{num(s.get('margin') if s.get('margin') is not None else 5, '%')}", rid, "settings/margin", "%")],
                 "Remembers the humidity from before a rise, through a restart.")
     if k == "presence_light":
@@ -396,10 +405,10 @@ def _block(r: Row, names: Mapping[str, str]) -> tuple[list[Part], str]:
         return ([B("Recovery"), W("— power-cycle"), _ent(s.get("plug_switch"), names, "", rid, "settings/plug_switch", "plug", "a plug"),
                  W("when"), _ent(s.get("power_sensor"), names, "sn", rid, "settings/power_sensor", "power", "its power"),
                  W("says it’s stuck · at most"),
-                 _numc(f"{s.get('max_attempts') or 3} times", rid, "settings/max_attempts", "times", lo=1)],
+                 _numc(f"{_or(s, 'max_attempts', 3)} times", rid, "settings/max_attempts", "times", lo=1)],
                 "Remembers the attempts, through a restart.")
     if k == "watchdog":
-        mins = s.get("for_min") or 120
+        mins = _or(s, "for_min", 120)
         return ([B("Sensor watchdog"), W("—"),
                  *_ents(s.get("entities"), names, "sn", rid, "settings/entities", "sensor", "sensors"),
                  W("silent or unavailable for"),
@@ -408,7 +417,7 @@ def _block(r: Row, names: Mapping[str, str]) -> tuple[list[Part], str]:
                  W("→ tell"), *_ents(s.get("notify_targets"), names, "", rid, "settings/notify_targets", "notify", "someone")],
                 "")
     if k == "countdown":
-        return ([B("Countdown"), W("— done"), _sec(s.get("after_s") or 600, rid, "settings/after_s"), W("after it starts")], "")
+        return ([B("Countdown"), W("— done"), _sec(_or(s, "after_s", 600), rid, "settings/after_s"), W("after it starts")], "")
     return [B(_words(k or "block").capitalize())], ""
 
 
@@ -430,14 +439,14 @@ def _branch_parts(block: Row, outcome: str, row: Row, names: Mapping[str, str], 
             margin = s.get("margin") if s.get("margin") is not None else 5
             return [W("then off at the humidity before"), _numc(f"+{num(margin, '%')}", bid, "settings/margin", "%")]
         if outcome == "by_hand":
-            after = _sec(s.get("after_s") or 900, bid, "settings/after_s")
+            after = _sec(_or(s, "after_s", 900), bid, "settings/after_s")
             if not s.get("light"):
                 return [W("then off"), after, W("after the fan started")]
             return [W("then off"), after, *_start_words(s, names, bid), W("· light never on: after the fan started")]
         if outcome == "at_most":
-            return [W("then off after"), _sec(s.get("max_s") or 3600, bid, "settings/max_s"), W("whatever the rule")]
+            return [W("then off after"), _sec(_or(s, "max_s", 3600), bid, "settings/max_s"), W("whatever the rule")]
     if k == "fan_rule" and outcome == "at_most" and not s.get("humidity"):
-        return [W("then off after"), _sec(s.get("max_s") or 3600, bid, "settings/max_s")]
+        return [W("then off after"), _sec(_or(s, "max_s", 3600), bid, "settings/max_s")]
     if k == "gentle_move" and row.kind == "then" and row.action is None and outcome in ("open", "close"):
         mins = s.get(f"{outcome}_min") or (20 if outcome == "open" else 10)
         return [W("then"), C(_gentle_curtains(s, names)), W(f"{outcome} gently over"),
@@ -519,6 +528,9 @@ def steps(rows, names: Mapping[str, str], house_steps=()) -> list[dict]:
     words and chips, the note under a block, the row ids it shows (`ids`) and where they are
     (`at`: "" for the top level, "<block row id>/<outcome>" for a branch)."""
     rows = tuple(rows)
+    fans = {r.settings.get("fan") for r in _walk(rows) if r.kind == "block" and r.block in ("fan_rule", "clear_air")}
+    fans |= {t.entity for r in rows if r.kind == "when" for t in r.triggers if t.by_hand}
+    names = ChainMap({f"role:{f}": "fn" for f in fans if f}, names)
     gentle = next((r for r in _walk(rows) if r.kind == "block" and r.block == "gentle_move"), None)
     out: list[dict] = []
     i = 0
