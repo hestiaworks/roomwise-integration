@@ -1,9 +1,11 @@
 """Recipes framework and the Motion light recipe."""
 
 from custom_components.roomwise.house import HouseSettings
+from dataclasses import replace
+
 from custom_components.roomwise.model import Automation, Row, Trigger, automation_from_dict, automation_to_dict
 from custom_components.roomwise.recipes import (
-    RECIPES, Field, RecipeDef, edit_steps, new_from_recipe, recipe_note, rows_of,
+    RECIPES, Field, RecipeDef, edit_steps, effective_form, new_from_recipe, recipe_note, rows_of,
 )
 
 NAMES = {
@@ -111,3 +113,17 @@ def test_fields_and_house_keys():
     assert all(isinstance(f, Field) for f in r.fields)
     assert by_key["off_after_s"].house_key == "off_after_s" and by_key["off_after_s"].default is None
     assert by_key["sensors"].house_key is None
+
+
+def test_effective_form_shows_overrides_and_the_house():
+    imported = replace(TOILET_LIGHT, overrides={"off_after_s": 15})
+    assert RECIPES["motion_light"].line(effective_form(imported, HouseSettings()), NAMES) == (
+        "Someone seen → Toilet LED by time of day · off after *15 s* empty")
+    house = HouseSettings(off_after_s=90, on_after_s=2)
+    form = effective_form(TOILET_LIGHT, house)
+    assert (form["off_after_s"], form["on_after_s"]) == (90, 2)
+    assert form["brightness"] == {"day": 70, "evening": 30, "night": 10}
+    assert TOILET_LIGHT.recipe.form["off_after_s"] is None                 # the stored form is untouched
+    own = new_from_recipe("motion_light", "toilet", {**TOILET_LIGHT.recipe.form, "off_after_s": 20}, "Toilet light")
+    assert effective_form(own, house)["off_after_s"] == 20                 # its own form value wins
+    assert effective_form(Automation("x", "X"), house) == {}

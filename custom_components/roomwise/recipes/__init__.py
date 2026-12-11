@@ -54,6 +54,19 @@ def rows_of(a: Automation, house: HouseSettings) -> tuple[Row, ...]:
     return RECIPES[a.recipe.id].build(a.recipe.form, resolve(house, a.overrides))
 
 
+def effective_form(a: Automation, house: HouseSettings) -> dict:
+    """The form as it runs, for display: every house-linked field left `None` ("Same as
+    Settings") shows the house value with the automation's own overrides on top."""
+    if a.recipe is None or a.recipe.id not in RECIPES:
+        return {}
+    resolved = resolve(house, a.overrides).to_dict()
+    form = copy.deepcopy(dict(a.recipe.form))
+    for f in RECIPES[a.recipe.id].fields:
+        if f.house_key is not None and form.get(f.key) is None:
+            form[f.key] = resolved[f.house_key]
+    return form
+
+
 def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "automation"
 

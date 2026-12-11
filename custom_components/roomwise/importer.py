@@ -26,6 +26,22 @@ _MOTION_INPUTS = frozenset({
 })
 
 
+# What Home Assistant runs when the blueprint input is left out (the blueprint's own defaults).
+_MOTION_DEFAULTS: Mapping[str, Any] = {
+    "occupancy_max_distance": 0,
+    "occupied_delay": 1,
+    "clear_delay": 60,
+    "manual_off_enabled": False,
+    "manual_off_reset_delay": 300,
+    "day_schedule": {"active_choice": "Fixed time", "Fixed time": "07:00:00", "Sunrise": 0, "Sunset": 0},
+    "evening_schedule": {"active_choice": "Fixed time", "Fixed time": "18:00:00", "Sunrise": 0, "Sunset": 0},
+    "night_schedule": {"active_choice": "Fixed time", "Fixed time": "23:00:00", "Sunrise": 0, "Sunset": 0},
+    "day_brightness_pct": 100,
+    "evening_brightness_pct": 30,
+    "night_brightness_pct": 5,
+}
+
+
 @dataclass(frozen=True)
 class Imported:
     ha_id: str
@@ -69,7 +85,9 @@ def _range(r: Mapping) -> dict:
 
 
 def motion_light_form(inputs: Mapping, house: HouseSettings) -> tuple[dict, dict]:
-    """The Motion light form and the automation's own settings (only those not equal to the house)."""
+    """The Motion light form and the automation's own settings (only those not equal to the house).
+    An input left out means the blueprint's default, as Home Assistant runs it."""
+    inputs = {**_MOTION_DEFAULTS, **{k: v for k, v in inputs.items() if v is not None}}
     lights = {p: _period_lights(inputs, "{}_regular_target", "{}_dimmable_target", p) for p in PERIODS}
     ranges = [_range(r) for r in inputs.get("distance_ranges") or ()]
     max_cm = _number(inputs.get("occupancy_max_distance"))
@@ -83,21 +101,17 @@ def motion_light_form(inputs: Mapping, house: HouseSettings) -> tuple[dict, dict
         "ranges": ranges,
         "pause_lights": pause_lights if pause_lights and set(pause_lights) != set(own) else None,
     }
-    values: dict[str, Any] = {}
-    for key, name in (("on_after_s", "occupied_delay"), ("off_after_s", "clear_delay"),
-                      ("pause_s", "manual_off_reset_delay")):
-        if inputs.get(name) is not None:
-            values[key] = int(_number(inputs[name]))
-    if inputs.get("manual_off_enabled") is not None:
-        values["pause"] = bool(inputs["manual_off_enabled"])
-    for p in PERIODS:
-        if isinstance(inputs.get(f"{p}_schedule"), Mapping):
-            values[p] = Start.from_blueprint(inputs[f"{p}_schedule"])
+    values: dict[str, Any] = {
+        "on_after_s": int(_number(inputs["occupied_delay"])),
+        "off_after_s": int(_number(inputs["clear_delay"])),
+        "pause_s": int(_number(inputs["manual_off_reset_delay"])),
+        "pause": bool(inputs["manual_off_enabled"]),
+        **{p: Start.from_blueprint(inputs[f"{p}_schedule"]) for p in PERIODS},
+    }
     # Brightness only matters in a period with a dimmable light.
     dimmed = {p for p in PERIODS if lights[p]["dimmable"]
               or any((r["lights"].get(p) or {}).get("dimmable") for r in ranges)}
-    brightness = {p: int(_number(inputs[f"{p}_brightness_pct"])) for p in sorted(dimmed)
-                  if inputs.get(f"{p}_brightness_pct") is not None}
+    brightness = {p: int(_number(inputs[f"{p}_brightness_pct"])) for p in sorted(dimmed)}
     if brightness:
         values["brightness"] = brightness
     return form, diff(house, values)

@@ -114,7 +114,23 @@ def test_import_all_expands_targets_and_links_the_recipe():
     assert (imp.ha_id, imp.entity_id, imp.alias, imp.ignored_inputs) == ("1000000000001", "automation.toilet_light", "Toilet Light", ())
     assert imp.automation.recipe.id == "motion_light"
     assert imp.automation.recipe.form["lights"]["night"] == {"regular": [], "dimmable": ["light.toilet_led"]}
-    assert imp.automation.overrides == {}
+    assert imp.automation.overrides == BLUEPRINT_DEFAULT_OVERRIDES
+
+
+# The blueprint's own defaults (what HA runs when an input is left out) that differ from the house.
+BLUEPRINT_DEFAULT_OVERRIDES = {
+    "on_after_s": 1, "pause": False, "pause_s": 300, "brightness": {"night": 5},
+    "day": Start("fixed", "07:00").to_dict(), "evening": Start("fixed", "18:00").to_dict(),
+}
+
+
+def test_omitted_inputs_take_the_blueprint_defaults():
+    inputs = {"motion_entities": ["binary_sensor.pantry_motion"],
+              "day_dimmable_target": {"entity_id": ["light.pantry_led"]},
+              "night_dimmable_target": {"entity_id": ["light.pantry_led"]}}
+    _, over = motion_light_form(inputs, HouseSettings())
+    assert over == {**BLUEPRINT_DEFAULT_OVERRIDES, "brightness": {"day": 100, "night": 5}}
+    # clear_delay 60, night 23:00, evening 30 % equal the house; no max distance
 
 
 def test_import_all_leaves_unrecognised_and_unknown_alone():
