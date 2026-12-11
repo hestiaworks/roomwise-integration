@@ -181,3 +181,69 @@ def test_notify_targets_are_not_entities():
 def test_mapping_fields_have_fresh_defaults():
     assert Row("a", "then").settings is not Row("b", "then").settings
     assert Automation("a", "A").overrides is not Automation("b", "B").overrides
+
+
+# --- the final review: rows from any client are checked before they are stored ------------------
+
+W = Row("w", "when", triggers=(Trigger("state", entity=DOWN, to="on"),))
+T = Row("t", "then", action=Action("light_on", (LIGHT,)))
+
+
+def test_validate_refuses_unknown_trigger_and_condition_kinds():
+    rows = (Row("w", "when", triggers=(Trigger("teleport", entity=DOWN),)),
+            Row("i", "if", condition=Condition("moon")), T)
+    assert validate_rows(rows, KNOWN) == [RowProblem("w", "There is no “teleport” trigger."),
+                                          RowProblem("i", "There is no “moon” condition.")]
+
+
+def test_validate_refuses_an_entity_that_is_not_a_name():
+    rows = (Row("w", "when", triggers=(Trigger("state", entity=[DOWN], to="on"),)),
+            Row("t", "then", action=Action("light_on", (LIGHT, 5))))
+    assert validate_rows(rows, KNOWN) == [RowProblem("w", "Pick an entity: [‘binary_sensor.staircase_down_motion_sensor_presence’] is not one."),
+                                          RowProblem("t", "Pick an entity: 5 is not one.")]
+
+
+def test_validate_refuses_a_time_of_day_that_is_not_one():
+    rows = (Row("w", "when", triggers=(Trigger("time", at="25:99"),)), T)
+    assert validate_rows(rows, KNOWN) == [RowProblem("w", "A time of day is written as 23:00.")]
+    ok = (Row("w", "when", triggers=(Trigger("time", at="23:00"),)), T)
+    assert validate_rows(ok, KNOWN) == []
+
+
+def test_validate_refuses_two_steps_with_one_id():
+    rows = (W, T, Row("t", "then", action=Action("light_off", (LIGHT,))))
+    assert validate_rows(rows, KNOWN) == [RowProblem("t", "Two steps have the id “t”.")]
+    nested = replace_row(STAIRCASE.rows, "stairs.direction", branches={"up": (Row("stairs.on", "then", action=Action("light_off", (LIGHT,))),)})
+    assert validate_rows(nested, KNOWN) == [RowProblem("stairs.on", "Two steps have the id “stairs.on”.")]
+
+
+def test_validate_a_when_with_nothing_after_it():
+    rows = (W, T, Row("w2", "when", triggers=(Trigger("state", entity=UP, to="on"),)))
+    assert validate_rows(rows, KNOWN) == [RowProblem("w2", "Nothing happens after this WHEN.")]
+
+
+def test_validate_an_if_below_the_then_it_should_guard():
+    rows = (W, T, Row("i", "if", condition=Condition("period", periods=("night",))))
+    assert validate_rows(rows, KNOWN) == [RowProblem("i", "Put IF above the THEN it should guard.")]
+
+
+def test_validate_numbers_and_periods():
+    rows = (W, Row("i", "if", condition=Condition("numeric", entity=DOWN, above="x")),
+            Row("j", "if", condition=Condition("period", periods=("noon",))), T)
+    assert validate_rows(rows, KNOWN) == [RowProblem("i", "A level has to be a number."),
+                                          RowProblem("j", "There is no “noon” time of day.")]
+
+
+def test_every_recipe_builds_clean_rows():
+    """The new checks never fault what a recipe builds."""
+    from custom_components.roomwise import blocks
+    from custom_components.roomwise.house import HouseSettings
+    from custom_components.roomwise.recipes import RECIPES, new_from_recipe, rows_of
+
+    known = Known(entities=frozenset(), blocks={k: b.outcomes for k, b in blocks.REGISTRY.items()})
+    for rid in RECIPES:
+        form = {"action": {"kind": "turn_on", "targets": [LIGHT]}} if rid == "ha_start" else {}  # one with nothing to do is flagged
+        rows = rows_of(new_from_recipe(rid, None, form, "x"), HouseSettings()) or (W, T)  # a wall switch with no button
+        structural = [p for p in validate_rows(rows, known)
+                      if "Home Assistant" not in p.text]
+        assert structural == [], rid

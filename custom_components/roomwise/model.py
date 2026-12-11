@@ -5,6 +5,7 @@ JSON as stored uses the keys `from` and `is`; in code they are `from_` and `is_`
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from typing import Any
@@ -18,6 +19,8 @@ ACTION_KINDS = ("light_on", "light_off", "toggle", "turn_on", "turn_off", "selec
 # Action targets that are not entity ids (notify service names, add-on slugs).
 _NOT_ENTITIES = ("notify", "addon_restart")
 _JSON_NAMES = {"from_": "from", "is_": "is"}
+_PERIODS = ("day", "evening", "night")
+_CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?")
 
 
 @dataclass(frozen=True)
@@ -242,22 +245,32 @@ def _gone(entity: str) -> str:
     return f"{entity} is not in Home Assistant any more."
 
 
-def _row_entities(r: Row) -> list[str]:
+def _row_entities(r: Row) -> list:
     out = [t.entity for t in r.triggers if t.entity]
     if r.condition is not None and r.condition.entity:
         out.append(r.condition.entity)
     if r.action is not None:
         if r.action.kind not in _NOT_ENTITIES:
             out.extend(r.action.targets)
-        if r.action.keep_on_while:
+        if r.action.keep_on_while is not None:
             out.append(r.action.keep_on_while)
     return out
 
 
 def _times(r: Row) -> list[Any]:
-    out = [t.for_s for t in r.triggers if t.for_s is not None]
+    out = [x for t in r.triggers for x in (t.for_s, t.within_s, t.wait_min) if x is not None]
     if r.action is not None:
         out += [x for x in (r.action.after_s, r.action.for_s) if x is not None]
+    return out
+
+
+def _levels(r: Row) -> list[Any]:
+    out = [t.above for t in r.triggers if t.above is not None]
+    if r.condition is not None:
+        out += [x for x in (r.condition.above, r.condition.below) if x is not None]
+    if r.action is not None and r.action.brightness is not None:
+        b = r.action.brightness
+        out += list(b.values()) if isinstance(b, Mapping) else [b]
     return out
 
 
@@ -267,15 +280,31 @@ def _number(x: Any) -> bool:
 
 def _check_row(r: Row, known: Known, problems: list[RowProblem]) -> None:
     for entity in _row_entities(r):
-        if entity not in known.entities:
+        if entity is not None and (not isinstance(entity, str) or "." not in entity):
+            shown = f"[{', '.join(f'‘{x}’' for x in entity)}]" if isinstance(entity, (list, tuple)) else entity
+            problems.append(RowProblem(r.id, f"Pick an entity: {shown} is not one."))
+        elif entity not in known.entities:
             problems.append(RowProblem(r.id, _gone(entity)))
     times = _times(r)
     if not all(_number(x) for x in times):
         problems.append(RowProblem(r.id, "A time has to be a number."))
     elif any(x < 0 for x in times):
         problems.append(RowProblem(r.id, "A time can't be less than zero."))
+    if not all(_number(x) for x in _levels(r)):
+        problems.append(RowProblem(r.id, "A level has to be a number."))
     if r.kind not in ROW_KINDS:
         problems.append(RowProblem(r.id, f"“{r.kind}” is not a kind of step."))
+    for t in r.triggers:
+        if t.kind not in TRIGGER_KINDS:
+            problems.append(RowProblem(r.id, f"There is no “{_words(str(t.kind))}” trigger."))
+        elif t.kind == "time" and not (isinstance(t.at, str) and _CLOCK.fullmatch(t.at)):
+            problems.append(RowProblem(r.id, "A time of day is written as 23:00."))
+    if r.condition is not None:
+        if r.condition.kind not in CONDITION_KINDS:
+            problems.append(RowProblem(r.id, f"There is no “{_words(str(r.condition.kind))}” condition."))
+        for p in r.condition.periods if r.condition.kind == "period" else ():
+            if p not in _PERIODS:
+                problems.append(RowProblem(r.id, f"There is no “{p}” time of day."))
     if r.action is not None and r.action.kind not in ACTION_KINDS:
         problems.append(RowProblem(r.id, f"There is no “{_words(r.action.kind)}” action."))
     if r.kind == "block":
@@ -297,6 +326,13 @@ def _check_row(r: Row, known: Known, problems: list[RowProblem]) -> None:
                 _check_row(child, known, problems)
 
 
+def _all_rows(rows):
+    for r in rows:
+        yield r
+        for sub in r.branches.values():
+            yield from _all_rows(sub)
+
+
 def validate_rows(rows: tuple[Row, ...], known: Known) -> list[RowProblem]:
     """Problems with an automation's rows, in plain words, in row order. Callers pass
     `recipes.rows_of(a, house)` so recipe-linked automations are checked on their built rows."""
@@ -305,4 +341,18 @@ def validate_rows(rows: tuple[Row, ...], known: Known) -> list[RowProblem]:
         problems.append(RowProblem(rows[0].id if rows else "", "Start with WHEN: something has to happen first."))
     for r in rows:
         _check_row(r, known, problems)
+    seen: set = set()
+    for r in _all_rows(rows):  # block memory and timers are keyed by row id
+        if r.id in seen:
+            problems.append(RowProblem(r.id, f"Two steps have the id “{r.id}”."))
+        seen.add(r.id)
+    for when, lane in lanes(rows):
+        if not any(r.kind in ("then", "block") for r in lane):
+            problems.append(RowProblem(when.id, "Nothing happens after this WHEN."))
+        # a lane's IF rows gate all its THEN rows: one below a THEN would read as if it didn't
+        after_then = False
+        for r in lane:
+            if r.kind == "if" and after_then:
+                problems.append(RowProblem(r.id, "Put IF above the THEN it should guard."))
+            after_then = after_then or r.kind == "then"
     return problems
