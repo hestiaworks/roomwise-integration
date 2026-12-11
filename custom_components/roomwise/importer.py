@@ -1,7 +1,7 @@
 """Moving over: old Home Assistant automations become Roomwise automations. Pure module.
 
-Each recognised automation (the `motion_time_based_lights` and `mqtt_multi_button_switch`
-blueprints) becomes
+Each recognised automation (the `motion_time_based_lights`, `mqtt_multi_button_switch` and
+`appliance_notify` blueprints) becomes
 a recipe-linked automation, switched off, that replaces its old one. Values equal to
 the house settings are not stored as the automation's own. Unrecognised automations
 are left alone.
@@ -25,6 +25,7 @@ from .recipes import new_from_recipe
 
 MOTION_BLUEPRINT = "motion_time_based_lights"
 SWITCH_BLUEPRINT = "mqtt_multi_button_switch"
+APPLIANCE_BLUEPRINT = "appliance_notify"
 STAIRCASE_ALIAS = "staircase down light"  # the old automation's name, compared ignoring case
 STAIRCASE_NAME = "Staircase lights"
 STAIRCASE_TOP = "binary_sensor.hallway_motion_sensor_presence"  # the top of the stairs, also the hallway's
@@ -282,6 +283,31 @@ def _switch_lights(form: Mapping) -> list[str]:
     return out
 
 
+# --- Appliance finished --------------------------------------------------------------
+
+_APPLIANCE_INPUTS = frozenset({"cycle_sensor", "appliance_name", "emoji", "currency",
+                               "notify_targets", "notify_start", "notify_finish"})
+
+
+def appliance_form(inputs: Mapping) -> tuple[dict, tuple[str, ...]]:
+    """The Appliance finished form from the old `appliance_notify` inputs (the blueprint's
+    defaults where left out), and the inputs Roomwise doesn't use (an extra `grid_sensor`)."""
+    def pick(key: str, default: Any) -> Any:
+        v = inputs.get(key)
+        return default if v is None else v
+
+    form = {
+        "cycle_sensor": (_entities(inputs.get("cycle_sensor")) or [None])[0],
+        "appliance_name": _text(inputs.get("appliance_name")),
+        "emoji": _text(pick("emoji", "🧺")),
+        "currency": _text(pick("currency", "UAH")),
+        "notify_targets": _entities(inputs.get("notify_targets")),
+        "notify_start": bool(pick("notify_start", True)),
+        "notify_finish": bool(pick("notify_finish", True)),
+    }
+    return form, tuple(sorted(k for k in inputs if k not in _APPLIANCE_INPUTS))
+
+
 # --- All of them -------------------------------------------------------------------
 
 _TARGETS = ("_target",)  # motion lights' period targets, the switch's toggle / on / off targets
@@ -342,11 +368,19 @@ def import_all(configs: list[dict], entity_of: Mapping[str, str], area_of: Calla
         ha_id = str(config.get("id", ""))
         entity_id = entity_of.get(ha_id)
         blueprint = _blueprint(config)
-        if entity_id is None or blueprint not in (MOTION_BLUEPRINT, SWITCH_BLUEPRINT):
+        if entity_id is None or blueprint not in (MOTION_BLUEPRINT, SWITCH_BLUEPRINT, APPLIANCE_BLUEPRINT):
             continue
         alias = str(config.get("alias") or ha_id)
         inputs = dict((config.get("use_blueprint") or {}).get("input") or {})
         seed: dict[str, Any] = {}
+        if blueprint == APPLIANCE_BLUEPRINT:
+            form, ignored = appliance_form(inputs)
+            a = new_from_recipe("appliance", None, form, form["appliance_name"] or _sentence_case(alias))
+            overrides = {}
+            a = replace(_unique(a, taken), enabled=False, overrides=overrides,
+                        replaces=(Replaced("automation", entity_id, alias),))
+            out.append(Imported(ha_id, entity_id, alias, a, ignored, {}))
+            continue
         if blueprint == SWITCH_BLUEPRINT:
             form, overrides, lights = wall_switch_form(_expanded(inputs, expand), topic_to_device, helper_states, house)
             a = new_from_recipe("wall_switch", area_of(_switch_lights(form)), form, _sentence_case(alias))
