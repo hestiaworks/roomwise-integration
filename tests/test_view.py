@@ -1,0 +1,303 @@
+"""Page data, in the drawn situation: 01:10, night; the staircase just went down; the bath fan on 18 min;
+the toilet fan clearing the air; the wardrobe light left off by hand; the pantry light off.
+Made-up ids; a stand-in coordinator with the surface `view` uses."""
+
+from dataclasses import replace
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from custom_components.roomwise import blocks, periods
+from custom_components.roomwise.activity import Entry
+from custom_components.roomwise.blocks.base import Ctx, Pending, Reading
+from custom_components.roomwise.engine import RunState
+from custom_components.roomwise.house import HouseSettings
+from custom_components.roomwise.model import Action, Known, Replaced
+from custom_components.roomwise.periods import Sun
+from custom_components.roomwise.recipes import new_from_recipe
+from custom_components.roomwise.view import automation_detail, build_data, day_line_view
+
+from .blocktest import TZ, UTC, at, local
+
+NOW = at("01:10")
+HOUSE = HouseSettings()
+NAMES = {
+    "binary_sensor.stairs_bottom": "Staircase Down Motion Sensor", "binary_sensor.stairs_top": "Hallway Motion Sensor",
+    "sensor.stairs_bottom_distance": "Staircase Down Distance", "binary_sensor.entryway": "Entryway Motion Sensor",
+    "light.staircase_led": "Staircase LED", "light.handrail_led": "Handrail LED", "light.kitchen_led": "Kitchen LED",
+    "sensor.bath_humidity": "Bathroom Temp Sensor", "switch.bath_fan": "Bathroom fan", "light.bath_led": "Bathroom LED",
+    "switch.toilet_fan": "Toilet fan", "light.toilet_led": "Toilet LED",
+    "binary_sensor.wardrobe": "Wardrobe Sensor", "light.wardrobe_led": "Wardrobe LED",
+    "binary_sensor.hallway": "Hallway Motion Sensor 2", "light.hallway_led": "Hallway LED",
+    "binary_sensor.pantry": "Pantry Motion Sensor", "light.pantry": "Pantry Light",
+    "automation.pantry_light": "Pantry Light",
+}
+STATES = {e: Reading("off") for e in NAMES}
+STATES["sensor.bath_humidity"] = Reading("66")
+STATES["sensor.stairs_bottom_distance"] = Reading("2.4")
+
+
+def sun_for(day):
+    def local_(h, m):
+        return datetime(day.year, day.month, day.day, h, m, tzinfo=TZ).astimezone(UTC)
+    return Sun(local_(7, 58), local_(16, 2))
+
+
+def made(recipe, name, form, area, **kw):
+    return replace(new_from_recipe(recipe, area, form, name), enabled=True, **kw)
+
+
+def automations():
+    stairs = made("staircase", "Staircase lights", {
+        "bottom": "binary_sensor.stairs_bottom", "top": "binary_sensor.stairs_top",
+        "bottom_distance": "sensor.stairs_bottom_distance", "lights": ["light.staircase_led", "light.handrail_led"],
+        "down_lights": ["light.kitchen_led"], "keep_on_while": "binary_sensor.entryway"}, "staircase")
+    switch = made("wall_switch", "Staircase Down Switch", {
+        "devices": [{"device_id": "dev1", "topic": "zigbee2mqtt/Staircase Down Switch/action"}],
+        "buttons": {"dev1|Bottom right": {"single": {"do": "toggle", "targets": ["light.staircase_led"]}}}},
+        "staircase")
+    bath = made("fan", "Bath fan", {"fan": "switch.bath_fan", "humidity": "sensor.bath_humidity",
+                                    "light": "light.bath_led"}, "bathroom")
+    toilet = made("fan", "Toilet fan", {"fan": "switch.toilet_fan", "light": "light.toilet_led",
+                                        "auto_rise_by": 0, "auto_level": 0}, "toilet")
+    wardrobe = made("motion_light", "Wardrobe light", {
+        "sensors": ["binary_sensor.wardrobe"],
+        "lights": {p: {"regular": [], "dimmable": ["light.wardrobe_led"]} for p in periods.PERIODS}}, "wardrobe")
+    hallway = made("motion_light", "Hallway light", {
+        "sensors": ["binary_sensor.hallway"],
+        "lights": {p: {"regular": [], "dimmable": ["light.hallway_led"]} for p in periods.PERIODS}}, "hallway")
+    pantry = replace(made("motion_light", "Pantry light", {
+        "sensors": ["binary_sensor.pantry"],
+        "lights": {p: {"regular": ["light.pantry"], "dimmable": []} for p in periods.PERIODS},
+        "off_after_s": 20}, "pantry"), enabled=False,
+        replaces=(Replaced("automation", "automation.pantry_light", "Pantry Light"),))
+    return [stairs, switch, bath, toilet, wardrobe, hallway, pantry]
+
+
+def runs():
+    iso = lambda t: t.isoformat()  # noqa: E731
+    samples = [(at("00:30"), 51), (at("00:46"), 52), (at("00:50"), 55), (at("00:53"), 63), (at("00:58"), 79),
+               (at("01:04"), 72), (at("01:09"), 66)]
+    return {
+        "staircase_lights": RunState(
+            {"stairs.direction": {"last": {"at": iso(at("01:09") + timedelta(seconds=12)), "dir": "down", "s": 5.5,
+                                           "m": 2.4, "ignored": False, "did": "x"}}}, {},
+            {"act:light.kitchen_led": Pending("act:light.kitchen_led", Action("light_off", ("light.kitchen_led",)),
+                                              at("01:12"), None, "x")}),
+        "bath_fan": RunState({"fan.rule": {
+            "rule": "humidity", "baseline": 51.0, "started": iso(at("00:52")), "why": "humidity rose 51 → 63 % in 6 min",
+            "samples": [{"at": iso(t), "value": v} for t, v in samples]}}, {}, {}),
+        "toilet_fan": RunState({"fan.rule": {
+            "rule": "clear_air", "clear": {"fan_on": iso(at("00:55")), "light_seen": True, "ends": iso(at("01:19")),
+                                           "from": "event", "by_hand": True}}}, {}, {}),
+        "wardrobe_light": RunState({"motion.presence": {"paused": {
+            "since": iso(at("00:58")), "until_clear_s": 60, "light": "light.wardrobe_led"}}}, {}, {}),
+        "hallway_light": RunState({"motion.presence": {"lit": True, "pct": 10}}, {}, {}),
+    }
+
+
+class FakeHistory:
+    def __init__(self, entries, trips):
+        self._entries, self._trips = entries, trips
+
+    def entries(self, start, end, automation_id=None):
+        return [e for e in self._entries if start <= e.at < end and automation_id in (None, e.automation_id)]
+
+    def trips(self, automation_id, start, end):
+        return [t for t in self._trips.get(automation_id, ()) if start <= t["at"] < end]
+
+
+def trip(t, d, s=None, m=None, ignored=False):
+    return {"at": t if isinstance(t, datetime) else at(t), "dir": d, "s": s, "m": m, "ignored": ignored, "did": ""}
+
+
+def make(autos, run_map, entries=(), trips_=None, house=HOUSE, failed=None):
+    config = SimpleNamespace(house=house, automations={a.id: a for a in autos}, cover_ids={})
+    rooms = {a.id: (a.area_id or "house").replace("_", " ").title() if a.area_id else "House" for a in autos}
+
+    def ctx(now, a=None):
+        h = house
+        return Ctx(now=now, period=periods.period_at(now, {"day": h.day, "evening": h.evening, "night": h.night},
+                                                    sun_for, TZ),
+                   states=STATES, house=h, names=NAMES, area=rooms[a.id] if a else "", tz=TZ)
+
+    from custom_components.roomwise.recipes import rows_of
+    return SimpleNamespace(
+        config=config, runtime=SimpleNamespace(runs=run_map), failed=failed or {}, buttons_heard=True,
+        history=FakeHistory(list(entries), trips_ or {}), rows_of=lambda a: rows_of(a, house), ctx=ctx,
+        area_name=lambda a: rooms[a.id], entity_area=lambda e: None, sun_for=sun_for,
+        known=lambda: Known(entities=frozenset(NAMES), blocks={k: b.outcomes for k, b in blocks.REGISTRY.items()}))
+
+
+def drawn():
+    # the wall switch was pressed at 00:31
+    run_map = runs()
+    from custom_components.roomwise.recipes import rows_of
+    autos = automations()
+    switch_rows = rows_of(autos[1], HOUSE)
+    button = next(r for r in switch_rows if r.block == "button")
+    run_map["staircase_down_switch"] = RunState({button.id: {"at": at("00:31").isoformat(), "button": "Bottom right",
+                                                             "click": "single"}}, {}, {})
+    trips_ = {"staircase_lights": [trip("01:09", "down", 5.5, 2.4), trip("00:47", "up", 2.5, 2.3),
+                                   trip("00:14", "near", None, 3.9, ignored=True), trip(local(2026, 12, 10, 22, 46), "down", 8.8, 2.4)]}
+    entries = [
+        Entry(at("01:09"), "staircase_lights", "Staircase", "Going down (5.5 s, 2.4 m)", "Stairs 10 %", ""),
+        Entry(at("01:04"), "toilet_fan", "Toilet", "Toilet LED turned off by hand", "clears the air", ""),
+        Entry(at("00:52"), "bath_fan", "Bathroom", "Bath fan on", "51 % remembered", ""),
+        Entry(at("00:47"), "staircase_lights", "Staircase", "Going up (2.5 s, 2.3 m)", "Stairs 10 %", ""),
+        Entry(at("00:41"), "wardrobe_light", "Wardrobe", "Wardrobe on", "x", ""),
+    ]
+    return make(autos, run_map, entries, trips_)
+
+
+@pytest.fixture
+def data():
+    return build_data(drawn(), NOW)
+
+
+def card(d, name):
+    return next(c for g in d["areas"] for c in g["cards"] if c["name"] == name)
+
+
+def area(d, room):
+    return next(g for g in d["areas"] if g["room"] == room)
+
+
+def quiet_coordinator():
+    autos = [made("motion_light", f"Light {i}", {"sensors": ["binary_sensor.hallway"],
+                                                 "lights": {p: {"regular": ["light.hallway_led"], "dimmable": []}
+                                                            for p in periods.PERIODS}}, None) for i in range(34)]
+    return make(autos, {})
+
+
+def test_now_rows_as_drawn(data):
+    assert [(r["name"], r["state"]) for r in data["now_rows"]] == [
+        ("Staircase lights", "Going down · Kitchen LED 40 % until 01:12"),
+        ("Bath fan", "On 18 min · 66 %, started at 51 % · off at ≤ 56 % or 01:52"),
+        ("Toilet fan", "Clearing the air · light off 01:04 · 9 min left"),
+        ("Wardrobe light", "Left off by hand · back once empty for 60 s")]
+    assert [r["dot"] for r in data["now_rows"]] == ["down", "on", "on", "warn"]
+
+
+def test_off_card_foot_and_area_state(data):
+    pantry = card(data, "Pantry light")
+    assert pantry["foot"] == "Off · the old automation “Pantry Light” still runs until this is switched on" and pantry["on"] is False
+    assert pantry["short"] == "Off" and pantry["line"][-1]["text"] == " · replaces the old ‘Pantry Light’"
+    assert area(data, "Staircase")["state"] == "going down · 01:09 · night"
+
+
+def test_running_filter_count(data):
+    assert data["running_count"] == 5 and sum(c["running"] for g in data["areas"] for c in g["cards"]) == 5
+
+
+def test_relations_lane_for_staircase(data):
+    lane = next(l for l in data["relations"] if l["room"] == "Staircase · Staircase lights")
+    assert lane["block"] == "Direction" and lane["sub"] == "evening and night · 30 s"
+    assert [o["name"] for o in lane["outs"]] == ["Staircase LED", "Handrail LED", "Kitchen LED · going down"]
+    assert [(s["name"], s["sub"]) for s in lane["srcs"]] == [("Staircase Down Motion Sensor", "within 2.6 m"),
+                                                            ("Hallway Motion Sensor", "presence")]
+    assert lane["open"] == "staircase_lights"
+
+
+def test_nothing_running():
+    d = build_data(quiet_coordinator(), NOW)
+    assert d["nothing_line"] == "Nothing running. 34 automations are waiting · night until 07:58."
+    assert d["now_rows"] == [] and d["running_count"] == 0 and d["period_word"] == "Night · until 07:58"
+
+
+def test_period_word_and_today(data):
+    assert data["period_word"] == "Night · until 07:58" and data["nothing_line"] == ""
+    assert data["today_line"] == "4 of 5 today" and data["today"][0]["t"] == "01:09"
+
+
+def test_cards_live_and_foot(data):
+    stairs = card(data, "Staircase lights")
+    assert stairs["running"] and stairs["short"] == "↓ Going down · until 01:12" and stairs["recipe"] == "Staircase"
+    assert stairs["live"] == "↓ Going down · 5.5 s · 2.4 m"
+    assert stairs["live_sub"] == "Stairs 10 % · Kitchen LED 40 % until 01:12 · today 1 up, 1 down"
+    assert stairs["foot"] == "Last ran 01:09 · 2 times today"
+    assert [q["label"] for q in stairs["quick"]] == ["Stairs evening", "night", "Kitchen LED night", "Other sensor within"]
+    bath = card(data, "Bath fan")
+    assert bath["live"] == "66 % → off at ≤ 56 % or 01:52" and bath["foot"] == "Last ran 00:52"
+    assert bath["spark"].startswith("0,80 ") and bath["spark"].endswith(" 100,%s" % bath["spark"].split(",")[-1])
+    assert [q["label"] for q in bath["quick"]] == ["Margin", "After the light goes off", "At most"]
+    assert [q["val"] for q in bath["quick"]] == ["5", "15", "60"]
+    hall = card(data, "Hallway light")
+    assert hall["short"] == "On · 10 %" and [q["val"] for q in hall["quick"]] == ["70", "30", "10"]
+    sw = card(data, "Staircase Down Switch")
+    assert sw["short"] == "Last press 00:31" and sw["map"] == [{"pos": "Bottom right", "act": "Staircase LED"}]
+    assert "1 button" in [p["text"] for p in sw["line"]]
+
+
+def test_area_states(data):
+    assert area(data, "Bathroom")["state"] == "fan on · humidity 66 %"
+    assert area(data, "Toilet")["state"] == "clearing the air · fan off at 01:19"
+    assert area(data, "Wardrobe")["state"] == "someone there · light left off by hand"
+    assert area(data, "Hallway")["state"] == "lit 10 %"
+    assert [g["room"] for g in data["areas"]][0] == "Staircase"
+
+
+def test_problems_empty_when_healthy(data):
+    assert data["problems"] == []
+
+
+def test_problems_listed_with_the_automation_name():
+    co = drawn()
+    co.failed = {"light.kitchen_led": (NOW, "Kitchen LED did not turn on")}
+    p = build_data(co, NOW)["problems"]
+    assert [x["title"] for x in p] == ["Kitchen LED did not turn on"] and p[0]["automation"] == "Staircase lights"
+
+
+def test_day_line_view():
+    v = day_line_view(HOUSE, sun_for, NOW, TZ)
+    assert v["sun"] == "sunrise 07:58 · sunset 16:02"
+    assert [(s["period"], s["left"], s["width"]) for s in v["spans"]] == [
+        ("night", 0.0, 33.2), ("day", 33.2, 33.6), ("evening", 66.8, 29.0), ("night", 95.8, 4.2)]
+    assert v["now_pct"] == 4.9
+    assert v["text"] == "Night until 07:58 · Day 07:58–16:02 · Evening 16:02–23:00 · Night from 23:00"
+    assert v["aria"] == "Night until 07:58, day 07:58 to 16:02, evening 16:02 to 23:00, night from 23:00"
+
+
+def test_detail_staircase():
+    d = automation_detail(drawn(), "staircase_lights", NOW)
+    assert d["hero"] == "↓ Going down" and d["hero_sub"] == "Kitchen LED 40 % until 01:12"
+    assert d["facts"][0] == {"k": "Time of day", "v": "Night · until 07:58"}
+    assert {"k": "Staircase LED · Handrail LED", "v": "10 %"} in d["facts"]
+    assert {"k": "Kitchen LED", "v": "40 %"} in d["facts"]
+    assert {"k": "Entryway Motion Sensor", "v": "nobody · not keeping it on"} in d["facts"]
+    assert d["trip"]["last"]["first"] == {"end": "top", "name": "Hallway Motion Sensor", "at": "01:09:12"}
+    assert d["trip"]["last"]["second"]["at"] == "01:09:17" and d["trip"]["window_s"] == 30
+    assert [r["dir"] for r in d["trip"]["rows"]] == ["Down", "Up", "One end", "Down"]
+    assert d["recipe_note"].startswith("Made from the Staircase recipe")
+    assert [s["kw"] for s in d["steps"]] == ["WHEN", "IF", "THEN", "BLOCK", "up", "down", "one end"]
+    then = [(p["text"], p["cls"]) for p in d["steps"][2]["parts"]]
+    assert then[-5:] == [("on at", "w"), ("30 %", "chip num"), ("evening,", "w"), ("10 %", "chip num"), ("night", "w")]
+    down = " ".join(p["text"] for p in d["steps"][5]["parts"])
+    assert down == "then Kitchen LED on at 60 % 40 % for 3 min · longer while Entryway Motion Sensor sees someone · stairs off after 10 s"
+    assert d["steps"][3]["note"].startswith("Remembers which end saw someone first")
+    assert "evening_pct" in d["house_from"] and "max_m" not in d["house_from"]
+
+
+def test_detail_fans():
+    co = drawn()
+    bath = automation_detail(co, "bath_fan", NOW)
+    assert bath["hero"] == "On 18 min" and bath["hero_sub"] == "Humidity 66 %, started at 51 % · off at ≤ 56 % or 01:52"
+    assert bath["chart"]["off_at"] == 56 and bath["chart"]["x"][1]["text"] == "fan on 00:52"
+    assert bath["chart"]["x"][0]["text"] == "00:35" and bath["chart"]["x"][-1]["text"] == "now 01:10"
+    assert bath["facts"][0] == {"k": "Why it’s on", "v": "humidity rose 51 → 63 % in 6 min"}
+    assert [r["t"] for r in bath["log"]] == ["00:52"] and bath["cdown"] is None
+    toilet = automation_detail(co, "toilet_fan", NOW)
+    assert toilet["hero"] == "Clearing the air" and toilet["chart"] is None
+    assert toilet["cdown"] == {"total_min": 15.0, "left_min": 9, "gone_min": 6.0, "pct": 40.0, "aria": "6 of 15 minutes gone"}
+
+
+def test_detail_off_custom_and_ha_start():
+    from custom_components.roomwise.model import Automation, Row, Trigger
+    custom = Automation("mine", "Mine", rows=(Row("w", "when", triggers=(Trigger("ha_start", wait_min=5),)),))
+    co = make([*automations(), custom], {})
+    pantry = automation_detail(co, "pantry_light", NOW)
+    assert pantry["on"] is False and pantry["hero"] == "Off" and pantry["trip"] is None
+    d = automation_detail(co, "mine", NOW)
+    assert d["recipe_note"] == "" and d["fields"] == [] and d["house_from"] == []
+    assert [(p["text"]) for p in d["steps"][0]["parts"]] == ["Home Assistant starts", "· wait", "5 min"]

@@ -70,7 +70,7 @@ from homeassistant.helpers.target import TargetSelection, async_extract_referenc
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml
 
-from . import blocks, engine, importer, moving, periods, recipes, zigbee
+from . import blocks, engine, importer, moving, periods, recipes, view, zigbee
 from .activity import Entry, entry_of
 from .blocks import steps
 from .blocks.recovery import TRIES as PLUG_TRIES
@@ -83,7 +83,7 @@ from .gentle.room_moves import RoomMoves
 from .holds import HoldBook
 from .importer import Imported
 from .house import HouseSettings, resolve
-from .model import Action, Automation, Row
+from .model import Action, Automation, Known, Row
 from .origin import OwnContexts, by_hand, classify
 from .periods import Start, Sun
 from .store import ConfigStore, HistoryStore, RuntimeStore
@@ -274,6 +274,7 @@ class RoomwiseCoordinator:
         self._arm_timer()
         self.runtime.last_seen = dt_util.utcnow()
         await self.runtime.async_save_now()
+        self._notify()  # the page's first data
 
     def _unsubscribe(self) -> None:
         for name in ("_watch_unsub", "_timer_unsub", "_period_unsub", "_stop_unsub", "_old_unsub",
@@ -342,6 +343,12 @@ class RoomwiseCoordinator:
         return remove
 
     def _notify(self) -> None:
+        """The page's data is rebuilt, then every listener is told: one rebuild per change, after the
+        change (problems are read from the state it left, never mid-way)."""
+        try:
+            self.data = view.build_data(self, dt_util.utcnow())
+        except Exception:  # noqa: BLE001 - a page that can't be drawn must never stop the engine
+            _LOGGER.exception("Roomwise: building the page's data failed")
         for update in list(self._listeners):
             update()
 
@@ -700,8 +707,29 @@ class RoomwiseCoordinator:
         return Ctx(now=now, period=period, states=self._states, house=h, names=self._names,
                    area=area, tz=tz)
 
-    def ctx(self, now: datetime) -> Ctx:
-        return self._ctx(now, self.config.house)
+    def ctx(self, now: datetime, a: Automation | None = None) -> Ctx:
+        """The context blocks read; with an automation, its own house settings and its room."""
+        if a is None:
+            return self._ctx(now, self.config.house)
+        return self._ctx(now, resolve(self.config.house, a.overrides), self.area_name(a))
+
+    def sun_for(self, day: date) -> Sun:
+        return self._sun_for(day)
+
+    def known(self) -> Known:
+        """What exists in Home Assistant and which blocks there are, for `problems.evaluate`."""
+        entities = frozenset(self.hass.states.async_entity_ids()) | frozenset(er.async_get(self.hass).entities)
+        return Known(entities=entities, blocks={k: b.outcomes for k, b in blocks.REGISTRY.items()})
+
+    def entity_area(self, entity_id: str) -> str | None:
+        """The name of the area an entity is in (its own, else its device's)."""
+        entry = er.async_get(self.hass).async_get(entity_id)
+        area_id = entry.area_id if entry is not None else None
+        if area_id is None and entry is not None and entry.device_id:
+            device = dr.async_get(self.hass).async_get(entry.device_id)
+            area_id = device.area_id if device is not None else None
+        area = ar.async_get(self.hass).async_get_area(area_id) if area_id else None
+        return area.name if area is not None else None
 
     def _arm_period(self) -> None:
         if self._period_unsub is not None:

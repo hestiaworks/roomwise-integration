@@ -284,3 +284,12 @@ async def test_watchdog_tells_through_the_persistent_notification(hass, hass_sto
     (told,) = calls(hass, "persistent_notification", "create")
     assert told["title"] == "Zigbee sensor stopped reporting"
     assert told["message"].startswith("Bathroom Temp Sensor has been silent since 11 Dec 01:00.")
+
+
+async def test_page_data_is_built_at_start_and_on_every_change(hass, rw, caplog):
+    assert rw.coordinator.data["period_word"].count(" · until ") == 1
+    seen = []
+    rw.coordinator.async_add_listener(lambda: seen.append(rw.coordinator.data["running_count"]))
+    await set_state(hass, "binary_sensor.a", "on")
+    assert seen and "building the page" not in caplog.text
+    assert rw.coordinator.data["areas"][0]["cards"][0]["id"] == "echo_auto"

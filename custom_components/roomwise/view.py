@@ -1,0 +1,656 @@
+"""The data the sidebar page reads: Now, Automations, Settings' day line, one automation. Pure module.
+
+`build_data(coordinator, now)` is what the coordinator keeps as `data` and pushes to the page on every
+change; `automation_detail` is one automation's screens; `day_line_view` is Settings' timeline.
+
+The coordinator is used through a small surface (a test passes a stand-in): `config` (`house`,
+`automations`, `cover_ids`), `runtime.runs`, `history` (`entries`, `trips`), `failed`, `buttons_heard`,
+`rows_of(a)`, `ctx(now, a=None)` (period, readings, names, tz, house), `area_name(a)`, `entity_area(id)`,
+`sun_for(day)`, `known()`.
+
+What is "happening now": a staircase passage still lit, a fan run (humidity or clearing the air), a
+light left off by hand, a gentle move, an appliance cycle. A motion light that is simply lit counts as
+running (the Automations filter) but is routine, so it is left out of "Happening now".
+"""
+
+from __future__ import annotations
+
+import re
+from collections import ChainMap
+from collections.abc import Mapping
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from . import blocks, periods, problems, recipes, sentence, trips
+from .activity import today_key
+from .blocks.humidity import LOOK_BACK_S, margin_of, samples_of
+from .blocks.pause import hhmm
+from .house import HouseSettings, own_keys
+from .model import Automation
+from .recipes import wall_switch
+from .sentence import C, W
+
+_ARROW = {"up": "↑ Going up", "down": "↓ Going down", "near": "One end only"}
+_WORD = {"up": "Going up", "down": "Going down", "near": "One end only"}
+_BAR = 14  # the humidity chart: the margin band is 14 units tall, the baseline at y = 80
+_BASE_Y, _OFF_Y = 80, 66
+_NOTHING = "Nothing running."
+
+
+# --- small helpers ------------------------------------------------------------------
+
+def _walk(rows):
+    for r in rows:
+        yield r
+        for sub in r.branches.values():
+            yield from _walk(sub)
+
+
+def _parts(parts) -> list[dict]:
+    return [{"text": p.text, "cls": p.cls} for p in parts]
+
+
+def _g(v: float) -> str:
+    return f"{v:g}"
+
+
+def _first_lower(text: str) -> str:
+    return text[:1].lower() + text[1:]
+
+
+def _when(at: datetime, now: datetime, tz) -> str:
+    """"01:09" today, "yesterday 19:20", "Mon 9 Dec 19:20"."""
+    day, today = at.astimezone(tz).date(), now.astimezone(tz).date()
+    t = at.astimezone(tz).strftime("%H:%M")
+    if day == today:
+        return t
+    if day == today - timedelta(days=1):
+        return f"yesterday {t}"
+    return f"{day:%a} {day.day} {day:%b} {t}"
+
+
+def _starts(h: HouseSettings) -> dict:
+    return {"day": h.day, "evening": h.evening, "night": h.night}
+
+
+def _day_start(now: datetime, tz) -> datetime:
+    local = now.astimezone(tz)
+    return datetime.combine(local.date(), datetime.min.time(), tz).astimezone(timezone.utc)
+
+
+def _period_until(co, now: datetime, ctx) -> tuple[str, str]:
+    """("night", "07:58"): the period now and when it ends."""
+    h = co.config.house
+    at = periods.next_change(now, _starts(h), co.sun_for, ctx.tz)
+    return ctx.period, at.astimezone(ctx.tz).strftime("%H:%M")
+
+
+def _names_for(co, ctx, rows) -> Mapping[str, str]:
+    """The names, plus `area:<entity_id>` for what a wall switch acts on ("kitchen lights off")."""
+    extra: dict[str, str] = {}
+    for r in _walk(rows):
+        if r.action is not None:
+            for t in r.action.targets:
+                area = co.entity_area(t)
+                if area:
+                    extra[f"area:{t}"] = area
+    return ChainMap(extra, ctx.names) if extra else ctx.names
+
+
+# --- one automation's live state ---------------------------------------------------------
+
+def _primary(rows, run):
+    """(row, block, memory) of the block whose live state the card shows: the first block with a
+    `live`; of a wall switch's buttons, the one pressed last."""
+    found = []
+    for r in _walk(rows):
+        block = blocks.REGISTRY.get(r.block or "") if r.kind == "block" else None
+        if block is not None and hasattr(block, "live"):
+            found.append((r, block, dict(run.memory.get(r.id, {})) if run is not None else {}))
+    if found and found[0][1].kind == "button":
+        return max(found, key=lambda f: f[2].get("at") or "")
+    return found[0] if found else None
+
+
+def _spark(samples, baseline: float, margin: float, now: datetime) -> tuple[str, list[tuple[float, float]]]:
+    """The humidity polyline for a 100 x 100 box: the last 35 min on x, the baseline at y 80 and the
+    point the fan goes off at y 66; one more point at the right edge (a sensor reports on change)."""
+    start = now - timedelta(seconds=LOOK_BACK_S)
+    scale = _BAR / max(margin, 1)
+    pts: list[tuple[float, float]] = []
+    carry = None
+    for s in samples:
+        if s.at < start:
+            carry = s
+            continue
+        pts.append((s.at, s.value))
+    if carry is not None:
+        pts.insert(0, (start, carry.value))
+    if not pts:
+        return "", []
+    pts.append((now, pts[-1][1]))
+    out = [(round(min(max((t - start).total_seconds() / LOOK_BACK_S * 100, 0), 100), 1),
+            round(min(max(_BASE_Y - (v - baseline) * scale, 0), 100), 1)) for t, v in pts]
+    return " ".join(f"{_g(x)},{_g(y)}" for x, y in out), out
+
+
+def _live_of(co, a: Automation, rows, run, ctx, now: datetime, form: Mapping) -> dict:
+    """The card's live part for an automation that is switched on."""
+    out: dict[str, Any] = {"running": False, "held": False, "live": "", "live_sub": "", "short": "",
+                           "state": None, "dot": "on", "word": None, "spark": "", "spark_aria": "",
+                           "hero": "", "hero_sub": "", "hero_cls": "", "facts": [], "extra": {}}
+    picked = _primary(rows, run)
+    if picked is None:
+        return out
+    row, block, mem = picked
+    live = dict(block.live(row.settings, mem, ctx))
+    out["live"], out["live_sub"] = live.get("live", ""), live.get("live_sub", "")
+    out["hero"], out["hero_sub"] = live.get("hero", out["live"]), live.get("hero_sub", out["live_sub"])
+    out["facts"] = [{"k": k, "v": v} for k, v in live.get("facts", ())]
+    out["short"] = out["live"]
+    handler = _HANDLERS.get(block.kind)
+    if handler is not None:
+        handler(out, co, a, row, mem, run, ctx, now, form, live)
+    return out
+
+
+def _direction(out, co, a, row, mem, run, ctx, now, form, live) -> None:
+    last, tz = mem.get("last"), ctx.tz
+    if mem.get("first"):
+        out.update(running=True, state=live["live"] + (f" · {live['live_sub']}" if live["live_sub"] else ""))
+        return
+    if not last:
+        return
+    d, period = last["dir"], ctx.period
+    lit_period = period in ("evening", "night")
+    stairs, down = list(form.get("lights") or ()), list(form.get("down_lights") or ())
+    waiting = [p for p in run.pending.values() if p.due > now and not p.kept and p.action.targets]
+    # the passage is "on" while its longest light is: the going-down light(s), else the stairs
+    longest = [p for p in waiting if p.action.targets[0] in (down if d == "down" and down else stairs)]
+    if not longest:
+        return
+    until = hhmm(ctx, max(p.due for p in longest))
+    name = lambda e: ctx.names.get(e) or e  # noqa: E731
+    if d == "down" and down:
+        pct = form.get(f"down_{period}_pct") if lit_period else None
+        what = f"{', '.join(name(e) for e in down)}{f' {_g(pct)} %' if pct is not None else ''} until {until}"
+    else:
+        what = f"stairs lit until {until}"
+    off_in = [p.due for p in waiting if p.action.targets[0] in stairs]
+    hero_sub = what + (f" · stairs off in {int((min(off_in) - now).total_seconds())} s" if off_in and down and d == "down" else "")
+    day = co.history.trips(a.id, _day_start(now, tz), now + timedelta(days=1))
+    real = [t for t in day if not t.get("ignored")]
+    count = f"today {sum(t['dir'] == 'up' for t in real)} up, {sum(t['dir'] == 'down' for t in real)} down"
+    stairs_pct = f"Stairs {_g(form[f'{period}_pct'])} %" if lit_period else ""
+    out.update(running=True, state=f"{_WORD[d]} · {what}", dot="down" if d == "down" else "on",
+               short=f"{_ARROW[d]} · until {until}",
+               live_sub=" · ".join(x for x in (stairs_pct, what, count) if x),
+               hero=_ARROW[d], hero_cls="down" if d == "down" else "", hero_sub=hero_sub,
+               word=f"{_first_lower(_WORD[d])} · {datetime.fromisoformat(last['at']).astimezone(tz):%H:%M} · {period}")
+
+
+def _fan(out, co, a, row, mem, run, ctx, now, form, live) -> None:
+    clear = mem.get("clear") or {}
+    if mem.get("rule") == "humidity":
+        state = f"{out['hero']} · {out['hero_sub'].removeprefix('Humidity ')}"
+        samples = samples_of(mem)
+        spark, _pts = _spark(samples, float(mem["baseline"]), margin_of(row.settings), now)
+        if samples:
+            lo, hi = min(s.value for s in samples), max(s.value for s in samples)
+            out["spark_aria"] = (f"Humidity: {_g(mem['baseline'])} % before, up to {_g(hi)} %, now "
+                                 f"{_g(samples[-1].value)} %" if hi > lo else f"Humidity {_g(samples[-1].value)} %")
+        out.update(running=True, state=state, spark=spark,
+                   word=f"fan on · humidity {_g(samples[-1].value)} %" if samples else "fan on")
+        out["extra"] = {"samples": samples, "baseline": float(mem["baseline"]), "margin": margin_of(row.settings),
+                        "started": mem.get("started")}
+    elif mem.get("rule") == "clear_air" or clear.get("fan_on"):
+        sub = re.sub(r" · off at \d\d:\d\d$", "", live.get("hero_sub", ""))
+        ends = clear.get("ends")
+        out.update(running=True, state=f"{live.get('hero', live['live'])} · {_first_lower(sub)}",
+                   word=f"clearing the air · fan off at {hhmm(ctx, datetime.fromisoformat(ends))}" if ends
+                   else "clearing the air")
+        out["extra"] = {"clear": clear}
+
+
+def _presence(out, co, a, row, mem, run, ctx, now, form, live) -> None:
+    if mem.get("paused") is not None:
+        out.update(running=True, held=True, dot="warn", short="Left off by hand",
+                   state=f"Left off by hand · {live['live_sub']}", word="someone there · light left off by hand")
+    elif mem.get("lit"):
+        pct = mem.get("pct")
+        out.update(running=True, word=f"lit {pct} %" if pct is not None else "lit")
+    elif out["live"] == "Off":
+        out["short"] = ""
+
+
+def _gentle(out, co, a, row, mem, run, ctx, now, form, live) -> None:
+    if "gently" in out["live"]:
+        out.update(running=True, state=f"{out['live']} · {out['live_sub']}", word=_first_lower(out["live"]))
+
+
+def _appliance(out, co, a, row, mem, run, ctx, now, form, live) -> None:
+    if out["live"].startswith("Running since"):
+        out.update(running=True, state=f"{out['live']} · {out['live_sub']}", word=_first_lower(out["live"]))
+
+
+_HANDLERS = {"direction": _direction, "fan_rule": _fan, "presence_light": _presence, "gentle_move": _gentle,
+             "appliance_cycle": _appliance}
+
+
+# --- the card -----------------------------------------------------------------------------
+
+def _last_ran(co, a: Automation, now: datetime, tz) -> tuple[str, int]:
+    """("Last ran 01:09" | "", the key entries today)."""
+    entries = co.history.entries(now - timedelta(days=14), now + timedelta(days=1), a.id)
+    if not entries:
+        return "", 0
+    last = max(entries, key=lambda e: e.at)
+    today = _day_start(now, tz)
+    return f"Last ran {_when(last.at, now, tz)}", sum(1 for e in entries if e.key and e.at >= today)
+
+
+def _q(field: str, label: str, val: float, unit: str, step: float, scale: float = 1) -> dict:
+    return {"field": field, "label": label, "val": _g(val / scale if scale != 1 else val), "unit": unit,
+            "step": step, "scale": scale}
+
+
+def _quick(a: Automation, form: Mapping, names: Mapping[str, str]) -> list[dict]:
+    if a.recipe is None:
+        return []
+    r = a.recipe.id
+    if r == "motion_light":
+        b = form.get("brightness") or {}
+        return [_q(f"brightness.{p}", label, b[p], "%", 5)
+                for p, label in (("day", "Day"), ("evening", "evening"), ("night", "night")) if p in b]
+    if r == "fan":
+        out = [_q("margin", "Margin", form["margin"], "%", 1)] if form.get("humidity") and form.get("margin") else []
+        return [*out, _q("after_s", "After the light goes off", form["after_s"], "min", 1, 60),
+                _q("max_s", "At most", form["max_s"], "min", 5, 60)]
+    if r == "staircase":
+        out = [_q("evening_pct", "Stairs evening", form["evening_pct"], "%", 5),
+               _q("night_pct", "night", form["night_pct"], "%", 5)]
+        if form.get("down_lights"):
+            light = names.get(form["down_lights"][0]) or form["down_lights"][0]
+            out.append(_q("down_night_pct", f"{light} night", form["down_night_pct"], "%", 5))
+        return [*out, _q("window_s", "Other sensor within", form["window_s"], "s", 5)]
+    if r == "gentle_curtains":
+        return [_q("open_min", "Open over", form["open_min"], "min", 5), _q("close_min", "Close over", form["close_min"], "min", 5)]
+    if r == "watchdog":
+        return [_q("for_min", "Silent for", form["for_min"], "h", 1, 60)]
+    return []
+
+
+def _line(a: Automation, form: Mapping, rows, names) -> list[dict]:
+    if a.recipe is not None and a.recipe.id in recipes.RECIPES:
+        text = recipes.RECIPES[a.recipe.id].line(form, names)
+    else:
+        text = sentence.generic(a, rows, names)[1]
+    return sentence.line(text)
+
+
+def _card(co, a: Automation, rows, run, ctx, now: datetime) -> tuple[dict, dict]:
+    h = co.config.house
+    form = recipes.effective_form(a, h)
+    names = _names_for(co, ctx, rows)
+    old = a.replaces[0].name if a.replaces else ""
+    line = _line(a, form, rows, names)
+    ran, today_n = _last_ran(co, a, now, ctx.tz)
+    recipe = recipes.RECIPES[a.recipe.id].name if a.recipe is not None and a.recipe.id in recipes.RECIPES else "Your own steps"
+    card = {"id": a.id, "name": a.name, "recipe": recipe, "on": a.enabled, "old": old, "line": line,
+            "running": False, "live": "", "live_sub": "", "spark": "", "map": [], "quick": [], "short": "Off"}
+    live: dict[str, Any] = {"running": False, "state": None, "word": None, "dot": "on", "extra": {}}
+    if a.enabled:
+        live = _live_of(co, a, rows, run, ctx, now, form)
+        short = live["short"] if live["live"] not in ("", "Off") or live["running"] else ""
+        card.update(running=live["running"], live=live["live"], live_sub=live["live_sub"], spark=live["spark"],
+                    spark_aria=live["spark_aria"], short=short or ran,
+                    quick=_quick(a, form, names))
+        foot = ran or "Not run yet"
+        if today_n and a.recipe is not None and a.recipe.id in ("staircase", "wall_switch"):
+            foot += f" · {today_n} {'times' if a.recipe.id == 'staircase' else 'presses'} today"
+        card["foot"] = foot
+        if a.recipe is not None and a.recipe.id == "wall_switch":
+            card["map"] = [{"pos": p, "act": t} for p, t in wall_switch.map(form, names)]
+    else:
+        card["foot"] = (f"Off · the old automation “{old}” still runs until this is switched on" if old else "Off")
+        if old:
+            card["line"] = line + [{"text": f" · replaces the old ‘{old}’", "cls": ""}]
+    return card, live
+
+
+# --- problems ---------------------------------------------------------------------------
+
+def _problems(co, now: datetime, ctx, autos) -> list[dict]:
+    found = problems.evaluate(
+        autos, co.rows_of, co.runtime.runs, ctx.states, now, ctx.names, co.buttons_heard is not False,
+        co.known(), house=co.config.house, failed=co.failed, cover_ids=co.config.cover_ids)
+    by_id = {a.id: a.name for a in autos}
+    return [{"key": p.key, "severity": p.severity, "title": p.title, "detail": p.detail,
+             "automation_id": p.automation_id, "automation": by_id.get(p.automation_id or "", ""),
+             "since": p.since.isoformat() if p.since else None} for p in found]
+
+
+# --- relations --------------------------------------------------------------------------
+
+def _node(cls: str, name: str, sub: str) -> dict:
+    return {"cls": f"node {cls}", "name": name, "sub": sub}
+
+
+def _chip(name: str, fan: bool = False) -> dict:
+    return {"cls": "chip fn" if fan else "chip lt", "name": name}
+
+
+def _lane(a: Automation, form: Mapping, names: Mapping[str, str], room: str, h: HouseSettings) -> dict | None:
+    if a.recipe is None:
+        return None
+    n = lambda e: names.get(e) or e  # noqa: E731
+    r = a.recipe.id
+    srcs: list[dict] = []
+    outs: list[dict] = []
+    if r == "staircase":
+        far = form.get("bottom_distance") and form.get("max_m")
+        srcs = [_node("sensor", n(form["bottom"]), f"within {_g(form['max_m'])} m" if far else "presence"),
+                _node("sensor", n(form["top"]), "presence")]
+        block, sub = "Direction", f"evening and night · {_g(form['window_s'])} s"
+        outs = [_chip(n(e)) for e in form.get("lights") or ()] + [_chip(f"{n(e)} · going down") for e in form.get("down_lights") or ()]
+    elif r == "motion_light":
+        srcs = [_node("sensor", n(e), "presence") for e in form.get("sensors") or ()]
+        block, sub = "Presence light", f"off when nobody for {sentence.num(form['off_after_s'], 's')}"
+        seen: list[str] = []
+        for p in (form.get("lights") or {}).values():
+            for e in [*(p.get("regular") or ()), *(p.get("dimmable") or ())]:
+                if e not in seen:
+                    seen.append(e)
+        outs = [_chip(n(e)) for e in seen]
+    elif r == "fan":
+        if form.get("humidity"):
+            srcs = [_node("sensor", n(form["humidity"]), "humidity")]
+            block = "Humidity baseline"
+            sub = (f"+{_g(form['auto_rise_by'])} % in {_g(form['auto_within_s'] / 60)} min · back to "
+                   f"+{_g(form['margin'])} % or {_g(form['max_s'] / 60)} min")
+        else:
+            srcs = [_node("event", n(form["light"]), "turns off")] if form.get("light") else []
+            block, sub = "Clear the air", f"{_g(form['after_s'] / 60)} min after the light goes off"
+        outs = [_chip(n(form["fan"]), True)] if form.get("fan") else []
+    elif r == "wall_switch":
+        srcs = [_node("button", wall_switch.switch_name(form, names),
+                      f"{len(form.get('buttons') or {})} buttons · single, double")]
+        block, sub = "Button", "toggle · off · brightness steps"
+        seen = []
+        for clicks in (form.get("buttons") or {}).values():
+            for click in (clicks or {}).values():
+                for e in [*(click or {}).get("targets", ()), *([click["light"]] if (click or {}).get("light") else [])]:
+                    if e not in seen:
+                        seen.append(e)
+        outs = [_chip(n(e)) for e in seen]
+    else:
+        return None
+    return {"room": f"{room} · {a.name}", "srcs": srcs, "block": block, "sub": sub, "outs": outs, "open": a.id}
+
+
+# --- the page --------------------------------------------------------------------------
+
+def build_data(co, now: datetime) -> dict:
+    """Everything the page's Now and Automations screens read."""
+    ctx = co.ctx(now)
+    autos = list(co.config.automations.values())
+    runs = co.runtime.runs
+    rooms: dict[str, dict] = {}
+    now_rows: list[dict] = []
+    relations: list[dict] = []
+    for a in autos:
+        actx = co.ctx(now, a)
+        rows = co.rows_of(a)
+        card, live = _card(co, a, rows, runs.get(a.id), actx, now)
+        room = co.area_name(a)
+        g = rooms.setdefault(room, {"room": room, "state": "", "cards": [], "_words": []})
+        g["cards"].append(card)
+        if live["word"]:
+            g["_words"].append(live["word"])
+        if a.enabled and live["state"]:
+            now_rows.append({"id": a.id, "name": a.name, "room": room, "state": live["state"], "dot": live["dot"]})
+        if a.enabled and (lane := _lane(a, recipes.effective_form(a, co.config.house), _names_for(co, actx, rows), room,
+                                        co.config.house)):
+            relations.append(lane)
+    areas = []
+    for room, g in sorted(rooms.items(), key=lambda kv: kv[0] == "House"):
+        g["state"] = " · ".join(g.pop("_words")) or ("not about a room" if room == "House" else "")
+        areas.append(g)
+    period, until = _period_until(co, now, ctx)
+    waiting = sum(1 for a in autos if a.enabled)
+    rest = (f"{waiting} automation{'s are' if waiting != 1 else ' is'} waiting" if waiting
+            else "No automation is switched on")
+    tz = ctx.tz
+    day_start = _day_start(now, tz)
+    today, today_line = _today(co, now, tz, day_start)
+    return {
+        "period_word": f"{period.capitalize()} · until {until}",
+        "problems": _problems(co, now, ctx, autos),
+        "now_rows": now_rows,
+        "nothing_line": f"{_NOTHING} {rest} · {period} until {until}." if not now_rows else "",
+        "today": today,
+        "today_line": today_line,
+        "areas": areas,
+        "running_count": sum(c["running"] for g in areas for c in g["cards"]),
+        "relations": relations,
+        "day_line": day_line_view(co.config.house, co.sun_for, now, tz),
+    }
+
+
+def _today(co, now: datetime, tz, day_start: datetime):
+    entries = co.history.entries(day_start, now + timedelta(days=1))
+    return today_key(entries, now, tz)
+
+
+# --- Settings' time of day ------------------------------------------------------------------
+
+def day_line_view(house: HouseSettings, sun_for, now: datetime, tz=None) -> dict:
+    """The day as a bar: each period's span in percent of the local day, the sun's times, the words."""
+    tz = tz or now.tzinfo or timezone.utc
+    spans = periods.day_line(now, _starts(house), sun_for, tz)
+    lo, hi = spans[0].start, spans[-1].end
+    total = (hi - lo).total_seconds()
+    pct = lambda t: round((t - lo).total_seconds() / total * 100, 1)  # noqa: E731
+    clock = lambda t: t.astimezone(tz).strftime("%H:%M")  # noqa: E731
+    out, parts, aria = [], [], []
+    for i, s in enumerate(spans):
+        first, last = i == 0, i == len(spans) - 1
+        if first and not last:
+            when, said = f"until {clock(s.end)}", f"until {clock(s.end)}"
+        elif last and not first:
+            when, said = f"from {clock(s.start)}", f"from {clock(s.start)}"
+        elif first and last:
+            when = said = "all day"
+        else:
+            when, said = f"{clock(s.start)}–{clock(s.end)}", f"{clock(s.start)} to {clock(s.end)}"
+        out.append({"period": s.period, "from": clock(s.start), "to": "24:00" if last else clock(s.end),
+                    "left": pct(s.start), "width": round(pct(s.end) - pct(s.start), 1)})
+        parts.append({"name": s.period.capitalize(), "when": when})
+        aria.append(f"{s.period} {said}")
+    sun = sun_for(now.astimezone(tz).date())
+    return {"day": "Today", "sun": f"sunrise {clock(sun.sunrise)} · sunset {clock(sun.sunset)}", "spans": out,
+            "now_pct": min(max(pct(now), 0), 100), "parts": parts,
+            "aria": ", ".join(aria[:1] + [x for x in aria[1:]]).capitalize(),
+            "text": " · ".join(f"{p['name']} {p['when']}" for p in parts)}
+
+
+# --- One automation ------------------------------------------------------------------------
+
+def _kw(kind: str) -> tuple[str, str]:
+    return {"when": ("WHEN", "when"), "if": ("IF", "if"), "then": ("THEN", "then"), "block": ("BLOCK", "blk")}[kind]
+
+
+def _step(kw: str, cls: str, parts, note: str = "", ind: bool = False) -> dict:
+    return {"kw": kw, "kw_cls": f"kw {cls}", "parts": _parts(parts), "note": note, "ind": ind}
+
+
+def _pct_chip(v) -> sentence.Part:
+    return C(f"{_g(v)} %", "num")
+
+
+def _staircase_steps(form: Mapping, names: Mapping[str, str], rows) -> list[dict]:
+    """The Steps screen's staircase rows, in the canvas's words."""
+    n = lambda e: names.get(e) or e  # noqa: E731
+    lights = [C(n(e), "lt") for e in form.get("lights") or ()]
+    off, one = C(sentence._secs(form["off_after_s"]), "num"), C(sentence._secs(form["one_end_s"]), "num")
+    down = form.get("down_lights") or ()
+    by_id = {r.id: r for r in rows}
+    steps = [
+        _step("WHEN", "when", sentence.row_parts(by_id["stairs.when"], names)),
+        _step("IF", "if", sentence.row_parts(by_id["stairs.if"], names)),
+        _step("THEN", "then", [*lights, W("on at"), _pct_chip(form["evening_pct"]), W("evening,"),
+                               _pct_chip(form["night_pct"]), W("night")]),
+        _step("BLOCK", "blk", [sentence.B("Direction"), W("— bottom then top within"),
+                               C(sentence._secs(form["window_s"]), "num"), W("is up, the other way down")],
+              "Remembers which end saw someone first, through a restart. Every trip shows in Trips."),
+        _step("up", "br", [W("then"), *lights, W("off after"), off], ind=True),
+    ]
+    if down:
+        keep = ([W("· longer while"), C(n(form["keep_on_while"]), "sn"), W("sees someone · stairs off after")]
+                if form.get("keep_on_while") else [W("· stairs off after")])
+        steps.append(_step("down", "br", [W("then"), *(C(n(e), "lt") for e in down), W("on at"),
+                                          _pct_chip(form["down_evening_pct"]), _pct_chip(form["down_night_pct"]),
+                                          W("for"), C(sentence._secs(form["down_for_s"]), "num"), *keep, off], ind=True))
+    else:
+        steps.append(_step("down", "br", [W("then"), *lights, W("off after"), off], ind=True))
+    steps.append(_step("one end", "br", [W("then"), *lights, W("off after"), one], ind=True))
+    return steps
+
+
+def _steps(a: Automation, form: Mapping, rows, names) -> list[dict]:
+    if a.recipe is not None and a.recipe.id == "staircase":
+        return _staircase_steps(form, names, rows)
+    out: list[dict] = []
+    for r in rows:
+        kw, cls = _kw(r.kind)
+        parts = sentence.row_parts(r, names)
+        if r.kind == "when" and any(t.kind == "ha_start" and t.wait_min is not None for t in r.triggers):
+            wait = next(t.wait_min for t in r.triggers if t.kind == "ha_start" and t.wait_min is not None)
+            parts += [W("· wait"), C(sentence.num(wait, "min"), "num")]
+        out.append(_step(kw, cls, parts))
+        for outcome, sub in r.branches.items():
+            for child in sub:
+                lead = [W("then")] if child.kind == "then" else []
+                out.append(_step(outcome.replace("_", " "), "br", [*lead, *sentence.row_parts(child, names)], ind=True))
+    return out
+
+
+def _follows_house(a: Automation, f: recipes.Field) -> bool:
+    if f.house_key is None or a.recipe is None or a.recipe.form.get(f.key) is not None:
+        return False
+    key, _, sub = f.house_key.partition(".")
+    own = a.overrides.get(key)
+    return not (isinstance(own, Mapping) and own.get(sub) is not None) if sub else key not in own_keys(a.overrides)
+
+
+def _log(co, a: Automation, now: datetime, tz, limit: int = 8) -> list[dict]:
+    entries = sorted((e for e in co.history.entries(now - timedelta(days=14), now + timedelta(days=1), a.id) if e.key),
+                     key=lambda e: e.at, reverse=True)[:limit]
+    return [{"t": (lambda w: w[:1].upper() + w[1:])(_when(e.at, now, tz)), "what": e.what, "why": e.why} for e in entries]
+
+
+def _chart(extra: Mapping, now: datetime, tz, started: str | None) -> dict | None:
+    samples = extra.get("samples")
+    if not samples:
+        return None
+    base, margin = extra["baseline"], extra["margin"]
+    points, _ = _spark(samples, base, margin, now)
+    scale = _BAR / max(margin, 1)
+    start = now - timedelta(seconds=LOOK_BACK_S)
+    hi = max(s.value for s in samples)
+    on = datetime.fromisoformat(started) if started else None
+    fan_left = round(min(max((on - start).total_seconds() / LOOK_BACK_S * 100, 0), 100), 1) if on else None
+    x = [{"left": 0, "text": f"{start.astimezone(tz):%H:%M}"}]
+    if fan_left is not None:
+        x.append({"left": fan_left, "text": f"fan on {on.astimezone(tz):%H:%M}"})
+    x.append({"left": 90, "text": f"now {now.astimezone(tz):%H:%M}"})
+    return {"points": points, "base_y": _BASE_Y, "off_y": _OFF_Y, "baseline": base, "off_at": base + margin,
+            "y_labels": [{"top": t, "text": _g(round(base + (_BASE_Y - t) / scale))} for t in (0, 50, 100)],
+            "x": x, "fan_left": fan_left,
+            "aria": (f"Humidity over the last 35 minutes: {_g(base)} % before, up to {_g(hi)} %, now "
+                     f"{_g(samples[-1].value)} %; the fan goes off at {_g(base + margin)} %")}
+
+
+def _trip_view(co, a: Automation, mem: Mapping, form: Mapping, ctx, now: datetime) -> dict:
+    tz = ctx.tz
+    day = co.history.trips(a.id, now - timedelta(hours=24), now + timedelta(days=1))
+    window = form["window_s"]
+    last = None
+    if mem.get("last") and mem["last"].get("dir") in ("up", "down"):
+        t = mem["last"]
+        at = datetime.fromisoformat(t["at"])
+        first, second = (("top", "bottom") if t["dir"] == "down" else ("bottom", "top"))
+        sensor = {"top": form.get("top"), "bottom": form.get("bottom")}
+        last = {"dir": t["dir"], "s": t.get("s"), "m": t.get("m"),
+                "first": {"end": first, "name": ctx.names.get(sensor[first]) or sensor[first],
+                          "at": f"{at.astimezone(tz):%H:%M:%S}"},
+                "second": {"end": second, "name": ctx.names.get(sensor[second]) or sensor[second],
+                           "at": f"{(at + timedelta(seconds=t.get('s') or 0)).astimezone(tz):%H:%M:%S}"}}
+    return {"last": last, "dots": trips.dots(day, window), "rows": trips.rows(day, tz),
+            "summary": trips.summary(day, now, 24), "calibration": trips.calibration_line(day, window, form.get("max_m")),
+            "window_s": window}
+
+
+def _stair_facts(co, a, form, ctx, now, live) -> list[dict]:
+    period, until = _period_until(co, now, ctx)
+    tz = ctx.tz
+    day = co.history.trips(a.id, _day_start(now, tz), now + timedelta(days=1))
+    real = [t for t in day if not t.get("ignored")]
+    up, down = sum(t["dir"] == "up" for t in real), sum(t["dir"] == "down" for t in real)
+    ignored = sum(1 for t in day if t.get("ignored"))
+    n = lambda e: ctx.names.get(e) or e  # noqa: E731
+    facts = [{"k": "Time of day", "v": f"{period.capitalize()} · until {until}"}]
+    if period in ("evening", "night"):
+        facts.append({"k": " · ".join(n(e) for e in form.get("lights") or ()), "v": f"{form[f'{period}_pct']} %"})
+        if form.get("down_lights"):
+            facts.append({"k": " · ".join(n(e) for e in form["down_lights"]), "v": f"{form[f'down_{period}_pct']} %"})
+    if form.get("keep_on_while"):
+        r = ctx.states.get(form["keep_on_while"])
+        facts.append({"k": n(form["keep_on_while"]),
+                      "v": "someone · keeping it on" if r is not None and r.state == "on" else "nobody · not keeping it on"})
+    facts.append({"k": "Today", "v": f"{up} up · {down} down" + (f" · {ignored} walk-pasts ignored" if ignored else "")})
+    return facts
+
+
+def automation_detail(co, automation_id: str, now: datetime) -> dict:
+    """One automation's screens: its sentence, what it is doing, its Steps and its form. Raises
+    KeyError for an unknown id."""
+    a = co.config.automations[automation_id]
+    h = co.config.house
+    ctx = co.ctx(now, a)
+    rows = co.rows_of(a)
+    form = recipes.effective_form(a, h)
+    names = _names_for(co, ctx, rows)
+    run = co.runtime.runs.get(a.id)
+    live = _live_of(co, a, rows, run, ctx, now, form) if a.enabled else {"hero": "Off", "hero_sub": "", "hero_cls": "",
+                                                                        "facts": [], "extra": {}, "running": False}
+    if a.recipe is not None and a.recipe.id in recipes.RECIPES:
+        does = _parts(recipes.RECIPES[a.recipe.id].describe(form, names))
+        fields = [{"key": f.key, "kind": f.kind, "default": f.default, "house_key": f.house_key}
+                  for f in recipes.RECIPES[a.recipe.id].fields]
+        note = recipes.recipe_note(a.recipe.id)
+    else:
+        does, fields, note = _parts(sentence.generic(a, rows, names)[0]), [], ""
+    mem_of = lambda rid: dict(run.memory.get(rid, {})) if run is not None else {}  # noqa: E731
+    facts, trip, cdown, chart = live["facts"], None, None, None
+    if a.recipe is not None and a.recipe.id == "staircase":
+        trip = _trip_view(co, a, mem_of("stairs.direction"), form, ctx, now)
+        facts = _stair_facts(co, a, form, ctx, now, live)
+    extra = live.get("extra") or {}
+    if extra.get("samples"):
+        chart = _chart(extra, now, ctx.tz, extra.get("started"))
+    if extra.get("clear", {}).get("ends"):
+        ends = datetime.fromisoformat(extra["clear"]["ends"])
+        total = form["after_s"] / 60
+        left = max(0, -(-int((ends - now).total_seconds()) // 60))
+        gone = max(0, min(total, total - left))
+        cdown = {"total_min": total, "left_min": left, "gone_min": gone, "pct": round(gone / total * 100, 1),
+                 "aria": f"{_g(gone)} of {_g(total)} minutes gone"}
+    return {
+        "id": a.id, "name": a.name, "room": co.area_name(a), "on": a.enabled,
+        "does": does, "hero": live["hero"], "hero_sub": live["hero_sub"], "hero_cls": live["hero_cls"],
+        "facts": facts, "log": _log(co, a, now, ctx.tz), "chart": chart, "trip": trip, "cdown": cdown,
+        "steps": _steps(a, form, rows, names), "recipe_note": note, "form": form, "fields": fields,
+        "house_from": [f.key for f in recipes.RECIPES[a.recipe.id].fields if _follows_house(a, f)]
+        if a.recipe is not None and a.recipe.id in recipes.RECIPES else [],
+    }

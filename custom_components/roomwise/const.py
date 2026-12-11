@@ -11,7 +11,7 @@ PAGE_MODULE_URL = f"/{DOMAIN}/frontend/roomwise-page.js?v={VERSION}"
 # its own task; tests/test_purity.py checks the ones that exist.
 PURE_MODULES: tuple[str, ...] = (
     "periods", "house", "model", "engine", "timed", "holds", "origin", "activity",
-    "sentence", "trips", "problems", "importer",
+    "sentence", "trips", "problems", "importer", "view",
     "blocks.base", "blocks.presence", "blocks.pause", "blocks.gates", "blocks.direction",
     "blocks.humidity", "blocks.countdown", "blocks.fan", "blocks.button", "blocks.steps",
     "blocks.appliance", "blocks.recovery", "blocks.watchdog", "blocks.basic",
