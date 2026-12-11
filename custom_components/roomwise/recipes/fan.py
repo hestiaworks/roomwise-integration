@@ -38,8 +38,8 @@ FIELDS = (
     Field("auto_within_s", "seconds", 600),
     Field("auto_level", "percent", 75),
     Field("margin", "percent", 5),
-    Field("after_s", "seconds", 900),
-    Field("max_s", "seconds", 3600),
+    Field("after_s", "seconds", 900, least=1),
+    Field("max_s", "seconds", 3600, least=1),
     Field("handover_by", "percent", None),          # None: the automatic rise's
     Field("handover_within_s", "seconds", None),
     Field("start_event", "trigger", None),          # None: the light turns off

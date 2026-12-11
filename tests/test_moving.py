@@ -213,3 +213,32 @@ async def test_reload_keeps_watching(hass, rw):
     rw = await reload(hass)
     await set_state(hass, OLD, "on")
     assert rw.config.automations[PANTRY].paused_reason == "old_on"
+
+
+async def test_a_switch_off_waits_for_a_switch_on_in_flight(hass, rw):
+    """Final review I2 (Task 14's carry): one switch-on or switch-off of an automation at a time, so
+    a switch-off can't land in the middle of a switch-on turning the old one off."""
+    import asyncio
+
+    gate = asyncio.Event()
+    seen: list[str] = []
+
+    async def slow_turn_off(call: ServiceCall) -> None:
+        seen.append("old off")
+        await gate.wait()
+        hass.states.async_set(OLD, "off", {"friendly_name": "Pantry Light"})
+
+    hass.services.async_register("automation", "turn_off", slow_turn_off)
+    async def settle() -> None:  # the clock is frozen: let the tasks run as far as they can
+        for _ in range(20):
+            await asyncio.sleep(0)
+
+    on = hass.async_create_task(async_enable(hass, rw.coordinator, PANTRY, turn_old_off=True))
+    await settle()
+    off = hass.async_create_task(async_disable(hass, rw.coordinator, PANTRY, turn_old_on=False))
+    await settle()
+    assert seen == ["old off"] and not off.done()
+    gate.set()
+    await on
+    await off
+    assert not rw.config.automations[PANTRY].enabled   # the switch-off came last, as it was asked

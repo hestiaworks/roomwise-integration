@@ -211,8 +211,9 @@ async def test_quick_sets_one_value_at_once(hass, rw_two_motion_lights, hass_ws_
     ws = await hass_ws_client(hass)
     r = await ask(ws, {"type": "roomwise/automation/quick", "automation_id": "toilet_light", "field": "brightness.night", "value": 15})
     assert r["result"] == {"ok": True}
-    assert rw_two_motion_lights.config.automations["toilet_light"].recipe.form["brightness"] == {
-        "day": 70, "evening": 30, "night": 15}
+    # the night only, kept as its own setting: day and evening still follow Settings (I3)
+    a = rw_two_motion_lights.config.automations["toilet_light"]
+    assert a.recipe.form["brightness"] is None and dict(a.overrides) == {"brightness": {"night": 15}}
 
 
 async def test_quick_in_minutes_stores_seconds(hass, rw, hass_ws_client):
@@ -255,6 +256,7 @@ OWN_ROWS = [Row("w", "when", triggers=(Trigger("state", entity="binary_sensor.to
 
 
 async def test_create_your_own_steps(hass, rw_two_motion_lights, hass_ws_client):
+    ar.async_get(hass).async_create("Toilet")
     ws = await hass_ws_client(hass)
     r = await ask(ws, {"type": "roomwise/automation/create", "rows": [row_to_dict(x) for x in OWN_ROWS],
                        "area_id": "toilet", "name": "Toilet own"})
@@ -485,3 +487,62 @@ async def test_switch_listen_pushes_each_press(hass, rw_switch, z2m_switch, hass
     ev = await recv(ws)
     assert ev["type"] == "event" and ev["event"]["button"] == "Top left" and ev["event"]["click"] == "double"
     assert ev["event"]["at"]
+
+
+# --- the final review: nothing that can't run is stored (C1), quick bounds (M2) -------------------
+
+async def test_save_refuses_a_wrong_typed_form_value_and_stores_nothing(hass, rw_stairs, hass_ws_client):
+    """A cleared number box sends "": refused by its field, the stored form unchanged."""
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": STAIRS.id, "form": {"off_after_s": "10"}})
+    assert r["result"] == {"errors": {"off_after_s": "Has to be a number."}}
+    assert rw_stairs.config.automations[STAIRS.id].recipe.form["off_after_s"] == 10
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": STAIRS.id,
+                       "form": {"lights": "light.a", "top": 5, "window_s": 0}})
+    assert r["result"] == {"errors": {"lights": "Pick them from the list.", "top": "Pick one from the list.",
+                                      "window_s": "Can't be less than 1."}}
+
+
+async def test_save_drops_keys_the_recipe_has_not(hass, rw_stairs, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": STAIRS.id, "form": {"window_s": 35, "nope": 1}})
+    assert r["result"] == {"ok": True}
+    form = rw_stairs.config.automations[STAIRS.id].recipe.form
+    assert form["window_s"] == 35 and "nope" not in form
+
+
+async def test_create_refuses_a_wrong_typed_form_value(hass, rw, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/create", "recipe": "fan", "form": {"after_s": True}, "name": "Fan"})
+    assert r["result"] == {"errors": {"after_s": "Has to be a number."}}
+    assert "fan" not in rw.config.automations
+
+
+BAD_PRESENCE = [{"id": "w", "kind": "when", "triggers": [{"kind": "state", "entity": "binary_sensor.toilet", "to": "on"}]},
+                {"id": "p", "kind": "block", "block": "presence_light", "settings": {"sensors": 5}}]
+
+
+async def test_rows_whose_block_can_not_run_are_refused(hass, rw_two_motion_lights, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": "toilet_light", "rows": BAD_PRESENCE})
+    assert list(r["result"]["errors"]) == ["p"]
+    assert r["result"]["errors"]["p"].startswith("This step can't run as set")
+    assert rw_two_motion_lights.config.automations["toilet_light"].recipe is not None
+    r = await ask(ws, {"type": "roomwise/automation/create", "rows": BAD_PRESENCE, "name": "Mine"})
+    assert list(r["result"]["errors"]) == ["p"] and "mine" not in rw_two_motion_lights.config.automations
+
+
+async def test_a_trigger_entity_that_is_a_list_is_a_row_error(hass, rw_two_motion_lights, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    rows = [{"id": "w", "kind": "when", "triggers": [{"kind": "state", "entity": ["binary_sensor.toilet"], "to": "on"}]},
+            {"id": "t", "kind": "then", "action": {"kind": "light_on", "targets": ["light.a"]}}]
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": "toilet_light", "rows": rows})
+    assert list(r["result"]["errors"]) == ["w"]
+
+
+async def test_quick_refuses_true_zero_and_out_of_range(hass, rw_stairs, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    for field, value in (("window_s", True), ("window_s", 0), ("night_pct", 101)):
+        r = await ask(ws, {"type": "roomwise/automation/quick", "automation_id": STAIRS.id, "field": field, "value": value})
+        assert "errors" in r.get("result", {}) or r["success"] is False, (field, value)
+    assert rw_stairs.config.automations[STAIRS.id].recipe.form["window_s"] == 30

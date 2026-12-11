@@ -318,6 +318,23 @@ def _line(a: Automation, form: Mapping, rows, names) -> list[dict]:
     return sentence.line(text)
 
 
+CANT_RUN = "can’t run as set up — open its Settings"
+
+
+def _bare_card(a: Automation) -> dict:
+    recipe = recipes.RECIPES[a.recipe.id].name if a.recipe is not None and a.recipe.id in recipes.RECIPES else "Your own steps"
+    return {"id": a.id, "name": a.name, "recipe": recipe, "recipe_id": a.recipe.id if a.recipe is not None else None,
+            "on": a.enabled, "old": a.replaces[0].name if a.replaces else "", "line": [], "running": False,
+            "held": False, "live": "", "live_sub": "", "live_cls": "", "spark": "", "map": [], "quick": [],
+            "short": "Off", "foot": "Off"}
+
+
+def _broken_card(a: Automation) -> dict:
+    """The card of an automation whose data can't be made: the others are still drawn."""
+    return {**_bare_card(a), "line": [{"text": f"It {CANT_RUN}.", "cls": ""}], "short": "",
+            "foot": "Can’t run as set up"}
+
+
 def _card(co, a: Automation, rows, run, ctx, now: datetime) -> tuple[dict, dict]:
     h = co.config.house
     form = recipes.effective_form(a, h)
@@ -325,10 +342,7 @@ def _card(co, a: Automation, rows, run, ctx, now: datetime) -> tuple[dict, dict]
     old = a.replaces[0].name if a.replaces else ""
     line = _line(a, form, rows, names)
     ran, today_n = _last_ran(co, a, now, ctx.tz)
-    recipe = recipes.RECIPES[a.recipe.id].name if a.recipe is not None and a.recipe.id in recipes.RECIPES else "Your own steps"
-    card = {"id": a.id, "name": a.name, "recipe": recipe, "recipe_id": a.recipe.id if a.recipe is not None else None,
-            "on": a.enabled, "old": old, "line": line, "running": False, "held": False, "live": "", "live_sub": "",
-            "live_cls": "", "spark": "", "map": [], "quick": [], "short": "Off"}
+    card = {**_bare_card(a), "line": line}
     live: dict[str, Any] = {"running": False, "held": False, "state": None, "word": None, "dot": "on", "extra": {}}
     if a.enabled:
         live = _live_of(co, a, rows, run, ctx, now, form)
@@ -356,7 +370,8 @@ def _card(co, a: Automation, rows, run, ctx, now: datetime) -> tuple[dict, dict]
 def _problems(co, now: datetime, ctx, autos) -> list[dict]:
     found = problems.evaluate(
         autos, co.rows_of, co.runtime.runs, ctx.states, now, ctx.names, co.buttons_heard is not False,
-        co.known(), house=co.config.house, failed=co.failed, cover_ids=co.config.cover_ids)
+        co.known(), house=co.config.house, failed=co.failed, cover_ids=co.config.cover_ids,
+        broken=getattr(co, "broken", None))
     by_id = {a.id: a.name for a in autos}
     return [{"key": p.key, "severity": p.severity, "title": p.title, "detail": p.detail,
              "automation_id": p.automation_id, "automation": by_id.get(p.automation_id or "", ""),
@@ -466,11 +481,17 @@ def build_data(co, now: datetime) -> dict:
     now_rows: list[dict] = []
     relations: list[dict] = []
     for a in autos:
-        actx = co.ctx(now, a)
-        rows = co.rows_of(a)
-        card, live = _card(co, a, rows, runs.get(a.id), actx, now)
         room = co.area_name(a)
         g = rooms.setdefault(room, {"room": room, "state": "", "cards": [], "_words": [], "_idle": []})
+        try:  # each on its own: one that can't be drawn gets an error line, the others are drawn
+            actx = co.ctx(now, a)
+            rows = co.rows_of(a)
+            card, live = _card(co, a, rows, runs.get(a.id), actx, now)
+            lane = _lane(a, recipes.effective_form(a, co.config.house), names_for(co, actx, rows), room,
+                         co.config.house, rows) if a.enabled else None
+        except Exception:  # noqa: BLE001
+            g["cards"].append(_broken_card(a))
+            continue
         g["cards"].append(card)
         if live["word"]:
             g["_words"].append(live["word"])
@@ -478,8 +499,7 @@ def build_data(co, now: datetime) -> dict:
             g["_idle"].append(live["idle"])
         if a.enabled and live["state"]:
             now_rows.append({"id": a.id, "name": a.name, "room": room, "state": live["state"], "dot": live["dot"]})
-        if a.enabled and (lane := _lane(a, recipes.effective_form(a, co.config.house), names_for(co, actx, rows), room,
-                                        co.config.house, rows)):
+        if lane:
             relations.append(lane)
     areas = []
     for room, g in sorted(rooms.items(), key=lambda kv: kv[0] == "House"):

@@ -1,7 +1,11 @@
 """The coordinator: runs, holds, own changes, restart catch-up, saving, notify targets."""
 
+from dataclasses import replace
+
 import pytest
 from homeassistant.core import Context
+
+from custom_components.roomwise.model import Automation, Row, Trigger
 
 from .blocktest import T0, m, s
 from .conftest import (
@@ -298,3 +302,81 @@ async def test_page_data_is_built_at_start_and_on_every_change(hass, rw, caplog)
     await set_state(hass, "binary_sensor.a", "on")
     assert seen and "building the page" not in caplog.text
     assert rw.coordinator.data["areas"][0]["cards"][0]["id"] == "echo_auto"
+
+
+async def test_a_stored_automation_that_can_not_run_does_not_stop_the_others(hass, hass_storage, freezer, caplog):
+    """A bad form on disk (from before the checks, or a hand edit): set-up still succeeds, the
+    others run, and the bad one is a Problem to open."""
+    from custom_components.roomwise.recipes import new_from_recipe
+
+    bad = replace(new_from_recipe("staircase", None, {"bottom": "binary_sensor.b", "lights": ["light.b"],
+                                                      "off_after_s": "10"}, "Stairs"), enabled=True)
+    own = Automation("own", "Own", enabled=True, rows=(
+        Row("w", "when", triggers=(Trigger("state", entity="binary_sensor.c", to="on"),)),
+        Row("p", "block", block="presence_light", settings={"sensors": 5})))
+    config_storage(hass_storage, echo_automation(), bad, own)
+    freezer.move_to(T0)
+    rt = await start(hass)
+    assert rt is not None and rt.coordinator.config.automations.keys() == {"echo_auto", "stairs", "own"}
+    await set_state(hass, "binary_sensor.a", "on")
+    assert rt.coordinator.runtime.runs["echo_auto"].memory   # the good one still runs
+    titles = [p["title"] for p in rt.coordinator.data["problems"]]
+    assert "Stairs can’t run as set up — open its Settings" in titles
+    assert "Own can’t run as set up — open its Settings" in titles
+    cards = {c["id"] for g in rt.coordinator.data["areas"] for c in g["cards"]}
+    assert cards == {"echo_auto", "stairs", "own"}
+
+
+async def test_a_page_save_never_undoes_a_switch_off_that_finished_meanwhile(hass, rw):
+    """Final review I2: a save built from the automation as it was before a switch-off (or a
+    pause by its old one) keeps the stored on/off."""
+    stale = rw.config.automations["echo_auto"]
+    await rw.coordinator.async_switch_off("echo_auto", paused_reason="old_on")
+    await rw.coordinator.async_put_automation(replace(stale, name="Echo 2"), keep_switch=True)
+    a = rw.config.automations["echo_auto"]
+    assert (a.name, a.enabled, a.paused_reason) == ("Echo 2", False, "old_on")
+
+
+async def test_a_save_that_drops_a_row_lets_go_of_what_it_held(hass, rw):
+    """Final review I7: the row that held the light and timed its off is gone: its hold, timer
+    and memory go too, as a switch-off and on would leave them."""
+    await set_state(hass, "binary_sensor.a", "on")
+    assert rw.coordinator.holds.holders("light.a") == ("echo_auto",)
+    assert rw.coordinator.runtime.runs["echo_auto"].timers
+    a = rw.config.automations["echo_auto"]
+    rows = (a.rows[0], Row("echo2", "block", block="echo"))
+    await rw.coordinator.async_put_automation(replace(a, rows=rows), keep_switch=True)
+    run = rw.coordinator.runtime.runs["echo_auto"]
+    assert rw.coordinator.holds.holders("light.a") == () and run.timers == {} and "echo" not in run.memory
+    assert rw.config.automations["echo_auto"].enabled
+
+
+async def test_the_page_is_told_at_most_twice_a_second_after_runs(hass, rw, freezer):
+    """Final review I1: the page's data is built only when read; runs coming fast reach the page
+    together; a change from the page reaches it at once."""
+    told = []
+    rw.coordinator.async_add_listener(lambda: told.append(1), page=True)
+    for state in ("on", "off", "on", "off"):
+        await set_state(hass, "binary_sensor.a", state)
+    assert told == []
+    freezer.tick(1)
+    await fire_time(hass)
+    assert told == [1]
+    await rw.coordinator.async_set_house(replace(rw.config.house, off_after_s=90))
+    assert told == [1, 1]
+
+
+async def test_one_automation_that_can_not_be_drawn_gets_an_error_card(hass, rw, monkeypatch):
+    from custom_components.roomwise import view
+
+    real = view._card
+
+    def card(co, a, *args):
+        if a.id == "echo_auto":
+            raise RuntimeError("boom")
+        return real(co, a, *args)
+
+    monkeypatch.setattr(view, "_card", card)
+    rw.coordinator._notify()
+    (c,) = [c for g in rw.coordinator.data["areas"] for c in g["cards"]]
+    assert c["id"] == "echo_auto" and c["foot"] == "Can’t run as set up"

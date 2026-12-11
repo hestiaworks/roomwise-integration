@@ -33,11 +33,11 @@ NAME = "Gentle curtains"
 
 FIELDS = (
     Field("covers", "covers", []),
-    Field("open_min", "number", DEFAULTS["open_min"]),
+    Field("open_min", "number", DEFAULTS["open_min"], least=1),
     Field("open_curve", "curve", DEFAULTS["open_curve"]),
-    Field("close_min", "number", DEFAULTS["close_min"]),
+    Field("close_min", "number", DEFAULTS["close_min"], least=1),
     Field("close_curve", "curve", DEFAULTS["close_curve"]),
-    Field("every_s", "number", DEFAULTS["every_s"]),
+    Field("every_s", "number", DEFAULTS["every_s"], least=1),
     Field("min_step", "number", DEFAULTS["min_step"]),
     Field("tilt_gentle", "bool", DEFAULTS["tilt_gentle"]),
     Field("scale", "choice", DEFAULTS["scale"]),

@@ -51,6 +51,7 @@ _LOGGER = logging.getLogger(__name__)
 
 OLD_ON = "old_on"
 OLD_CYCLING = "The old automation is power-cycling the plug — try again in a minute"
+MID_CYCLE = "The plug is mid power-cycle — try again once it is back on"
 
 
 class OldStillOn(Exception):
@@ -190,7 +191,14 @@ def _automation(coordinator: RoomwiseCoordinator, automation_id: str) -> Automat
 
 async def async_enable(hass: HomeAssistant, coordinator: RoomwiseCoordinator, automation_id: str,
                        turn_old_off: bool) -> None:
-    """Switch on; the old ones still on are turned off first (only when `turn_old_off`)."""
+    """Switch on; the old ones still on are turned off first (only when `turn_old_off`). One
+    switch-on, switch-off or delete of an automation at a time."""
+    async with coordinator.moving_lock(automation_id):
+        await _enable(hass, coordinator, automation_id, turn_old_off)
+
+
+async def _enable(hass: HomeAssistant, coordinator: RoomwiseCoordinator, automation_id: str,
+                  turn_old_off: bool) -> None:
     a = _automation(coordinator, automation_id)
     olds = [(r, _kind(r)) for r in a.replaces]
     on = [(r, k) for r, k in olds if k.is_on(hass, r)]
@@ -236,6 +244,12 @@ async def _back_on(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Aut
 async def async_disable(hass: HomeAssistant, coordinator: RoomwiseCoordinator, automation_id: str,
                         turn_old_on: bool) -> None:
     """Switch off: its lights are let go (nothing is turned off); then, if asked, the old ones on."""
+    async with coordinator.moving_lock(automation_id):
+        await _disable(hass, coordinator, automation_id, turn_old_on)
+
+
+async def _disable(hass: HomeAssistant, coordinator: RoomwiseCoordinator, automation_id: str,
+                   turn_old_on: bool) -> None:
     a = _automation(coordinator, automation_id)
     olds = [(r, _kind(r)) for r in a.replaces] if turn_old_on else []  # a kind it can't turn on: refused first
     await coordinator.async_switch_off(automation_id)
@@ -265,7 +279,16 @@ async def async_give_back(hass: HomeAssistant, coordinator, a: Automation) -> No
 async def async_delete(hass: HomeAssistant, coordinator: RoomwiseCoordinator, automation_id: str) -> None:
     """Delete: switched off if on (nothing turned off), forgotten, its gentle cover's entity ids
     given back and the cover itself removed. The old automations it replaces are left as they are."""
+    async with coordinator.moving_lock(automation_id):
+        await _delete(hass, coordinator, automation_id)
+
+
+async def _delete(hass: HomeAssistant, coordinator: RoomwiseCoordinator, automation_id: str) -> None:
     a = _automation(coordinator, automation_id)
+    run = coordinator.runtime.runs.get(automation_id)
+    if run is not None and any((run.memory.get(r.id) or {}).get("in_progress") for r in coordinator.rows_of(a)):
+        # its plug is off: the automation (or, switched off, its plug watch) has to turn it back on
+        raise HomeAssistantError(MID_CYCLE)
     await coordinator.async_remove_automation(automation_id)
     await async_give_back(hass, coordinator, a)
     reg = er.async_get(hass)

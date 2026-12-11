@@ -759,3 +759,37 @@ async def test_a_watched_plug_back_from_unavailable_still_off_is_turned_on_at_on
     hass.states.async_set(PLUG, "off")  # the watch is over: nothing listens any more
     await hass.async_block_till_done()
     assert len(seen) == 7
+
+
+async def test_delete_is_refused_while_the_plug_is_mid_power_cycle(hass, freezer, boiler):
+    """Final review I4: deleting it then would end the watch that turns the plug back on."""
+    import pytest as _pytest
+    from homeassistant.exceptions import HomeAssistantError
+
+    from custom_components.roomwise.moving import MID_CYCLE, async_delete
+
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
+    with _pytest.raises(HomeAssistantError, match=MID_CYCLE):
+        await async_delete(hass, rt.coordinator, aid)
+    assert aid in rt.coordinator.config.automations and rt.coordinator.config.automations[aid].enabled
+    assert seen == [("turn_off", True)]   # nothing done to the plug
+
+
+async def test_a_save_that_drops_the_cycling_row_turns_the_plug_back_on(hass, freezer, boiler):
+    """Final review I7: rows that go mid-cycle get their stop hook (plug back on), and their
+    memory and timers go with them."""
+    from dataclasses import replace as _replace
+
+    from custom_components.roomwise.model import Row as _Row, Trigger as _Trigger, Action as _Action
+
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
+    a = rt.coordinator.config.automations[aid]
+    rows = (_Row("w", "when", triggers=(_Trigger("state", entity=POWER, to="0"),)),
+            _Row("t", "then", action=_Action("turn_on", (PLUG,))))
+    await rt.coordinator.async_put_automation(_replace(a, recipe=None, rows=rows), keep_switch=True)
+    await hass.async_block_till_done()
+    assert [c for c, _ in seen] == ["turn_off", "turn_on"] and hass.states.get(PLUG).state == "on"
+    run_ = rt.coordinator.runtime.runs[aid]
+    assert "recovery.block" not in run_.memory and run_.timers == {}

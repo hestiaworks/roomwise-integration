@@ -36,7 +36,7 @@ from homeassistant.util import dt as dt_util
 from . import activity, moving, recipes, trips, view, zigbee
 from .const import DOMAIN
 from .house import HouseSettings, validate_house
-from .model import Automation, row_from_dict, validate_rows
+from .model import Automation, Replaced, row_from_dict, validate_rows
 from .recipes import wall_switch
 
 ERR_NOT_LOADED = "not_loaded"
@@ -169,10 +169,15 @@ def _and(names: list[str]) -> str:
 @_command({"type": "subscribe"}, is_async=False)
 def ws_subscribe(hass, connection, msg, co) -> None:
     msg_id = msg["id"]
+    last: list[dict] = []
 
     @callback
     def push() -> None:
-        connection.send_event(msg_id, _page(co))
+        page = _page(co)
+        if last and last[0] == page:
+            return  # nothing the page shows has changed
+        last[:] = [page]
+        connection.send_event(msg_id, page)
 
     @callback
     def closed() -> None:
@@ -180,7 +185,7 @@ def ws_subscribe(hass, connection, msg, co) -> None:
             remove_listener()
             connection.send_error(msg_id, ERR_CLOSED, "Roomwise was unloaded")
 
-    remove_listener = co.async_add_listener(push)
+    remove_listener = co.async_add_listener(push, page=True)
     remove_stop = co.async_on_stop(closed)
 
     @callback
@@ -201,8 +206,45 @@ def ws_get(hass, connection, msg, co) -> None:
         connection.send_result(msg["id"], view.automation_detail(co, a.id, dt_util.utcnow()))
 
 
+def _area_error(hass: HomeAssistant, area_id: str | None) -> dict[str, str]:
+    if area_id is None or ar.async_get(hass).async_get_area(area_id) is not None:
+        return {}
+    return {"area_id": "There is no such room in Home Assistant."}
+
+
+def _replaces(hass: HomeAssistant, a: Automation, entity_ids: list[str]) -> tuple[tuple[Replaced, ...], dict[str, str]]:
+    """The old HA automations this one replaces, as picked (what else it replaces — a gentle_cover
+    room — is kept). An old one still on can't be added while this one is on: both would act."""
+    kept = tuple(r for r in a.replaces if r.kind != "automation")
+    had = {r.id: r for r in a.replaces if r.kind == "automation"}
+    out: list[Replaced] = []
+    for eid in dict.fromkeys(entity_ids):
+        state = hass.states.get(eid)
+        if not eid.startswith("automation.") or (state is None and er.async_get(hass).async_get(eid) is None):
+            return (), {"replaces": f"{eid} is not an automation in Home Assistant."}
+        if eid not in had and a.enabled and state is not None and state.state == "on":
+            return (), {"replaces": f"‘{state.name}’ is still on: switch this automation off first, then on with "
+                                    "“turn the old one off”."}
+        out.append(had.get(eid) or Replaced("automation", eid, state.name if state is not None else eid))
+    return (*kept, *out), {}
+
+
+async def _store(connection, msg, co, new: Automation, errors: dict[str, str]) -> bool:
+    """A page save: refused with `{errors}` (nothing stored) if anything about it can't run — the
+    dry run builds, watches and steps it first. Stored under the automation's lock, its on/off and
+    pause as they are then (a switch-on in flight is never undone)."""
+    if not errors:
+        errors = co.check(new)
+    if errors:
+        connection.send_result(msg["id"], {"errors": errors})
+        return False
+    await co.async_put_automation(new, keep_switch=True)
+    return True
+
+
 @_command({"type": "automation/save", vol.Required("automation_id"): str, vol.Exclusive("form", "what"): dict,
-           vol.Exclusive("rows", "what"): [dict], vol.Optional("name"): str, vol.Optional("overrides"): dict})
+           vol.Exclusive("rows", "what"): [dict], vol.Optional("name"): str, vol.Optional("overrides"): dict,
+           vol.Optional("area_id"): vol.Any(str, None), vol.Optional("replaces"): [str]})
 async def ws_save(hass, connection, msg, co) -> None:
     if (a := _automation(connection, msg, co)) is None:
         return
@@ -214,6 +256,13 @@ async def ws_save(hass, connection, msg, co) -> None:
             new = replace(new, name=name)
         else:
             errors["name"] = NO_NAME
+    if "area_id" in msg:
+        errors.update(_area_error(hass, msg["area_id"]))
+        new = replace(new, area_id=msg["area_id"])
+    if "replaces" in msg:
+        replaces, err = _replaces(hass, a, msg["replaces"])
+        errors.update(err)
+        new = replace(new, replaces=replaces) if not err else new
     if "overrides" in msg:
         own = _overrides(msg["overrides"])
         errors.update(validate_house(own))
@@ -222,7 +271,9 @@ async def ws_save(hass, connection, msg, co) -> None:
         if a.recipe is None:
             connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"{a.name} has its own steps, not a form")
             return
-        form, own = _house_values_stay_put(a, {**a.recipe.form, **msg["form"]}, new.overrides)
+        given = recipes.known_fields(a.recipe.id, msg["form"])
+        errors.update(recipes.form_errors(a.recipe.id, given))
+        form, own = _house_values_stay_put(a, {**a.recipe.form, **given}, new.overrides)
         errors.update(_form_errors(a.recipe.id, form))
         new = replace(new, recipe=replace(a.recipe, form=form), overrides=own)
     if "rows" in msg:
@@ -231,11 +282,33 @@ async def ws_save(hass, connection, msg, co) -> None:
         errors.update(_row_errors(rows, co))
         # changing a step keeps the automation's own version and drops the form
         new = replace(new, rows=rows, recipe=None, made_from=a.recipe.id if a.recipe is not None else a.made_from)
-    if errors:
-        connection.send_result(msg["id"], {"errors": errors})
-        return
-    await co.async_put_automation(new)
-    connection.send_result(msg["id"], {"ok": True})
+    if await _store(connection, msg, co, new, errors):
+        connection.send_result(msg["id"], {"ok": True})
+
+
+def _quick_value(a: Automation, q: Mapping, field: str, value: float) -> tuple[Automation | None, str | None]:
+    """The automation with one stepper's value set. A house-linked value it follows the house for
+    (or already sets in its overrides) goes into its overrides, one period at a time; else the form."""
+    key, _, sub = field.partition(".")
+    f = next(x for x in recipes.RECIPES[a.recipe.id].fields if x.key == key)
+    if q["unit"] == "%" and not 1 <= value <= 100:
+        return None, "From 1 to 100 %."
+    if not sub and (err := recipes.form_errors(a.recipe.id, {key: value}).get(key)):
+        return None, err
+    form = dict(a.recipe.form)
+    own = {k: dict(v) if isinstance(v, Mapping) else v for k, v in a.overrides.items()}
+    if f.house_key is not None and form.get(key) is None:
+        hkey, _, hsub = f.house_key.partition(".")
+        hsub = hsub or sub
+        if hsub:
+            own[hkey] = {**(own.get(hkey) or {}), hsub: value}
+        else:
+            own[hkey] = value
+    elif sub:
+        form[key] = {**(form.get(key) or {}), sub: value}
+    else:
+        form[key] = value
+    return replace(a, recipe=replace(a.recipe, form=form), overrides=own), None
 
 
 @_command({"type": "automation/quick", vol.Required("automation_id"): str, vol.Required("field"): str,
@@ -250,27 +323,23 @@ async def ws_quick(hass, connection, msg, co) -> None:
         form = recipes.effective_form(a, co.config.house)
         names = view.names_for(co, co.ctx(dt_util.utcnow(), a), co.rows_of(a))
         steppers = {q["field"]: q for q in view.quick(a, form, names)}
-    if field not in steppers:
+    if field not in steppers or isinstance(msg["value"], bool):
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"{a.name} has no stepper {field}")
         return
     q = steppers[field]
     value = msg["value"] * q["scale"]
     value = int(value) if float(value).is_integer() else value
-    if q["unit"] == "%" and not 1 <= value <= 100:
-        connection.send_result(msg["id"], {"errors": {field: "From 1 to 100 %."}})
+    new, err = _quick_value(a, q, field, value)
+    if new is None:
+        connection.send_result(msg["id"], {"errors": {field: err}})
         return
-    if value < 0:
-        connection.send_result(msg["id"], {"errors": {field: "Can't be less than zero."}})
-        return
-    key, _, sub = field.partition(".")
-    own = {**form[key], sub: value} if sub else value  # one of a map: the others as they run now
-    await co.async_put_automation(replace(a, recipe=replace(a.recipe, form={**a.recipe.form, key: own})))
-    connection.send_result(msg["id"], {"ok": True})
+    if await _store(connection, msg, co, new, validate_house(new.overrides)):
+        connection.send_result(msg["id"], {"ok": True})
 
 
 @_command({"type": "automation/create", vol.Exclusive("recipe", "what"): str, vol.Exclusive("rows", "what"): [dict],
            vol.Optional("area_id"): vol.Any(str, None), vol.Optional("form", default=dict): dict,
-           vol.Required("name"): str})
+           vol.Required("name"): str, vol.Optional("replaces"): [str]})
 async def ws_create(hass, connection, msg, co) -> None:
     """A new automation, switched off: from a recipe (its form), or your own steps (`rows`)."""
     if "rows" not in msg and "recipe" not in msg:
@@ -284,15 +353,25 @@ async def ws_create(hass, connection, msg, co) -> None:
         return
     name = msg["name"].strip()
     errors = {} if name else {"name": NO_NAME}
+    errors.update(_area_error(hass, msg.get("area_id")))
+    form: dict = {}
     if "rows" in msg:
         errors.update(_row_errors(rows, co))
     else:
-        errors.update(_form_errors(msg["recipe"], msg["form"]))
+        form = recipes.known_fields(msg["recipe"], msg["form"])
+        errors.update(recipes.form_errors(msg["recipe"], form))
+        errors.update(_form_errors(msg["recipe"], form))
+    a = (recipes.new_from_recipe(msg["recipe"], msg.get("area_id"), form, name or "automation") if "recipe" in msg
+         else recipes.new_own(msg.get("area_id"), rows, name or "automation"))
+    if "replaces" in msg:
+        replaces, err = _replaces(hass, a, msg["replaces"])
+        errors.update(err)
+        a = replace(a, replaces=replaces)
+    if not errors:
+        errors = co.check(a)
     if errors:
         connection.send_result(msg["id"], {"errors": errors})
         return
-    a = (recipes.new_from_recipe(msg["recipe"], msg.get("area_id"), msg["form"], name) if "recipe" in msg
-         else recipes.new_own(msg.get("area_id"), rows, name))
     aid, n = a.id, 2
     while aid in co.config.automations:
         aid, n = f"{a.id}_{n}", n + 1
@@ -345,7 +424,7 @@ async def ws_edit_steps(hass, connection, msg, co) -> None:
     """The recipe's rows become the automation's own; the form goes (others made from it keep theirs)."""
     if (a := _automation(connection, msg, co)) is None:
         return
-    await co.async_put_automation(recipes.edit_steps(a, co.config.house))
+    await co.async_put_automation(recipes.edit_steps(a, co.config.house), keep_switch=True)
     connection.send_result(msg["id"], {"ok": True})
 
 
@@ -354,7 +433,11 @@ async def ws_delete(hass, connection, msg, co) -> None:
     """Turns nothing off; the old automations it replaces are left as they are."""
     if _automation(connection, msg, co) is None:
         return
-    await moving.async_delete(hass, co, msg["automation_id"])
+    try:
+        await moving.async_delete(hass, co, msg["automation_id"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, str(err))
+        return
     connection.send_result(msg["id"], {"ok": True})
 
 

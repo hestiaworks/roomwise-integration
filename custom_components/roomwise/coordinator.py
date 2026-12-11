@@ -100,6 +100,7 @@ _GONE = ("unavailable", "unknown")
 _ON = ("light_on", "turn_on")
 _OFF = ("light_off", "turn_off")
 MQTT_WAIT_S = 60   # no MQTT by then: "Wall switches can't be heard" until it comes
+PAGE_DELAY = 0.5   # s: runs coming faster than this reach the page together
 ANSWER_S = 10      # a light that hasn't answered by then no longer holds up the presses after it
 
 
@@ -190,11 +191,18 @@ class RoomwiseCoordinator:
         self.runtime = runtime
         self.history = history
         self.own = OwnContexts()
-        self.data: dict[str, Any] = {}  # view.build_data (Task 29)
+        self._data: dict[str, Any] = {}  # view.build_data, rebuilt when read after a change
+        self._data_stale = True
+        self._data_failed: str | None = None
+        self.broken: dict[str, str] = {}  # automation id → what can't run (it is skipped, a Problem says so)
+        self._rows: dict[str, tuple[Automation, HouseSettings, tuple[Row, ...]]] = {}
+        self._page_listeners: list[Callable[[], None]] = []
+        self._page_unsub: Callable[[], None] | None = None
         self.failed: dict[str, tuple[datetime, str]] = {}  # entity id → (when, what failed)
         self._states = _States(hass)
         self._names = _Names(hass)
         self._locks: dict[str, asyncio.Lock] = {}
+        self._moving_locks: dict[str, asyncio.Lock] = {}
         self._listeners: list[Callable[[], None]] = []
         self._on_stop: list[Callable[[], None]] = []
         self._tasks: set[asyncio.Task] = set()
@@ -229,8 +237,74 @@ class RoomwiseCoordinator:
         return self.runtime.holds
 
     def rows_of(self, a: Automation) -> tuple[Row, ...]:
-        """The rows an automation runs (recipe-linked ones are built from their form)."""
-        return recipes.rows_of(a, self.config.house)
+        """The rows an automation runs (recipe-linked ones are built from their form), built once
+        per change of it or of the house. A form that can't be built gives no rows: the automation
+        is skipped and shown as a Problem, never stopping the others."""
+        house = self.config.house
+        cached = self._rows.get(a.id)
+        if cached is not None and cached[0] is a and cached[1] is house:
+            return cached[2]
+        try:
+            rows = recipes.rows_of(a, house)
+        except Exception as err:  # noqa: BLE001 - one automation must never stop the others
+            self._broke(a, err)
+            rows = ()
+        self._rows[a.id] = (a, house, rows)
+        return rows
+
+    def _broke(self, a: Automation, err: Exception) -> None:
+        """An automation that can't be built or stepped: logged once (then at debug level), skipped,
+        and a Problem until it is saved again."""
+        what = f"{type(err).__name__}: {err}"
+        if a.id not in self.broken:
+            _LOGGER.error("Roomwise: %s can't run as set up and is skipped: %s", a.name, what, exc_info=err)
+        else:
+            _LOGGER.debug("Roomwise: %s still can't run: %s", a.name, what)
+        self.broken[a.id] = what
+
+    def check(self, a: Automation) -> dict[str, str]:
+        """A dry run of an automation about to be saved: its rows built, watched, timed and stepped
+        as a new one switched on would be (nothing is sent). {row id, or "form": words} for what
+        would fail."""
+        try:
+            rows = recipes.rows_of(a, self.config.house)
+        except Exception as err:  # noqa: BLE001 - any failure is the answer
+            return {"form": f"These settings can't run ({err})."}
+        now = dt_util.utcnow()
+        on = replace(a, enabled=True)
+        ctx = self._ctx(now, resolve(self.config.house, a.overrides), self.area_name(a))
+        errors: dict[str, str] = {}
+
+        def trial(row_id: str, fn: Callable[[], Any]) -> None:
+            if row_id in errors:
+                return
+            try:
+                fn()
+            except Exception as err:  # noqa: BLE001 - any failure is the answer
+                errors[row_id] = f"This step can't run as set ({err})."
+
+        for r in _walk(rows):
+            block = blocks.REGISTRY.get(r.block or "") if r.kind == "block" else None
+            if block is None:
+                continue
+            trial(r.id, lambda r=r, b=block: b.watches(r.settings))
+            trial(r.id, lambda r=r, b=block: b.live(r.settings, {}, ctx))
+            for hook in ("stop", "switched_on"):
+                if (fn := getattr(block, hook, None)) is not None:
+                    trial(r.id, lambda r=r, fn=fn: fn(r.settings, {}, ctx))
+        if errors:
+            return errors
+        first = rows[0].id if rows else "form"
+        trial(first, lambda: engine.watched(on, rows))
+        trial(first, lambda: engine.next_time(rows, now, ctx.tz))
+        trial(first, lambda: engine.handle(on, rows, RunState.empty(), EngineInput("start"), ctx))
+        if errors:
+            return errors
+        for entity in sorted(e for e in engine.watched(on, rows) if isinstance(e, str)):
+            for old, new in (("off", "on"), ("on", "off")):
+                trial(first, lambda e=entity, o=old, n=new: engine.handle(
+                    on, rows, RunState.empty(), EngineInput("state", entity=e, old=Reading(o), new=Reading(n)), ctx))
+        return errors
 
     # ---- life cycle -------------------------------------------------------------------
 
@@ -278,7 +352,7 @@ class RoomwiseCoordinator:
 
     def _unsubscribe(self) -> None:
         for name in ("_watch_unsub", "_timer_unsub", "_period_unsub", "_stop_unsub", "_old_unsub",
-                     "_ha_start_unsub", "_time_unsub", "_cover_unsub"):
+                     "_ha_start_unsub", "_time_unsub", "_cover_unsub", "_page_unsub"):
             unsub = getattr(self, name)
             if unsub is not None:
                 unsub()
@@ -297,6 +371,7 @@ class RoomwiseCoordinator:
     async def async_stop(self) -> None:
         await self._halt()
         self._listeners.clear()
+        self._page_listeners.clear()
         for closer in list(self._on_stop):
             closer()
         self._on_stop.clear()
@@ -322,12 +397,15 @@ class RoomwiseCoordinator:
         await self.history.async_flush()
 
     @callback
-    def async_add_listener(self, update: Callable[[], None]) -> Callable[[], None]:
-        self._listeners.append(update)
+    def async_add_listener(self, update: Callable[[], None], *, page: bool = False) -> Callable[[], None]:
+        """Told after every change. A `page` listener (the sidebar page's subscription) is told at
+        once after a change from the page, and at most once in `PAGE_DELAY` after runs."""
+        book = self._page_listeners if page else self._listeners
+        book.append(update)
 
         def remove() -> None:
-            if update in self._listeners:
-                self._listeners.remove(update)
+            if update in book:
+                book.remove(update)
 
         return remove
 
@@ -342,14 +420,47 @@ class RoomwiseCoordinator:
 
         return remove
 
-    def _notify(self) -> None:
-        """The page's data is rebuilt, then every listener is told: one rebuild per change, after the
-        change (problems are read from the state it left, never mid-way)."""
-        try:
-            self.data = view.build_data(self, dt_util.utcnow())
-        except Exception:  # noqa: BLE001 - a page that can't be drawn must never stop the engine
-            _LOGGER.exception("Roomwise: building the page's data failed")
+    @property
+    def data(self) -> dict[str, Any]:
+        """The page's data (`view.build_data`), rebuilt when it is read after a change (problems are
+        read from the state a change left, never mid-way). Nothing is built while no page reads it."""
+        if self._data_stale:
+            self._data_stale = False
+            try:
+                self._data = view.build_data(self, dt_util.utcnow())
+                self._data_failed = None
+            except Exception as err:  # noqa: BLE001 - a page that can't be drawn must never stop the engine
+                what = f"{type(err).__name__}: {err}"
+                if what != self._data_failed:
+                    _LOGGER.exception("Roomwise: building the page's data failed")
+                else:
+                    _LOGGER.debug("Roomwise: building the page's data failed again: %s", what)
+                self._data_failed = what
+        return self._data
+
+    def _notify(self, soon: bool = False) -> None:
+        """After a change: listeners told now; the page now, or after a run (several can come in a
+        second: a distance sensor, a press) once within `PAGE_DELAY`."""
+        self._data_stale = True
         for update in list(self._listeners):
+            update()
+        if not self._page_listeners:
+            return
+        if not soon:
+            self._tell_page()
+        elif self._page_unsub is None and not self._stopped:
+            self._page_unsub = async_call_later(self.hass, PAGE_DELAY, self._page_due)
+
+    @callback
+    def _page_due(self, _now: datetime) -> None:
+        self._page_unsub = None
+        self._tell_page()
+
+    def _tell_page(self) -> None:
+        if self._page_unsub is not None:
+            self._page_unsub()
+            self._page_unsub = None
+        for update in list(self._page_listeners):
             update()
 
     def _spawn(self, coro) -> None:
@@ -482,24 +593,55 @@ class RoomwiseCoordinator:
 
     # ---- changes from the page --------------------------------------------------------
 
-    async def async_put_automation(self, a: Automation) -> None:
-        """Saved, and run as saved from now on. One saved mid-move (a gentle move in flight, a
-        power-cycle in progress) whose rows change has its blocks' `stop` hook run on the rows it
-        had first — as a switch-off would — so nothing is left half-done by rows that are gone;
-        then, still on, it gets `switched_on` as after a switch-on."""
+    async def async_put_automation(self, a: Automation, *, keep_switch: bool = False) -> None:
+        """Saved, and run as saved from now on. With `keep_switch` (a save from the page) it keeps
+        the on/off and pause the stored one has when the lock is taken: a switch-on, switch-off or
+        pause that finished meanwhile is never written over.
+
+        A switched-on one whose rows change while a block is mid-move (a gentle move in flight, a
+        power-cycle in progress), or that loses rows, is switched off and on around the save, as
+        the owner would: the old rows' `stop` hooks, their holds let go, their timers and timed
+        actions dropped (a plug left off is watched), then `switched_on` on the new rows."""
         async with self._lock(a.id):
             old = self.config.automations.get(a.id)
-            stop = (old is not None and old.enabled and not self._stopped and self._mid_move(old)
-                    and self.rows_of(old) != recipes.rows_of(a, self.config.house))
-            if stop:
-                await self._run_hook(old, engine.stop)
+            if keep_switch and old is not None:
+                a = replace(a, enabled=old.enabled, paused_reason=old.paused_reason)
+            restart = False
+            if old is not None and old.enabled and not self._stopped:
+                old_rows, new_rows = self.rows_of(old), recipes.rows_of(a, self.config.house)
+                gone = {r.id for r in _walk(old_rows)} - {r.id for r in _walk(new_rows)}
+                restart = old_rows != new_rows and (bool(gone) or self._mid_move(old))
+            if restart:
+                await self._restart_rows(old, gone)
             self.config.automations[a.id] = a
+            self.broken.pop(a.id, None)
             await self.config.async_save()
-            if stop and a.enabled:
-                await self._run_hook(a, engine.switched_on)
+            if restart:
+                await self.runtime.async_save_now()
+                if a.enabled:
+                    self._rewatch()
+                    await self._run_hook(a, engine.switched_on)
         self._rewatch()
         self._arm_timer()
         self._notify()
+
+    async def _restart_rows(self, old: Automation, gone: set[str]) -> None:
+        """The first half of a switch-off for rows about to change (under the automation's lock)."""
+        run = self.runtime.runs.get(old.id, RunState.empty())
+        now = dt_util.utcnow()
+        moving_rows = [r for r in self.rows_of(old) if r.kind == "block" and gentle.moving(run.memory.get(r.id) or {})]
+        await self._run_hook(old, engine.stop)
+        if moving_rows:
+            self._say_lines(old, [LogLine(now, "Gentle move stopped", "its settings changed",
+                                          "Gentle move stopped: its settings changed.",
+                                          (Link("blk", old.name, "changed"),), key=True)])
+        for light, owners in self.holds.to_dict().items():
+            if old.id in owners:
+                self.holds.release(light, old.id)
+        if (run := self.runtime.runs.get(old.id)) is not None:
+            memory = {k: v for k, v in run.memory.items() if k not in gone}
+            self.runtime.runs[old.id] = replace(run, memory=memory, timers={}, pending={})
+        self._watch_plugs(old)
 
     def _mid_move(self, a: Automation) -> bool:
         """A block of this automation is in the middle of something: a gentle move in flight, or a
@@ -525,6 +667,8 @@ class RoomwiseCoordinator:
         async with self._lock(automation_id):
             self.config.automations.pop(automation_id, None)
             self.runtime.runs.pop(automation_id, None)
+            self.broken.pop(automation_id, None)
+            self._rows.pop(automation_id, None)
             await self.config.async_save()
             await self.runtime.async_save_now()
         self._end_plug_watch(automation_id)
@@ -547,11 +691,16 @@ class RoomwiseCoordinator:
         No `start` is sent (blocks' memory may be stale from before the switch-off); only blocks
         with a `switched_on` hook act — an in-progress power-cycle turns its plug back on."""
         self._end_plug_watch(automation_id)
-        a = self.config.automations[automation_id]
-        await self.async_put_automation(replace(a, enabled=True, paused_reason=None))
         async with self._lock(automation_id):
+            # read under the lock: a page save that finished meanwhile is kept
             a = self.config.automations.get(automation_id)
-            if a is not None and a.enabled and not self._stopped:
+            if a is None:
+                return
+            a = replace(a, enabled=True, paused_reason=None)
+            self.config.automations[automation_id] = a
+            await self.config.async_save()
+            self._rewatch()  # what the hook changes (a plug turned back on) is heard
+            if not self._stopped:
                 await self._run_hook(a, engine.switched_on)
         self._rewatch()
         self._arm_timer()
@@ -585,8 +734,12 @@ class RoomwiseCoordinator:
         """A block hook (`engine.stop` / `engine.switched_on`): its commands carried out at once."""
         now = dt_util.utcnow()
         before = self.runtime.runs.get(a.id, RunState.empty())
-        eff = hook(a, self.rows_of(a), before, self._ctx(now, resolve(self.config.house, a.overrides),
-                                                          self.area_name(a)))
+        try:
+            eff = hook(a, self.rows_of(a), before, self._ctx(now, resolve(self.config.house, a.overrides),
+                                                              self.area_name(a)))
+        except Exception as err:  # noqa: BLE001 - one automation must never stop the others
+            self._broke(a, err)
+            return
         self.runtime.runs[a.id] = eff.run
         self._follow_moves(a, before, eff.run)
         if _cycle_changed(before, eff.run):
@@ -613,7 +766,11 @@ class RoomwiseCoordinator:
         for row in self.rows_of(a):
             block = blocks.REGISTRY.get(row.block or "") if row.kind == "block" else None
             watch = getattr(block, "plug_watch", None)
-            spec = watch(row.settings, run.memory.get(row.id, {})) if watch is not None else None
+            try:
+                spec = watch(row.settings, run.memory.get(row.id, {})) if watch is not None else None
+            except Exception as err:  # noqa: BLE001 - one automation must never stop the others
+                self._broke(a, err)
+                continue
             if spec is not None:
                 self._plug_watch_next(a.id, row.id, spec, tries)
 
@@ -809,29 +966,34 @@ class RoomwiseCoordinator:
     # ---- listening ----------------------------------------------------------------------
 
     def _rewatch(self) -> None:
-        self._watched_by = {
-            aid: engine.watched(a, self.rows_of(a))
-            for aid, a in self.config.automations.items() if a.enabled
-        }
+        watched_by: dict[str, frozenset[str]] = {}
         pressed_by: dict[str, set[str]] = {}
         pressed_on: dict[str, set[str]] = {}
+        gentle_watch: dict[str, set[tuple[str, str]]] = {}
         for aid, a in self.config.automations.items():
-            if a.enabled:
-                for device, topic in _button_switches(self.rows_of(a)):
-                    if device:
-                        pressed_by.setdefault(device, set()).add(aid)
-                    if topic:
-                        pressed_on.setdefault(topic, set()).add(aid)
+            if not a.enabled:
+                continue
+            try:  # each on its own: one that can't be read is skipped, the others are heard
+                rows = self.rows_of(a)
+                watched = engine.watched(a, rows)
+                switches = _button_switches(rows)
+                moves = [(cover, row.id) for row in _gentle_rows(rows) for cover in gentle.covers_of(row.settings)]
+            except Exception as err:  # noqa: BLE001
+                self._broke(a, err)
+                continue
+            watched_by[aid] = watched
+            for device, topic in switches:
+                if device:
+                    pressed_by.setdefault(device, set()).add(aid)
+                if topic:
+                    pressed_on.setdefault(topic, set()).add(aid)
+            for cover, row_id in moves:
+                gentle_watch.setdefault(cover, set()).add((aid, row_id))
+        self._watched_by = watched_by
         self._pressed_by = {d: frozenset(ids) for d, ids in pressed_by.items()}
         self._pressed_on = {t: frozenset(ids) for t, ids in pressed_on.items()}
         self._hear_topics()
         self._arm_times()
-        gentle_watch: dict[str, set[tuple[str, str]]] = {}
-        for aid, a in self.config.automations.items():
-            if a.enabled:
-                for row in _gentle_rows(self.rows_of(a)):
-                    for cover in gentle.covers_of(row.settings):
-                        gentle_watch.setdefault(cover, set()).add((aid, row.id))
         self._gentle_watch = {c: frozenset(owners) for c, owners in gentle_watch.items()}
         wanted = frozenset().union(*self._watched_by.values(), self.holds.to_dict())
         if wanted == self._watching or self._stopped:
@@ -894,7 +1056,7 @@ class RoomwiseCoordinator:
         after = after or dt_util.utcnow()
         tz = dt_util.get_default_time_zone()
         at = min((t for a in self.config.automations.values() if a.enabled
-                  if (t := engine.next_time(self.rows_of(a), after, tz)) is not None), default=None)
+                  if (t := self._next_time(a, after, tz)) is not None), default=None)
         if at == self._time_at:
             return
         if self._time_unsub is not None:
@@ -904,6 +1066,13 @@ class RoomwiseCoordinator:
         if at is not None:
             self._time_unsub = async_track_point_in_utc_time(self.hass, self._time_fired, at)
 
+    def _next_time(self, a: Automation, after: datetime, tz) -> datetime | None:
+        try:
+            return engine.next_time(self.rows_of(a), after, tz)
+        except Exception as err:  # noqa: BLE001 - one automation must never stop the others
+            self._broke(a, err)
+            return None
+
     @callback
     def _time_fired(self, _now: datetime) -> None:
         at, self._time_unsub, self._time_at = self._time_at, None, None
@@ -911,7 +1080,7 @@ class RoomwiseCoordinator:
             return
         self._arm_times(at)
         for aid, a in self.config.automations.items():
-            if a.enabled and engine.next_time(self.rows_of(a), at - timedelta(seconds=1), dt_util.get_default_time_zone()) == at:
+            if a.enabled and self._next_time(a, at - timedelta(seconds=1), dt_util.get_default_time_zone()) == at:
                 self._spawn(self.async_run(aid, EngineInput("time", data={"at": at})))
 
     @callback
@@ -931,6 +1100,10 @@ class RoomwiseCoordinator:
     def _lock(self, aid: str) -> asyncio.Lock:
         return self._locks.setdefault(aid, asyncio.Lock())
 
+    def moving_lock(self, aid: str) -> asyncio.Lock:
+        """Held by a switch-on, switch-off or delete from start to end (`moving`): one at a time."""
+        return self._moving_locks.setdefault(aid, asyncio.Lock())
+
     async def async_run(self, automation_id: str, inp: EngineInput) -> None:
         if automation_id not in self.config.automations:
             return
@@ -941,8 +1114,12 @@ class RoomwiseCoordinator:
                 return
             now = dt_util.utcnow()
             before = self.runtime.runs.get(automation_id, RunState.empty())
-            eff = engine.handle(a, self.rows_of(a), before, inp, self._ctx(now, resolve(self.config.house, a.overrides),
-                                                                  self.area_name(a)))
+            try:
+                eff = engine.handle(a, self.rows_of(a), before, inp,
+                                    self._ctx(now, resolve(self.config.house, a.overrides), self.area_name(a)))
+            except Exception as err:  # noqa: BLE001 - one automation must never stop the others
+                self._broke(a, err)
+                return
             self.runtime.runs[automation_id] = eff.run
             self._follow_moves(a, before, eff.run)
             if _cycle_changed(before, eff.run):
@@ -970,7 +1147,7 @@ class RoomwiseCoordinator:
                 self.runtime.save_soon()
         self._rewatch()
         self._arm_timer()
-        self._notify()
+        self._notify(soon=True)
 
     async def _execute(self, a: Automation, cmd: Command, now: datetime, pressed: bool,
                        did: list[LogLine]) -> list[LogLine]:
@@ -1186,8 +1363,12 @@ class RoomwiseCoordinator:
             return
         area = self.area_name(a)
         before = self.runtime.runs.get(aid, RunState.empty())
-        eff = engine.handle(a, self.rows_of(a), before, inp,
-                            self._ctx(at, resolve(self.config.house, a.overrides), area))
+        try:
+            eff = engine.handle(a, self.rows_of(a), before, inp,
+                                self._ctx(at, resolve(self.config.house, a.overrides), area))
+        except Exception as err:  # noqa: BLE001 - one automation must never stop the others
+            self._broke(a, err)
+            return
         self.runtime.runs[aid] = eff.run
         for line in eff.log:
             self.history.add(entry_of(line, a, area))
@@ -1200,7 +1381,7 @@ class RoomwiseCoordinator:
         self.runtime.last_seen = at
         self.runtime.save_soon()
         self._arm_timer()
-        self._notify()
+        self._notify(soon=True)  # the page is rebuilt later, never inside the press
 
     @callback
     def _dispatch(self, aid: str) -> None:
@@ -1326,7 +1507,7 @@ class RoomwiseCoordinator:
         area = self.area_name(a)
         for line in lines:
             self.history.add(entry_of(line, a, area))
-        self._notify()
+        self._notify(soon=True)
 
     # ---- notify --------------------------------------------------------------------------
 
@@ -1414,6 +1595,13 @@ def _dimmable(entity_id: str, state: State | None) -> bool:
         return False
     modes = state.attributes.get("supported_color_modes") or ()
     return any(m != "onoff" for m in modes)
+
+
+def _walk(rows) -> Iterator[Row]:
+    for r in rows:
+        yield r
+        for sub in r.branches.values():
+            yield from _walk(sub)
 
 
 def _gentle_rows(rows) -> list[Row]:

@@ -25,7 +25,7 @@ WHEN, BLOCK = "watchdog.when", "watchdog.block"
 FIELDS = (
     Field("entities", "entities", []),
     Field("when", "choice", DEFAULTS["when"]),
-    Field("for_min", "number", DEFAULTS["for_min"]),
+    Field("for_min", "number", DEFAULTS["for_min"], least=1),
     Field("title", "text", DEFAULTS["title"]),
     Field("message", "text", DEFAULTS["message"]),
     Field("phone_message", "text", DEFAULTS["phone_message"]),

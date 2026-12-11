@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
-from ..house import HouseSettings, resolve
+from ..house import HouseSettings, resolve, validate_house
 from ..model import Automation, RecipeLink, Row
 from ..sentence import Part
 
@@ -25,6 +25,7 @@ class Field:
     kind: str
     default: Any
     house_key: str | None = None  # the house setting a `None` value falls back to ("brightness.night": one of a map)
+    least: float = 0  # a number's smallest value
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,50 @@ def effective_form(a: Automation, house: HouseSettings) -> dict:
             key, _, sub = f.house_key.partition(".")
             form[f.key] = resolved[key][sub] if sub else resolved[key]
     return form
+
+
+_NUMBERS = ("seconds", "percent", "number", "metres")
+
+
+def _number(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _field_error(f: Field, v: Any) -> str | None:
+    """A value a field can't take, in plain words (the kinds with their own editors are left to
+    the dry run that builds and steps the rows)."""
+    if v is None:
+        return None if f.default is None or f.house_key is not None else "Pick a value."
+    if f.kind == "entity" and not isinstance(v, str):
+        return "Pick one from the list."
+    if f.kind == "entities" and not (isinstance(v, list) and all(isinstance(x, str) for x in v)):
+        return "Pick them from the list."
+    if f.kind in _NUMBERS:
+        if not _number(v):
+            return "Has to be a number."
+        if v < f.least:
+            return "Can't be less than zero." if f.least == 0 else f"Can't be less than {f.least:g}."
+        if f.kind == "percent" and v > 100:
+            return "From 0 to 100 %."
+    if f.kind == "bool" and not isinstance(v, bool):
+        return "On or off."
+    if f.kind in ("text", "choice") and not isinstance(v, str):
+        return "Has to be text."
+    if f.house_key is not None and "." not in f.house_key:
+        return validate_house({f.house_key: v}).get(f.house_key)
+    return None
+
+
+def form_errors(recipe_id: str, values: Mapping) -> dict[str, str]:
+    """{field: words} for the values given that the recipe's fields can't take."""
+    fields = {f.key: f for f in RECIPES[recipe_id].fields}
+    return {k: err for k, v in values.items() if k in fields and (err := _field_error(fields[k], v))}
+
+
+def known_fields(recipe_id: str, values: Mapping) -> dict:
+    """The values the recipe has a field for (anything else is dropped)."""
+    keys = {f.key for f in RECIPES[recipe_id].fields}
+    return {k: v for k, v in values.items() if k in keys}
 
 
 def _slug(name: str) -> str:

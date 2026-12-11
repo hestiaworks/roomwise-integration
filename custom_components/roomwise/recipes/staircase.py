@@ -36,7 +36,7 @@ FIELDS = (
     Field("top", "entity", None),
     Field("bottom_distance", "entity", None),
     Field("max_m", "metres", 2.6),
-    Field("window_s", "seconds", 30),
+    Field("window_s", "seconds", 30, least=1),
     Field("lights", "entities", []),
     Field("evening_pct", "percent", None, house_key="brightness.evening"),
     Field("night_pct", "percent", None, house_key="brightness.night"),

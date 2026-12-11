@@ -167,35 +167,29 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
              names: Mapping[str, str], mqtt_ok: bool, known: Known, *,
              house: HouseSettings | None = None,
              failed: Mapping[str, tuple[datetime, str]] | None = None,
-             cover_ids: Mapping[str, Mapping[str, str]] | None = None) -> list[Problem]:
+             cover_ids: Mapping[str, Mapping[str, str]] | None = None,
+             broken: Mapping[str, str] | None = None) -> list[Problem]:
     """What is wrong now, critical first. `rows_of` gives an automation's rows as it runs them;
     `mqtt_ok` is `coordinator.buttons_heard is not False`; `failed` is `coordinator.failed`;
-    `cover_ids` is `ConfigStore.cover_ids` (a record is rightly there only while its automation is on)."""
+    `cover_ids` is `ConfigStore.cover_ids` (a record is rightly there only while its automation is on);
+    `broken` is `coordinator.broken` (automations skipped because they can't run as set up)."""
     house = house or HouseSettings()
     out: list[Problem] = []
     owned: list[tuple[Automation, tuple[Row, ...]]] = []
     buttons = False
+    broken = dict(broken or {})
     for a in automations:
-        rows = rows_of(a)
-        owned.append((a, rows))
-        if not a.enabled:
-            if a.paused_reason == "old_on":
-                out.append(_old_on(a, states))
-            out += _plug_left_off(a, rows, runs, states)
-            if a.id in (cover_ids or {}):
-                ids = cover_ids[a.id]
-                out.append(Problem(
-                    f"cover_ids:{a.id}", "warning", f"{a.name}: curtain entity ids not given back",
-                    f"{_name(names, ids.get('old', ''))} should be the old curtain again, but the swap failed and "
-                    "nothing retries it. Switch this automation on again, or switch the room back on in the Gentle Cover module.",
-                    a.id, None))
+        if a.id in broken:
+            out.append(_cant_run(a, broken[a.id]))
             continue
-        h = resolve(house, a.overrides)
-        buttons = buttons or _has_buttons(rows)
-        out += _step_problems(a, rows, known)
-        out += _stuck(a, rows, states, now, names, h)
-        out += _silent(a, rows, states, now, names)
-        out += _unavailable(a, rows, states, names)
+        try:
+            found, rows = _of(a, rows_of(a), runs, states, now, names, known, house, cover_ids)
+        except Exception as err:  # noqa: BLE001 - one automation must never hide the others' problems
+            out.append(_cant_run(a, f"{type(err).__name__}: {err}"))
+            continue
+        out += found
+        owned.append((a, rows))
+        buttons = buttons or (a.enabled and _has_buttons(rows))
     if buttons and not mqtt_ok:
         out.append(Problem("mqtt", "warning", MQTT_TITLE,
                            "Presses on the wall switches are not seen until MQTT is connected.", None, None))
@@ -207,3 +201,31 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
                            "Home Assistant did not do it. This stays here until a later call to "
                            f"{_name(names, entity)} works.", next((a.id for a in owners if a.enabled), None), at))
     return sorted(out, key=lambda p: _SEVERITY.index(p.severity))
+
+
+def _cant_run(a: Automation, what: str) -> Problem:
+    return Problem(f"cant_run:{a.id}", "warning", f"{a.name} can’t run as set up — open its Settings",
+                   f"Roomwise skips it so the others keep running ({what}).", a.id, None)
+
+
+def _of(a: Automation, rows, runs, states, now, names, known, house, cover_ids) -> tuple[list[Problem], tuple]:
+    """One automation's problems."""
+    out: list[Problem] = []
+    if not a.enabled:
+        if a.paused_reason == "old_on":
+            out.append(_old_on(a, states))
+        out += _plug_left_off(a, rows, runs, states)
+        if a.id in (cover_ids or {}):
+            ids = cover_ids[a.id]
+            out.append(Problem(
+                f"cover_ids:{a.id}", "warning", f"{a.name}: curtain entity ids not given back",
+                f"{_name(names, ids.get('old', ''))} should be the old curtain again, but the swap failed and "
+                "nothing retries it. Switch this automation on again, or switch the room back on in the Gentle Cover module.",
+                a.id, None))
+        return out, rows
+    h = resolve(house, a.overrides)
+    out += _step_problems(a, rows, known)
+    out += _stuck(a, rows, states, now, names, h)
+    out += _silent(a, rows, states, now, names)
+    out += _unavailable(a, rows, states, names)
+    return out, rows
