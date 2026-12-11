@@ -30,9 +30,13 @@ set up there.
 ## First start: your old automations, switched off
 
 On its first start Roomwise reads the automations you already have and makes a
-Roomwise automation for each one it recognises:
+Roomwise automation for each one it recognises. The importer knows a specific
+set of blueprints, by their **file names** and their inputs; anything else is
+left alone:
 
-- motion lights made with the `motion_time_based_lights` blueprint;
+- motion lights made with the `motion_time_based_lights` blueprint (one named
+  "Staircase Down Light" that has distance ranges comes in as a Staircase, its
+  first sensor the bottom and its second the top);
 - wall switches made with the `mqtt_multi_button_switch` blueprint;
 - appliance notifications made with the `appliance_notify` blueprint;
 - power-cycle recovery made with the `power_cycle_recovery` blueprint;
@@ -72,11 +76,19 @@ never uninstalls Gentle Cover. When a curtain room moves over, Roomwise's
 curtain takes over the old curtain's entity id, so dashboards, scenes and
 voice assistants keep working; moving back gives the id back.
 
-**Deleting a Gentle curtains automation does not switch the old Gentle Cover
-rooms back on.** Move back first (switch it off with **Switch off, turn the old
-one on**), or re-enable the Gentle Cover rooms by hand afterwards under
-Settings → Devices & services → Gentle Cover. (The page has no Delete button in
-0.1.0; deleting is only possible through Roomwise's websocket API.)
+An automation is deleted from the foot of its **Settings** (**Delete
+automation**). Deleting switches it off but turns nothing back on: **the old
+automation it replaces stays as it is**, and deleting a Gentle curtains
+automation does not switch the old Gentle Cover rooms back on. Move back first
+(switch it off with **Switch off, turn the old one on**), or turn the old one on
+by hand afterwards (Gentle Cover rooms under Settings → Devices & services →
+Gentle Cover). **Delete, import the old one again** makes a fresh, switched-off
+copy of the old automation it came from.
+
+**Before removing the Roomwise integration, switch each automation off with
+Switch off, turn the old one on.** Removing it gives the curtains' entity ids
+back and deletes Roomwise's stored automations, but turns none of your old
+automations back on.
 
 ## Recipes
 
@@ -87,14 +99,14 @@ pick the sensors, lights and times, and Roomwise writes the steps.
 | --- | --- |
 | Motion light | While a sensor sees someone, lights come on at a brightness for the time of day; off after nobody is seen for a while (60 s). A light turned off by hand stays off until the room is empty. |
 | Staircase | Evening and night: the bottom or the top sensor turns the stair lights on; going down also lights a light below for a while (3 min). |
-| Fan | By hand, or when the humidity rises (8 % within 10 min), the fan comes on; it goes off when the humidity is back near where it was (+5 %), or a while (15 min) after the light goes off. |
+| Fan | By hand, or when the humidity rises (8 % within 10 min), the fan comes on; it goes off when the humidity is back near where it was (+5 %), or a while (15 min) after the light goes off — and at most after 60 min, whatever the rule. |
 | Gentle curtains | Curtains open over 20 min in short moves, slow at first, and close over 10 min. |
-| Wall switch | Each button of a switch toggles, turns on or off, or steps the brightness of lights. |
+| Wall switch | Each button of a switch toggles, turns on or off, or steps the brightness of lights. MQTT switches only (Zigbee2MQTT-style action topics). |
 | Appliance finished | An appliance finishes: tell someone the time, energy and cost. |
 | Power-cycle recovery | A device looks stuck: power-cycle its plug, at most 3 attempts. |
 | Sensor watchdog | A sensor unavailable for 2 h: tell someone. |
 | After Home Assistant starts | Home Assistant starts, wait 5 min, then do something. |
-| Tariff sync | A tariff switches between night and day. |
+| Tariff sync | A tariff switches between night and day: selects are set to an option for each. |
 
 The values in brackets are the defaults. House-wide values (when day, evening
 and night start; the brightness for each; the brightness steps) live under
@@ -115,8 +127,10 @@ Blocks are ready-made steps that remember things between runs:
 - **Clear the air** — a countdown that starts when a light goes off.
 - **Presence light** — light by time of day, off when nobody is seen, and the
   turned-off-by-hand rule.
-- **Stuck sensor**, **Brightness steps**, **Appliance finished**, **Recovery**
-  and **Countdown**.
+- **Stuck sensor**, **Appliance finished**, **Recovery** and **Countdown**.
+
+**Brightness steps** is a THEN step: a light's next brightness step, up and
+back down.
 
 Roomwise turning a light off never counts as "by hand" for another Roomwise
 automation, except a wall switch press: a person pressed it. Anything outside
@@ -132,7 +146,8 @@ Assistant.
   each passage, its direction and time).
 - **Activity** — what happened, day by day. Tap a line to see why: the sensor,
   the period, the setting that led to it.
-- **Settings** — the house values every automation starts from.
+- **Settings** — the house values every automation starts from. An
+  automation's own **Settings** also hold its name, its room and Delete.
 
 The page works at phone width.
 
@@ -157,10 +172,13 @@ On the page:
 - The **Settings** tab of Motion light, Appliance finished, Power-cycle
   recovery, Sensor watchdog, After Home Assistant starts and Tariff sync uses a
   plain list of fields; those screens have no drawn layout yet.
-- From **Steps** you can change a step's sensors, lights, numbers and times of
-  day, but not the kind of a trigger or action (a new THEN is always "light
-  on"), a trigger's state, or a wall switch's device; use the recipe for those.
-- There is no Delete button (see above).
+- On **Steps**, a WHEN, IF or THEN keyword opens what kind of step it is: WHEN
+  something turns on or off, a time of day, or Home Assistant starting; IF a
+  time of day, something on or off, or a value above or below; THEN lights on or
+  off, turn on, turn off, toggle, tell someone, or open or close curtains
+  gently. Humidity rises, button presses and the other kinds the recipes make
+  are kept and shown but can't be picked there: a wall switch's buttons are set
+  in the Wall switch recipe.
 
 ## Development
 
