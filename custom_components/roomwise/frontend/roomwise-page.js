@@ -622,7 +622,10 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom, 0px))}
 .tog:disabled{opacity:.45;cursor:default}
 .cd-x span{white-space:nowrap}
 .cd-x span:last-child{transform:translateX(-100%)}
-@container page (max-width:760px){.notice{margin:12px 16px 0}}
+.picker .seg{flex-wrap:wrap;max-width:100%}
+@container page (max-width:760px){.notice{margin:12px 16px 0}
+ /* the canvas's three-column forms (time of day, brightness) are one column on a phone, as every form is */
+ .form[style*="repeat(3"],.form[style*="repeat(2"]{grid-template-columns:minmax(0,1fr)!important}}
 `;
 
 /** The phone header's icons: stroke glyphs that take the text colour (the same as NSPanel Companion's). */
@@ -960,7 +963,7 @@ class RoomwisePage extends HTMLElement {
   _loadRoute() {
     const r = this._s.route;
     if (!this._hass) return;
-    if (r.aid != null) this._loadDetail();
+    if (r.aid != null) { this._loadDetail(); if (r.part === "Settings" && !this._house) this._loadHouse(); }
     if (r.top === "New") { this._loadRecipes(); this._loadAreas(); }
     if (r.top === "Settings" && r.aid == null) this._loadHouse();
   }
@@ -1070,6 +1073,8 @@ class RoomwisePage extends HTMLElement {
       }
       if (v === undefined) { this._refreshSaveBar(); return; }
     }
+    // a value that follows the house becomes its own as a whole (a map, a start) on the first change
+    if (el.dataset.seed && getAt(this._draft, el.dataset.seed) == null) setAt(this._draft, el.dataset.seed, JSON.parse(el.dataset.seedv));
     setAt(this._draft, path, v);
     if (this._fieldErr && this._fieldErr.field === path) this._fieldErr = null;
     // While typing only the save bar follows; a stepper or leaving the field redraws what depends on it.
@@ -1288,7 +1293,8 @@ class RoomwisePage extends HTMLElement {
     if (r.top === "Now") return this._now();
     if (r.top === "Automations") return this._automations();
     if (r.top === "New") return r.recipe === "steps" ? this._ownStepsDraft() : r.recipe ? this._draftScreen() : this._newPick();
-    return "<main></main>";  // Activity, Settings: Tasks 36, 38
+    if (r.top === "Settings") return this._houseSettings();
+    return "<main></main>";  // Activity: Task 38
   }
 
   // ---- Now ------------------------------------------------------------------------------------
@@ -1537,6 +1543,505 @@ class RoomwisePage extends HTMLElement {
     return `<main>${this._recipeForm(d.recipe_id, { detail: d })}</main>`;
   }
 
+  // ---- Settings: the drawn recipes, then the house ------------------------------------------------
+
+  /** The house settings as saved (the draft's fallbacks for "Same as Settings"). */
+  _houseNow() {
+    return this._house?.house || this._data?.house || {};
+  }
+
+  /** Chips from a list kept anywhere (a closure sets it), ✕ on each, add buttons opening the picker. */
+  _chipList(key, list, set, { cls = "", adds = [], label = (e) => this._name(e), single = false } = {}) {
+    const chips = (list || []).map((e, i) => `<span class="chip${cls ? ` ${cls}` : ""}">${esc(label(e))}<button type="button" class="ib" style="width:20px;height:20px" aria-label="Remove ${esc(label(e))}" ${this._on(() => { set(list.filter((_, k) => k !== i)); this._render(); })}>✕</button></span>`).join("");
+    const buttons = adds.map((a) => `<button type="button" class="chip add" ${this._on(() => this._openPick(key, a.role, !single, (x) => set(single ? [x.id] : [...(list || []).filter((e) => e !== x.id), x.id])))}>${esc(a.label)}</button>`).join("");
+    return `<div class="chips" style="margin-top:6px">${chips}${buttons}</div>${this._pickerFor(key)}`;
+  }
+
+  /** "Evening from sunset, night from 23:00": a start in words, as a sentence's middle has it. */
+  _startWords(st) {
+    if (!st) return "";
+    const off = Number(st.offset_min) || 0;
+    if (st.kind === "fixed") return st.time;
+    return off ? `${Math.abs(off)} min ${off > 0 ? "after" : "before"} ${st.kind}` : st.kind;
+  }
+
+  /** A period's start as a dropdown (at sunrise, at sunset, at a time) with its minutes or its time. */
+  _startField(label, path, fallback) {
+    const st = getAt(this._draft, path) || fallback || { kind: "fixed", time: "00:00", offset_min: 0 };
+    const off = Number(st.offset_min) || 0;
+    const word = st.kind === "fixed" ? `At ${st.time}` : off ? `${Math.abs(off)} min ${off > 0 ? "after" : "before"} ${st.kind}` : `At ${st.kind}`;
+    const set = (v) => setAt(this._draft, path, v);
+    const opts = [
+      { label: "At sunrise", on: st.kind === "sunrise" && !off, pick: () => set({ kind: "sunrise", time: st.time, offset_min: 0 }) },
+      { label: "At sunset", on: st.kind === "sunset" && !off, pick: () => set({ kind: "sunset", time: st.time, offset_min: 0 }) },
+      { label: "Before or after sunrise", on: st.kind === "sunrise" && !!off, pick: () => set({ kind: "sunrise", time: st.time, offset_min: off || 30 }) },
+      { label: "Before or after sunset", on: st.kind === "sunset" && !!off, pick: () => set({ kind: "sunset", time: st.time, offset_min: off || 30 }) },
+      { label: "At a time", on: st.kind === "fixed", pick: () => set({ kind: "fixed", time: st.time || "23:00", offset_min: 0 }) },
+    ];
+    const seed = getAt(this._draft, path) == null ? ` data-seed="${esc(path)}" data-seedv="${esc(JSON.stringify(st))}"` : "";
+    const more = st.kind === "fixed"
+      ? `<div class="inpu"><input class="inp" type="time" data-field="${esc(path)}/time"${seed} value="${esc(st.time)}" aria-label="${esc(label)}, time"></div>`
+      : off ? `<div class="inpu">${this._num(`${path}/offset_min`, { label: `${label}, minutes after (less than 0: before)`, min: -240, max: 240, step: 5, fallback: off }).replace("<input ", `<input${seed} `)}<span class="small">min after</span></div>` : "";
+    return `<div class="field"><span class="fl">${esc(label)}</span>${this._ddHtml(`dd:${path}`, word, opts, label)}${more}</div>`;
+  }
+
+  /** "Evening from sunset, night from 23:00, as in Settings · use its own times" — or its own. */
+  _periodsLine({ evening = true, day = false } = {}) {
+    const h = this._houseNow();
+    const keys = [...(day ? ["day"] : []), ...(evening ? ["evening"] : []), "night"];
+    const own = keys.some((k) => getAt(this._draft, `overrides/${k}`) != null);
+    const words = keys.map((k, i) => `${i ? k : k.charAt(0).toUpperCase() + k.slice(1)} from ${this._startWords(getAt(this._draft, `overrides/${k}`) || h[k])}`).join(", ");
+    if (!own) return { line: `${esc(words)}, as in Settings · <button type="button" class="lnk" ${this._on(() => { keys.forEach((k) => setAt(this._draft, `overrides/${k}`, clone(h[k]))); this._render(); })}>use its own times</button>`, form: "" };
+    const form = `<section><div class="sl">Time of day <span class="est">— its own</span></div><div class="band"><div class="form" style="grid-template-columns:repeat(${keys.length},minmax(0,1fr))">${
+      keys.map((k) => this._startField(`${k.charAt(0).toUpperCase() + k.slice(1)} starts`, `overrides/${k}`, h[k])).join("")}</div></div></section>`;
+    return { line: `${esc(words)}, its own · <button type="button" class="lnk" ${this._on(() => { keys.forEach((k) => delete this._draft.overrides[k]); this._render(); })}>same as Settings</button>`, form };
+  }
+
+  /** The words under a form: what it replaces, and how. */
+  _replaces(lines, ctx, { gentle = false } = {}) {
+    const d = ctx.detail;
+    const out = [...lines];
+    if (d && !gentle) {
+      out.push(d.old ? (d.on ? `Replaces the old automation “${esc(d.old)}”, turned off when this was switched on.`
+        : `Replaces the old automation “${esc(d.old)}”; it is turned off when this is switched on.`) : "New — no old automation did this.");
+    }
+    return out.length ? `<div class="replaces">${out.join("<br>")}</div>` : "";
+  }
+
+  /** A share of a light, steppers for evening and night: "Same as Settings" unless set here. */
+  _pctPair(label, paths, fallbacks, arias, extra = "") {
+    const steppers = paths.map((p, i) => this._num(p, { label: arias[i], min: 1, max: 100, step: 5, fallback: fallbacks[i] })).join("");
+    return this._field(esc(label), `${steppers}<span class="small">%</span>`, { path: paths[0], extra });
+  }
+
+  // Staircase ------------------------------------------------------------------------------------------
+  _stairForm(ctx) {
+    const f = this._draft.form;
+    const h = this._houseNow();
+    const t = ctx.detail?.trip;
+    const secs = (dir) => (t?.rows || []).filter((r) => r.dirCls === `dir ${dir}`).map((r) => parseFloat(r.s)).filter(Number.isFinite);
+    const range = (l) => (l.length ? `${g(Math.min(...l))}–${g(Math.max(...l))} s` : "");
+    const up = range(secs("up")), down = range(secs("down"));
+    const seen = up || down ? `${up ? `Up takes ${up} here` : ""}${up && down ? ", " : ""}${down ? `${up ? "down" : "Down takes"} ${down}` : ""}. See Trips.` : "See Trips.";
+    // the top sensor lighting a room of its own, in another automation
+    const top = f.top ? (this._data?.relations || []).find((l) => l.open !== ctx.detail?.id && l.srcs.some((x) => x.name === this._name(f.top))) : null;
+    const topSub = top ? `it also lights the ${esc(top.room.split(" · ")[0].toLowerCase())}, in its own automation` : "";
+    const downPicked = (f.down_lights || []).length > 0;
+    const evNight = this._pctPair("Evening · night", ["form/evening_pct", "form/night_pct"], [h.brightness?.evening, h.brightness?.night], ["Evening brightness", "Night brightness"],
+      this._fromLine(["form/evening_pct", "form/night_pct"], [h.brightness?.evening, h.brightness?.night]));
+    const keep = f.keep_on_while;
+    const keepDd = this._ddHtml("dd:keep", keep ? this._name(keep) : "Nobody", [
+      { label: "Nobody", on: !keep, pick: () => setAt(this._draft, "form/keep_on_while", null) },
+      ...(this._cand.presence?.entities || []).map((e) => ({ label: e.name, on: e.entity_id === keep, pick: () => setAt(this._draft, "form/keep_on_while", e.entity_id) })),
+    ], "Longer while someone is seen by");
+    if (!this._cand.presence) this._candidates("presence");
+    const periods = this._periodsLine();
+    return `<section><div class="sl">Sensors <span class="est">— the order they see you in is the direction</span></div><div class="band">
+        ${this._entityRow("Bottom of the stairs", "form/bottom", "presence")}
+        ${this._entityRow("Top of the stairs", "form/top", "presence", { sub: topSub })}
+        ${this._entityRow("Bottom sensor’s distance", "form/bottom_distance", "distance", { optional: true })}
+        <div class="form">
+          ${this._numField("The other sensor within", "form/window_s", "s", { aria: "The other sensor within, seconds", min: 1, step: 5, hint: esc(seen) })}
+          ${this._numField("Bottom sensor counts within", "form/max_m", "m", { aria: "Bottom sensor counts within, metres", step: 0.1, int: false, hint: "Farther is someone walking past on the 1st floor. 0 m: any distance." })}
+        </div></div></section>
+      <section><div class="sl">The stairs <span class="est">— evening and night, both directions</span></div><div class="band">
+        <div class="row tall"><div class="grow"><div>Lights</div>${this._chips("form/lights", { cls: "lt", role: "light", add: "+ light" })}</div></div>
+        <div class="form">
+          ${evNight}
+          ${this._numField("Off after you’ve left", "form/off_after_s", "s", { aria: "Off after you have left, seconds", hint: `Only one end saw someone: off after ${esc(g(f.one_end_s))} s.` })}
+          ${this._numField("Only one end saw someone: off after", "form/one_end_s", "s", { aria: "Only one end saw someone: off after, seconds" })}
+        </div></div></section>
+      <section><div class="sl">Going down <span class="est">— also a light on the 1st floor</span></div><div class="band">
+        ${downPicked ? `<div class="row tall"><div class="grow"><div>Lights</div>${this._chips("form/down_lights", { cls: "lt", role: "light", add: "+ light" })}</div></div>`
+          : `<div class="row tall"><div class="grow"><div>Lights</div><div class="sub">Not picked. The stairs work without it: going down just lights the stairs.</div>${this._pickerFor("form/down_lights")}</div><button type="button" class="btn sm" ${this._on(() => this._openPick("form/down_lights", "light", true))}>Pick a light</button></div>`}
+        <div class="form">
+          ${this._pctPair("Evening · night", ["form/down_evening_pct", "form/down_night_pct"], [60, 40], ["1st floor evening brightness", "1st floor night brightness"])}
+          ${this._numField("On for", "form/down_for_s", "min", { aria: "On for, minutes", scale: 60, min: 1 })}
+          ${this._field("Longer while someone is seen by", keepDd, { hint: "Or nobody: just the minutes." })}
+        </div></div></section>
+      ${periods.form}${this._replaces([periods.line], ctx)}`;
+  }
+
+  // Fan ----------------------------------------------------------------------------------------------
+  _fanForm(ctx) {
+    const f = this._draft.form;
+    const room = (ctx.detail?.room || this._areaList().find((a) => a.id === this._draft.area_id)?.name || "room").toLowerCase();
+    const humOn = !!(Number(f.auto_rise_by) || Number(f.auto_level));
+    const flipHum = () => {
+      if (humOn) { this._humWas = { by: f.auto_rise_by, level: f.auto_level }; f.auto_rise_by = 0; f.auto_level = 0; }
+      else { f.auto_rise_by = this._humWas?.by || 8; f.auto_level = this._humWas?.level || 75; }
+      this._render();
+    };
+    const humNote = humOn || f.humidity ? "A bath or shower. The humidity from before the rise is remembered."
+      : `Off here: the ${room}’s sensor reports humidity too rarely to tell a rise.`;
+    const dimHum = humOn ? "form" : "form dim";
+    const rise = (byPath, inPath, byFall, inFall, aria) => this._field(aria[0],
+      `${this._num(byPath, { label: `${aria[0]}, percent`, fallback: byFall })}<span class="small">% within</span>${this._num(inPath, { label: "Within, minutes", scale: 60, min: 1, fallback: inFall })}<span class="small">min</span>`, { path: byPath, hint: aria[1] });
+    const start = f.start_event;
+    const startDd = this._ddHtml("dd:start", start ? `${this._name(start.entity)} goes off` : "The light goes off", [
+      { label: "The light goes off", on: !start, pick: () => { f.start_event = null; } },
+      { label: "Another light or sensor goes off…", on: !!start, pick: () => this._openPick("form/start_event", "sensor", false, (x) => { f.start_event = { kind: "state", entity: x.id, to: "off" }; }) },
+    ], "Count down from");
+    const backDd = this._ddHtml("dd:back", f.on_light_back === "restart" ? "Starts it over" : "Stops the countdown", [
+      { label: "Stops the countdown", on: f.on_light_back !== "restart", pick: () => { f.on_light_back = "cancel"; } },
+      { label: "Starts it over", on: f.on_light_back === "restart", pick: () => { f.on_light_back = "restart"; } },
+    ], "The light on again");
+    return `<section><div class="sl">Devices</div><div class="band">
+        ${this._entityRow("Fan", "form/fan", "fan")}
+        ${this._entityRow("Humidity", "form/humidity", "humidity", { optional: true })}
+        ${this._entityRow("The room’s light", "form/light", "light", { sub: "its going off starts the clear-the-air countdown" })}
+      </div></section>
+      <section><div class="sl">Turn on <span class="est">— either way, or both</span></div><div class="band">
+        ${this._togRow("By hand", "The wall switch or the fan itself. Roomwise then only decides when to turn it off.", f.by_hand !== false, () => { f.by_hand = f.by_hand === false; this._render(); }, "Turn on by hand")}
+        ${this._togRow("Automatically when the humidity rises", esc(humNote), humOn, flipHum, "Turn on when the humidity rises")}
+        <div class="${dimHum}">
+          ${rise("form/auto_rise_by", "form/auto_within_s", 8, 600, ["Rises by", ""])}
+          ${this._numField("Or reaches", "form/auto_level", "%", { aria: "Or reaches, percent", max: 100, hint: "Either can be off: set it to 0." })}
+        </div></div></section>
+      <section><div class="sl">Turn off <span class="est">— the rule depends on how it came on</span></div><div class="band">
+        <div class="row tall"><div class="grow"><div>After a humidity rise</div><div class="sub">Off when the humidity is back to where it was before, plus a margin — it never gets quite back.</div></div></div>
+        <div class="${dimHum}">${this._numField("Back to before, plus", "form/margin", "%", { aria: "Margin, percent", max: 100 })}</div>
+        <div class="row tall"><div class="grow"><div>Clear the air</div><div class="sub">Turned on by hand and the humidity didn’t rise: a countdown that starts when the light goes off. A real rise meanwhile hands over to the rule above.</div></div></div>
+        <div class="form">
+          ${this._numField("After the light goes off", "form/after_s", "min", { aria: "After the light goes off, minutes", scale: 60, hint: "Light never on: counted from when the fan started. Light on again: the countdown waits." })}
+          ${this._numField("At most, whatever the rule", "form/max_s", "min", { aria: "At most, minutes", scale: 60, min: 1, step: 5, hint: "So a light left on can’t run the fan for ever." })}
+          ${rise("form/handover_by", "form/handover_within_s", f.auto_rise_by || 8, f.auto_within_s || 600, ["Counts as a real rise from", "That hands over to the humidity rule. Smaller changes, like a person in a small room, are ignored. Same as the automatic-on rise unless changed."])}
+          ${this._field("Count down from", startDd, { extra: this._pickerFor("form/start_event") })}
+          ${this._field("The light on again", backDd)}
+        </div></div></section>
+      ${this._replaces([], ctx)}`;
+  }
+
+  // Gentle curtains -----------------------------------------------------------------------------------
+  _gentleForm(ctx) {
+    const f = this._draft.form;
+    const room = ctx.detail?.room || this._areaList().find((a) => a.id === this._draft.area_id)?.name || "Room";
+    const covers = f.covers || [];
+    const chips = covers.map((c, i) => `<span class="chip" role="button" tabindex="0" title="Gentle or normal" ${this._on(() => { c.variant = c.variant === "normal" ? "gentle" : "normal"; this._render(); })}>${esc(this._name(c.entity))}${c.variant === "normal" ? " · normal" : ""}<button type="button" class="ib" style="width:20px;height:20px" aria-label="Remove ${esc(this._name(c.entity))}" ${this._on(() => { f.covers = covers.filter((_, k) => k !== i); this._render(); })}>✕</button></span>`).join("");
+    const add = `<button type="button" class="chip add" ${this._on(() => this._openPick("form/covers", "cover", true, (x) => { if (!covers.some((c) => c.entity === x.id)) f.covers = [...covers, { entity: x.id, variant: "gentle" }]; }))}>+ curtain</button>`;
+    // the curves, as the gentle mover plans them: a preset's points (or the curve's own)
+    const PRESET = { open: { slow_start: [[0, 0], [0.25, 6], [0.5, 25], [0.75, 56], [1, 100]], even: [[0, 0], [1, 100]] },
+      close: { slow_start: [[0, 100], [0.25, 94], [0.5, 75], [0.75, 44], [1, 0]], even: [[0, 100], [1, 0]] } };
+    const pts = (dir) => { const v = f[`${dir}_curve`]; return Array.isArray(v) ? v : PRESET[dir][v] || PRESET[dir].even; };
+    const longest = Math.max(Number(f.open_min) || 0, Number(f.close_min) || 0, 1);
+    const line = (dir) => pts(dir).map(([t, p]) => `${g(t * (Number(f[`${dir}_min`]) || 0) / longest * 100)},${g(100 - p)}`).join(" ");
+    const moves = (min) => Math.max(1, Math.ceil((Number(min) || 0) * 60 / (Number(f.every_s) || 150)));
+    const curveWord = (v) => (v === "slow_start" ? "slow at first then faster" : v === "even" ? "even" : "along its own curve");
+    const aria = `Opening: ${g(f.open_min)} minutes, ${curveWord(f.open_curve)}, in ${moves(f.open_min)} moves. Closing: ${g(f.close_min)} minutes, ${curveWord(f.close_curve)}, in ${moves(f.close_min)} moves.`;
+    const curveDd = (dir) => this._ddHtml(`dd:${dir}`, f[`${dir}_curve`] === "slow_start" ? "Slow start" : f[`${dir}_curve`] === "even" ? "Even" : "Its own curve", [
+      { label: "Slow start", on: f[`${dir}_curve`] === "slow_start", pick: () => { f[`${dir}_curve`] = "slow_start"; } },
+      { label: "Even", on: f[`${dir}_curve`] === "even", pick: () => { f[`${dir}_curve`] = "even"; } },
+    ], dir === "open" ? "Opening curve" : "Closing curve");
+    const scaleDd = this._ddHtml("dd:scale", f.scale === "closed_is_100" ? "100 % is closed" : "100 % is open", [
+      { label: "100 % is open", on: f.scale !== "closed_is_100", pick: () => { f.scale = "open_is_100"; } },
+      { label: "100 % is closed", on: f.scale === "closed_is_100", pick: () => { f.scale = "closed_is_100"; } },
+    ], "Position");
+    return `<section><div class="sl">Curtains</div><div class="band">
+        <div class="row tall"><div class="grow"><div>Which curtains</div><div class="chips" style="margin-top:6px">${chips}${add}</div>${this._pickerFor("form/covers")}<div class="sub">Roomwise keeps one “${esc(room)} Curtains · gentle” cover for panels, HomeKit and scenes.</div></div></div>
+      </div></section>
+      <section><div class="sl">How they move <span class="est">— a few short moves with pauses, along a curve</span></div><div class="band">
+        <div class="hc">
+          <div class="hc-p" style="height:130px" role="img" aria-label="${esc(aria)}">
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <polyline points="${line("open")}" fill="none" stroke="var(--c-up)" stroke-width="2" vector-effect="non-scaling-stroke"></polyline>
+              <polyline points="${line("close")}" fill="none" stroke="var(--c-down)" stroke-width="2" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"></polyline>
+            </svg>
+            <span class="hc-y" style="top:0%">open</span><span class="hc-y" style="top:100%">shut</span>
+            <span class="hc-r" style="top:0%;color:var(--c-up)">opening</span><span class="hc-r" style="top:100%;color:var(--c-down)">closing</span>
+          </div>
+          <div class="hc-x"><span style="left:0%">0</span><span style="left:50%">${g(longest / 2)} min</span><span style="left:100%">${g(longest)} min</span></div>
+        </div>
+        <div class="form">
+          ${this._field("Open over", `${this._num("form/open_min", { label: "Open over, minutes", min: 1, step: 5 })}<span class="small">min</span>${curveDd("open")}`, { path: "form/open_min" })}
+          ${this._field("Close over", `${this._num("form/close_min", { label: "Close over, minutes", min: 1, step: 5 })}<span class="small">min</span>${curveDd("close")}`, { path: "form/close_min" })}
+          ${this._numField("A move every", "form/every_s", "s", { aria: "A move every, seconds", min: 10, step: 10 })}
+          ${this._numField("Smallest move", "form/min_step", "%", { aria: "Smallest move, percent", min: 1, max: 100, hint: "Smaller moves are joined into the next one." })}
+          ${this._field("Position", scaleDd)}
+        </div>
+        ${this._togRow("Gently by tilt too", "A tilt asked of the gentle cover goes there gently as well.", f.tilt_gentle === true, () => { f.tilt_gentle = !f.tilt_gentle; this._render(); })}
+      </div></section>
+      ${this._replaces(["“Open gently” and “Close gently” can also be used as a step in any automation, e.g. at a wake-up time.",
+        "Replaces the Gentle Cover module for this room; it is switched off for the room when this is switched on."], ctx, { gentle: true })}`;
+  }
+
+  // Wall switch ---------------------------------------------------------------------------------------
+  _stepLights(form) {
+    const out = [];
+    for (const clicks of Object.values(form.buttons || {})) for (const c of Object.values(clicks || {})) if (c && c.do === "step" && c.light && !out.includes(c.light)) out.push(c.light);
+    return out;
+  }
+
+  /** "Bottom right · single → toggle Staircase LED": one click of one button, in the sentence language. */
+  _clickSay(c) {
+    if (!c || !c.do) return `<span class="w">nothing</span>`;
+    if (c.do === "step") return c.light ? `<span class="chip lt">${esc(this._name(c.light))}</span><span class="w">next brightness step</span>` : `<span class="w">nothing</span>`;
+    const verb = { toggle: "toggle", on: "turn on", off: "turn off" }[c.do] || c.do;
+    const t = c.targets || [];
+    return t.length ? `<span class="w">${verb}</span>${t.map((e) => `<span class="chip lt">${esc(this._name(e))}</span>`).join("")}` : `<span class="w">nothing</span>`;
+  }
+
+  _clickEditor(key, click) {
+    const f = this._draft.form;
+    const cur = f.buttons?.[key]?.[click] || {};
+    const put = (v) => { f.buttons = { ...(f.buttons || {}) }; f.buttons[key] = { ...(f.buttons[key] || {}), [click]: v }; };
+    const kinds = [["", "Nothing"], ["toggle", "Toggle"], ["on", "Turn on"], ["off", "Turn off"], ["step", "Brightness step"]];
+    const seg = `<div class="seg" role="group" aria-label="What it does">${kinds.map(([k, label]) => `<button type="button" class="${(cur.do || "") === k ? "on" : ""}" aria-pressed="${(cur.do || "") === k}" ${this._on(() => {
+      put(k === "" ? { do: null } : k === "step" ? { do: "step", light: cur.light || (cur.targets || [])[0] || null } : { do: k, targets: cur.targets || (cur.light ? [cur.light] : []) }); this._render(); })}>${label}</button>`).join("")}</div>`;
+    const pickKey = `clk:${key}:${click}`;
+    const what = cur.do === "step"
+      ? this._chipList(pickKey, cur.light ? [cur.light] : [], (l) => put({ do: "step", light: l[0] || null }), { cls: "lt", adds: cur.light ? [] : [{ role: "light", label: "+ light" }], single: true })
+      : cur.do ? this._chipList(pickKey, cur.targets || [], (l) => put({ do: cur.do, targets: l }), { cls: "lt", adds: [{ role: "light", label: "+ light" }, { role: "fan", label: "+ fan or switch" }] }) : "";
+    return `<div class="picker" style="grid-column:1 / -1">${seg}${what}<div><button type="button" class="btn sm quiet" ${this._on(() => { this._clkEdit = null; this._render(); })}>Done</button></div></div>`;
+  }
+
+  /** The switch's buttons: the device's own list (switch/buttons) with what the form gives each. */
+  _buttonList(form) {
+    const out = [];
+    const seen = new Set();
+    for (const dev of form.devices || []) {
+      const ref = dev.device_id || dev.topic;
+      const read = dev.device_id ? this._buttons?.[dev.device_id] : null;
+      if (dev.device_id && read === undefined) this._loadButtons(dev.device_id);
+      for (const b of read?.buttons || []) {
+        const key = `${ref}|${b.button}`;
+        if (!seen.has(key)) { seen.add(key); out.push({ key, label: b.button, clicks: [] }); }
+        const item = out.find((x) => x.key === key);
+        if (!item.clicks.includes(b.click)) item.clicks.push(b.click);
+      }
+    }
+    for (const [key, clicks] of Object.entries(form.buttons || {})) {
+      let item = out.find((x) => x.key === key);
+      if (!item) { item = { key, label: key.slice(key.lastIndexOf("|") + 1), clicks: [] }; out.push(item); }
+      for (const c of Object.keys(clicks || {})) if (!item.clicks.includes(c)) item.clicks.push(c);
+    }
+    for (const item of out) {
+      if (!item.clicks.length) item.clicks = ["single", "double"];
+      item.clicks.sort((a, b) => ["single", "double", "long"].indexOf(a) - ["single", "double", "long"].indexOf(b));
+    }
+    return out;
+  }
+
+  async _loadButtons(deviceId) {
+    this._buttons = this._buttons || {};
+    if (deviceId in this._buttons) return;
+    this._buttons[deviceId] = null;
+    const res = await this._ws({ type: "roomwise/switch/buttons", device_id: deviceId });
+    this._buttons[deviceId] = res || { buttons: [] };
+    this._render();
+  }
+
+  /** "press one on the wall to find it here": each press while the screen is open opens its button. */
+  _listen(form) {
+    const ids = (form.devices || []).map((d) => d.device_id).filter(Boolean);
+    const want = ids.join(",");
+    if (!this._hass || this._listenFor === want) return;
+    this._stopListen();
+    this._listenFor = want;
+    this._listens = ids.map((device_id) => {
+      const p = this._hass.connection.subscribeMessage((ev) => {
+        const key = `${device_id}|${ev.button}`;
+        this._heard = { ...(this._heard || {}), [key]: ev.at };
+        this._clkEdit = `${key}|${ev.click}`;
+        this._render();
+        requestAnimationFrame(() => this._root.querySelector(`[data-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+      }, { type: "roomwise/switch/listen", device_id });
+      p.catch(() => {});
+      return p;
+    });
+  }
+
+  _stopListen() {
+    for (const p of this._listens || []) Promise.resolve(p).then((u) => typeof u === "function" && u()).catch(() => {});
+    this._listens = [];
+    this._listenFor = null;
+  }
+
+  /** A list of brightness steps as chips: ✕ takes one away, "+ step" adds one, a click edits one. */
+  _stepsChips(path, fallback, onChange) {
+    const own = getAt(this._draft, path);
+    const list = own || fallback || [];
+    const mine = () => { if (getAt(this._draft, path) == null) setAt(this._draft, path, clone(list)); };
+    const chips = list.map((v, i) => {
+      if (this._stepEdit === `${path}#${i}`) {
+        return `<span class="chip num">${this._num(`${path}/${i}`, { label: `Step ${i + 1}, percent`, min: 1, max: 100, step: 5 }).replace('class="stp', 'class="stp s')} %<button type="button" class="ib" style="width:20px;height:20px" aria-label="Done" ${this._on(() => { this._stepEdit = null; this._render(); })}>✓</button></span>`;
+      }
+      return `<span class="chip num" role="button" tabindex="0" ${this._on(() => { mine(); this._stepEdit = `${path}#${i}`; onChange?.(); this._render(); })}>${esc(g(v))} %<button type="button" class="ib" style="width:20px;height:20px" aria-label="Remove the ${esc(g(v))} % step" ${this._on(() => { if (list.length > 2) { mine(); setAt(this._draft, path, getAt(this._draft, path).filter((_, k) => k !== i)); this._stepEdit = null; onChange?.(); } this._render(); })}>✕</button></span>`;
+    }).join("");
+    const add = list.length < 6 ? `<button type="button" class="chip add" ${this._on(() => {
+      mine();
+      const cur = getAt(this._draft, path);
+      // the middle of the widest gap (from 0, between steps, up to 100)
+      const edges = [0, ...cur, 100];
+      let best = 0;
+      for (let i = 1; i < edges.length; i++) if (edges[i] - edges[i - 1] > edges[best + 1] - edges[best]) best = i - 1;
+      const v = Math.max(1, Math.min(100, Math.round((edges[best] + edges[best + 1]) / 2)));
+      if (!cur.includes(v)) setAt(this._draft, path, [...cur, v].sort((a, b) => a - b));
+      onChange?.();
+      this._render();
+    })}>+ step</button>` : "";
+    return `<div class="chips" style="margin-top:6px">${chips}${add}</div>${ferrHtml(this._fieldErrFor(path))}`;
+  }
+
+  _switchForm(ctx) {
+    const f = this._draft.form;
+    const h = this._houseNow();
+    this._listen(f);
+    const buttons = this._buttonList(f);
+    const names = (f.devices || []).map((d) => this._switchName(d)).join(", ");
+    const at = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+    const grid = buttons.map((b) => {
+      const heard = this._heard?.[b.key];
+      const rows = b.clicks.map((c) => {
+        const open = this._clkEdit === `${b.key}|${c}`;
+        return `<div class="clk" role="button" tabindex="0" aria-expanded="${open}" ${this._on(() => { this._clkEdit = open ? null : `${b.key}|${c}`; this._render(); })}><span>${esc(c.charAt(0).toUpperCase() + c.slice(1))}</span><div class="say ro">${this._clickSay(f.buttons?.[b.key]?.[c])}</div></div>${open ? this._clickEditor(b.key, c) : ""}`;
+      }).join("");
+      return `<div class="swb" data-key="${esc(b.key)}"><span class="pos">${esc(b.label)}${heard ? ` · last pressed ${esc(at(heard))}` : ""}</span>${rows}</div>`;
+    }).join("");
+    const pickSwitch = this._entityRowFn("Switch", "switch", (x) => { f.devices = [...(f.devices || []), { device_id: x.id, topic: x.raw.topic || null }]; });
+    const stepsSub = getAt(this._draft, "form/steps") == null
+      ? `2 to 6 steps. Same as Settings · <button type="button" class="lnk" ${this._on(() => { f.steps = clone(h.steps || [5, 25, 50, 75, 100]); this._render(); })}>use its own for this switch</button>`
+      : `2 to 6 steps. Its own · <button type="button" class="lnk" ${this._on(() => { f.steps = null; this._render(); })}>same as Settings</button>`;
+    const low = (p, label, sub) => {
+      const own = f.start_low;
+      const on = (own && own[p] != null ? own[p] : h.start_low?.[p]) === true;
+      return this._togRow(label, sub, on, () => { f.start_low = { ...(h.start_low || {}), ...(own || {}), [p]: !on }; this._render(); });
+    };
+    const lights = this._stepLights(f).map((e) => this._lightRow(e, f.steps || h.steps)).join("");
+    return `<section><div class="sl">Buttons <span class="est">— ${esc(names || "No switch yet")} · ${buttons.length} button${buttons.length === 1 ? "" : "s"} · press one on the wall to find it here</span></div>
+        <div class="band">${(f.devices || []).length ? `<div class="swgrid">${grid}</div>` : ""}${pickSwitch}</div></section>
+      <section><div class="sl">Brightness steps <span class="est">— what a double click moves through, up and back down</span></div><div class="band">
+        <div class="row tall"><div class="grow"><div>Steps</div>${this._stepsChips("form/steps", h.steps)}<div class="sub">${stepsSub}</div></div></div>
+        ${low("evening", "Start at the lowest step in the evening", "Turned on by its switch, the light starts at the lowest step; a double click then goes up. By day it comes on as it was.")}
+        ${low("night", "Start at the lowest step at night", "")}
+        ${lights}
+      </div>
+      <div class="small" style="margin-top:10px">Remembers each light’s step and direction itself — no helpers. Shared by every switch that controls the light, and kept through a restart.</div></section>
+      ${this._replaces(["A light turned off here counts as turned off by hand, so a motion light leaves it off until the room is empty."], ctx)}`;
+  }
+
+  _switchName(d) {
+    if (d.device_id && this._details[this._s.route.aid]?.names?.[d.device_id]) return this._details[this._s.route.aid].names[d.device_id];
+    const dev = (this._cand.switch?.devices || []).find((x) => x.device_id === d.device_id);
+    if (dev) return dev.name;
+    const m = String(d.topic || "").match(/^[^/]+\/(.+)\/action$/);
+    return m ? m[1] : d.device_id || d.topic || "";
+  }
+
+  /** "+ switch": one more switch (or the first) for this automation's buttons. */
+  _entityRowFn(title, role, onPick) {
+    const key = "form/devices";
+    return `<div class="row"><div class="grow small">${(this._draft.form.devices || []).length ? "Another switch can share these buttons’ work." : "Pick the switch on the wall."}${this._pickerFor(key)}</div><button type="button" class="btn sm" ${this._on(() => this._openPick(key, role, false, onPick))}>+ switch</button></div>`;
+  }
+
+  /** A dimmable light's own steps and start-low (lights/save), else the switch's. */
+  _lightRow(entity, fallback) {
+    const path = `lights/${entity}`;
+    const own = getAt(this._draft, `${path}/steps`);
+    const name = esc(this._name(entity));
+    if (own == null) {
+      return `<div class="row tall"><div class="grow"><div>${name}</div><div class="sub">Its steps: the switch’s · <button type="button" class="lnk" ${this._on(() => { setAt(this._draft, `${path}/steps`, clone(fallback || [5, 25, 50, 75, 100])); this._render(); })}>use its own for this light</button></div></div></div>`;
+    }
+    const sl = getAt(this._draft, `${path}/start_low`) || {};
+    const check = (p, label) => `<label class="check"><input type="checkbox"${sl[p] ? " checked" : ""} ${this._on(() => { setAt(this._draft, `${path}/start_low`, { ...sl, [p]: !sl[p] }); this._render(); })}>${label}</label>`;
+    return `<div class="row tall"><div class="grow"><div>${name}</div>${this._stepsChips(`${path}/steps`, fallback)}<div class="sub" style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:6px">${check("evening", "Lowest step in the evening")}${check("night", "Lowest step at night")}<span>Its own · <button type="button" class="lnk" ${this._on(() => { delete this._draft.lights[entity]; this._render(); })}>the switch’s</button></span></div></div></div>`;
+  }
+
+  // Motion light (not drawn: the same pieces) ------------------------------------------------------------
+  _periodLights(base) {
+    return ["day", "evening", "night"].map((p) => {
+      const lp = `${base}/${p}`;
+      return `<div class="row tall"><div class="grow"><div>${p.charAt(0).toUpperCase() + p.slice(1)}</div>${
+        this._chipList(`${lp}/dimmable`, getAt(this._draft, `${lp}/dimmable`) || [], (l) => setAt(this._draft, `${lp}/dimmable`, l), { cls: "lt", adds: [{ role: "light", label: "+ dimmable light" }] })}${
+        this._chipList(`${lp}/regular`, getAt(this._draft, `${lp}/regular`) || [], (l) => setAt(this._draft, `${lp}/regular`, l), { adds: [{ role: "light", label: "+ on/off light" }] })}</div></div>`;
+    }).join("");
+  }
+
+  _motionForm(ctx) {
+    const f = this._draft.form;
+    const h = this._houseNow();
+    const b = h.brightness || {};
+    const bAt = (p) => this._num(`form/brightness/${p}`, { label: `${p.charAt(0).toUpperCase() + p.slice(1)} brightness`, min: 1, max: 100, step: 5, fallback: b[p] })
+      .replace("<input ", f.brightness == null ? `<input data-seed="form/brightness" data-seedv="${esc(JSON.stringify(b))}" ` : "<input ");
+    const ov = (k) => getAt(this._draft, `overrides/${k}`);
+    const ovOn = (k) => (ov(k) != null ? ov(k) : h[k]) === true;
+    const ranges = (f.ranges || []).map((r, i) => `<div class="row tall"><div class="grow"><div style="display:flex;gap:12px;align-items:center"><span>Range ${i + 1}</span><button type="button" class="btn sm quiet" ${this._on(() => { f.ranges = f.ranges.filter((_, k) => k !== i); this._render(); })}>Remove</button></div></div></div>
+        <div class="form">${this._textField("Name", `form/ranges/${i}/name`)}${this._field("From · to", `${this._num(`form/ranges/${i}/from_m`, { label: "From, metres", step: 0.1, int: false })}${this._num(`form/ranges/${i}/to_m`, { label: "To, metres", step: 0.1, int: false })}<span class="small">m</span>`, { path: `form/ranges/${i}/from_m` })}</div>
+        ${this._periodLights(`form/ranges/${i}/lights`)}`).join("");
+    const emptyLights = () => ({ day: { regular: [], dimmable: [] }, evening: { regular: [], dimmable: [] }, night: { regular: [], dimmable: [] } });
+    const periods = this._periodsLine({ day: true });
+    return `<section><div class="sl">Sensors</div><div class="band">
+        <div class="row tall"><div class="grow"><div>Sees someone</div>${this._chips("form/sensors", { cls: "sn", role: "presence", add: "+ sensor" })}</div></div>
+        <div class="row tall"><div class="grow"><div>Distance</div>${this._chips("form/distance_sensors", { cls: "sn", role: "distance", add: "+ sensor" })}</div></div>
+        <div class="form">${this._numField("Counts within", "form/max_distance_m", "m", { aria: "Counts within, metres", step: 0.1, int: false, nullable: true, hint: "Empty or 0 m: any distance." })}</div>
+      </div></section>
+      <section><div class="sl">Lights <span class="est">— by time of day</span></div><div class="band">
+        ${this._periodLights("form/lights")}
+        <div class="form" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+          ${["day", "evening", "night"].map((p) => this._field(p.charAt(0).toUpperCase() + p.slice(1), `${bAt(p)}<span class="small">%</span>`, { path: `form/brightness/${p}` })).join("")}
+        </div>
+        <div style="padding:0 20px 14px">${this._fromLine(["form/brightness"], [b])}</div>
+      </div></section>
+      <section><div class="sl">Distance ranges <span class="est">— other lights by how far away someone is</span></div><div class="band">
+        ${ranges}<div class="row"><div class="grow small">${(f.ranges || []).length ? "" : "None: the lights above, at any distance within the limit."}</div><button type="button" class="btn sm" ${this._on(() => { f.ranges = [...(f.ranges || []), { name: "", from_m: 0, to_m: 1, lights: emptyLights() }]; this._render(); })}>+ range</button></div>
+      </div></section>
+      <section><div class="sl">When someone is seen</div><div class="band"><div class="form">
+        ${this._numField("Turn on after they’ve been seen for", "form/on_after_s", "s", { aria: "Turn on after, seconds", fallback: h.on_after_s, extra: this._fromLine(["form/on_after_s"], [h.on_after_s]) })}
+        ${this._numField("Turn off when nobody is seen for", "form/off_after_s", "s", { aria: "Turn off when nobody is seen for, seconds", fallback: h.off_after_s, extra: this._fromLine(["form/off_after_s"], [h.off_after_s]) })}
+      </div></div></section>
+      <section><div class="sl">A light turned off by hand</div><div class="band">
+        ${this._togRow("Leave it off until the room is empty", this._fromLine(["overrides/pause", "overrides/pause_s"], [h.pause, h.pause_s]), ovOn("pause"), () => { this._draft.overrides.pause = !ovOn("pause"); this._render(); })}
+        <div class="${ovOn("pause") ? "form" : "form dim"}">${this._numField("Empty for", "overrides/pause_s", "s", { aria: "Empty for, seconds", fallback: h.pause_s })}</div>
+        <div class="row tall"><div class="grow"><div>Lights that count</div>${f.pause_lights == null ? `<div class="sub">Its own lights · <button type="button" class="lnk" ${this._on(() => { f.pause_lights = []; this._render(); })}>pick others</button></div>` : this._chips("form/pause_lights", { cls: "lt", role: "light", add: "+ light" })}</div></div>
+      </div></section>
+      <section><div class="sl">A sensor that stops talking</div><div class="band">
+        ${this._togRow("Treat it as nobody there", this._fromLine(["overrides/guard", "overrides/guard_min"], [h.guard, h.guard_min]), ovOn("guard"), () => { this._draft.overrides.guard = !ovOn("guard"); this._render(); }, "Treat a silent sensor as nobody there")}
+        <div class="${ovOn("guard") ? "form" : "form dim"}">${this._numField("Silent for", "overrides/guard_min", "min", { aria: "Silent for, minutes", min: 1, fallback: h.guard_min })}</div>
+      </div></section>
+      ${periods.form}${this._replaces([periods.line], ctx)}`;
+  }
+
+  // The house: Settings -----------------------------------------------------------------------------------
+  _houseSettings() {
+    if (!this._draft || this._editFor !== "house") return "<main></main>";
+    const h = this._draft.house;
+    const dl = this._data?.day_line;
+    const fill = { night: "background:var(--c-down);opacity:.35", evening: "background:var(--wash)", day: "" };
+    const timeline = dl ? `<div class="tl">
+        <div class="tl-row"><div class="tl-day">${esc(dl.day)}<small>${esc(dl.sun)}</small></div>
+          <div class="tl-bar" aria-label="${esc(dl.aria)}">${(dl.spans || []).filter((s) => fill[s.period]).map((s) => `<div style="position:absolute;top:0;bottom:0;left:${s.left}%;width:${s.width}%;${fill[s.period]}"></div>`).join("")}<div class="tl-now" style="left:${dl.now_pct}%"><span>now</span></div></div>
+          <div class="tl-txt">${(dl.parts || []).map((p) => `<b>${esc(p.name)}</b> ${esc(p.when)}`).join(" · ")}</div>
+        </div>
+        <div class="tl-ax"><span style="left:0%">00:00</span><span class="m" style="left:25%">06:00</span><span style="left:50%">12:00</span><span class="m" style="left:75%">18:00</span><span style="left:100%">24:00</span></div>
+      </div>` : "";
+    const pct = (p, label) => this._field(label, `${this._num(`house/brightness/${p}`, { label: `${label} brightness`, min: 1, max: 100, step: 5 })}<span class="small">%</span>`, { path: `house/brightness/${p}` });
+    const tog = (k, label, aria) => this._tog(aria || label, h[k] === true, () => { h[k] = !h[k]; this._render(); });
+    const low = (p) => this._tog(`Start at the lowest step ${p === "night" ? "at night" : "in the evening"}`, h.start_low?.[p] === true, () => { h.start_low = { ...(h.start_low || {}), [p]: !h.start_low?.[p] }; this._render(); });
+    return `<main>
+      <section><div class="sl">Time of day <span class="est">— every automation uses these unless it has its own</span></div><div class="band">${timeline}
+        <div class="form" style="grid-template-columns:repeat(3,minmax(0,1fr))">${this._startField("Day starts", "house/day")}${this._startField("Evening starts", "house/evening")}${this._startField("Night starts", "house/night")}</div>
+      </div></section>
+      <section><div class="sl">Brightness <span class="est">— dimmable lights</span></div><div class="band"><div class="form" style="grid-template-columns:repeat(3,minmax(0,1fr))">${pct("day", "Day")}${pct("evening", "Evening")}${pct("night", "Night")}</div></div></section>
+      <section><div class="sl">When someone is seen</div><div class="band"><div class="form">
+        ${this._numField("Turn on after they’ve been seen for", "house/on_after_s", "s", { aria: "Turn on after, seconds" })}
+        ${this._numField("Turn off when nobody is seen for", "house/off_after_s", "s", { aria: "Turn off when nobody is seen for, seconds" })}
+      </div></div></section>
+      <section><div class="sl">A light turned off by hand</div><div class="band">
+        <div class="row tall"><div class="grow"><div>Leave it off until the room is empty</div><div class="sub">Turned off while someone is there, it stays off until nobody is seen for the time below. Roomwise turning a light off never counts.</div></div>${tog("pause", "Leave it off until the room is empty")}</div>
+        <div class="${h.pause ? "form" : "form dim"}">${this._numField("Empty for", "house/pause_s", "s", { aria: "Empty for, seconds" })}</div>
+      </div></section>
+      <section><div class="sl">A sensor that stops talking</div><div class="band">
+        <div class="row tall"><div class="grow"><div>Treat it as nobody there</div><div class="sub">A sensor that says “someone is here” but sends nothing at all for this long is stuck: its lights go off and it shows under Problems.</div></div>${tog("guard", "Treat it as nobody there", "Treat a silent sensor as nobody there")}</div>
+        <div class="${h.guard ? "form" : "form dim"}">${this._numField("Silent for", "house/guard_min", "min", { aria: "Silent for, minutes", min: 1 })}</div>
+      </div></section>
+      <section><div class="sl">Dimmable lights on wall switches <span class="est">— a double click moves through these</span></div><div class="band">
+        <div class="row tall"><div class="grow"><div>Steps</div>${this._stepsChips("house/steps", h.steps)}<div class="sub">2 to 6 steps. A switch or a light can have its own.</div></div></div>
+        <div class="row tall"><div class="grow"><div>Start at the lowest step in the evening</div><div class="sub">Turned on by its switch, the light starts at the lowest step; a double click then goes up. By day it comes on as it was.</div></div>${low("evening")}</div>
+        <div class="row tall"><div class="grow"><div>Start at the lowest step at night</div></div>${low("night")}</div>
+      </div>
+      <div class="small" style="margin-top:10px">Roomwise remembers each light’s step and direction itself — no helpers needed.</div></section>
+    </main>`;
+  }
+
   // ---- New automation ----------------------------------------------------------------------------
 
   _recipeName(id) {
@@ -1628,6 +2133,12 @@ class RoomwisePage extends HTMLElement {
     const form = clone(d.form || {});
     for (const k of d.house_from || []) form[k] = null;
     const draft = { name: d.name, form, overrides: clone(d.overrides || {}) };
+    // a wall switch's dimmable lights: their own steps and start-low are kept apart (house/get)
+    if (d.recipe_id === "wall_switch") {
+      if (!this._house) return null;
+      draft.lights = {};
+      for (const e of this._stepLights(form)) if (this._house.lights?.[e]) draft.lights[e] = clone(this._house.lights[e]);
+    }
     return { draft, saved: clone(draft) };
   }
 
@@ -1863,6 +2374,11 @@ class RoomwisePage extends HTMLElement {
 
   /** A recipe's Settings: the drawn ones have their own layout; the rest share the field renderer. */
   _recipeForm(rid, ctx = {}) {
+    if (rid === "staircase") return this._stairForm(ctx);
+    if (rid === "fan") return this._fanForm(ctx);
+    if (rid === "gentle_curtains") return this._gentleForm(ctx);
+    if (rid === "wall_switch") return this._switchForm(ctx);
+    if (rid === "motion_light") return this._motionForm(ctx);
     const words = GENERIC_FORMS[rid];
     if (words) return this._genericForm(words, ctx);
     return "";

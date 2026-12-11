@@ -1042,6 +1042,19 @@ window.RW_FIXTURE = {
    "name": "Staircase lights",
    "room": "Staircase",
    "on": true,
+   "area_id": "staircase",
+   "recipe_id": "staircase",
+   "old": "",
+   "overrides": {},
+   "names": {
+    "binary_sensor.stairs_bottom": "Staircase Down Motion Sensor",
+    "binary_sensor.stairs_top": "Hallway Motion Sensor",
+    "sensor.stairs_bottom_distance": "Staircase Down Distance",
+    "light.staircase_led": "Staircase LED",
+    "light.handrail_led": "Handrail LED",
+    "light.kitchen_led": "Kitchen LED",
+    "binary_sensor.entryway": "Entryway Motion Sensor"
+   },
    "does": [
     {
      "text": "Evening and night:",
@@ -1578,6 +1591,15 @@ window.RW_FIXTURE = {
    "name": "Staircase Down Switch",
    "room": "Staircase",
    "on": true,
+   "area_id": "staircase",
+   "recipe_id": "wall_switch",
+   "old": "",
+   "overrides": {},
+   "names": {
+    "light.kitchen_led": "Kitchen LED",
+    "light.kitchen_sink_led": "Kitchen Sink LED",
+    "light.staircase_led": "Staircase LED"
+   },
    "does": [
     {
      "text": "Each button of",
@@ -1910,6 +1932,15 @@ window.RW_FIXTURE = {
    "name": "Bath fan",
    "room": "Bathroom",
    "on": true,
+   "area_id": "bathroom",
+   "recipe_id": "fan",
+   "old": "",
+   "overrides": {},
+   "names": {
+    "switch.bath_fan": "Bathroom fan",
+    "sensor.bath_humidity": "Bathroom Temp Sensor",
+    "light.bath_led": "Bathroom LED"
+   },
    "does": [
     {
      "text": "By hand, or when",
@@ -2303,6 +2334,16 @@ window.RW_FIXTURE = {
    "name": "Bathroom switches",
    "room": "Bathroom",
    "on": true,
+   "area_id": "bathroom",
+   "recipe_id": "wall_switch",
+   "old": "",
+   "overrides": {},
+   "names": {
+    "light.bath_ceiling": "Bathroom Ceiling Light",
+    "light.bath_led": "Bathroom LED",
+    "light.mirror_led": "Mirror LED",
+    "switch.bath_fan": "Bathroom fan"
+   },
    "does": [
     {
      "text": "Each button of",
@@ -2613,6 +2654,14 @@ window.RW_FIXTURE = {
    "name": "Toilet fan",
    "room": "Toilet",
    "on": true,
+   "area_id": "toilet",
+   "recipe_id": "fan",
+   "old": "",
+   "overrides": {},
+   "names": {
+    "switch.toilet_fan": "Toilet fan",
+    "light.toilet_led": "Toilet LED"
+   },
    "does": [
     {
      "text": "Turned on by hand →",
@@ -2880,6 +2929,14 @@ window.RW_FIXTURE = {
    "name": "Toilet light",
    "room": "Toilet",
    "on": true,
+   "area_id": "toilet",
+   "recipe_id": "motion_light",
+   "old": "",
+   "overrides": {},
+   "names": {
+    "binary_sensor.toilet": "Toilet Presence Sensor",
+    "light.toilet_led": "Toilet LED"
+   },
    "does": [
     {
      "text": "While",
@@ -3061,6 +3118,14 @@ window.RW_FIXTURE = {
    "name": "Hallway light",
    "room": "Hallway",
    "on": true,
+   "area_id": "hallway",
+   "recipe_id": "motion_light",
+   "old": "",
+   "overrides": {},
+   "names": {
+    "binary_sensor.stairs_top": "Hallway Motion Sensor",
+    "light.hallway_led": "Hallway LED"
+   },
    "does": [
     {
      "text": "While",
@@ -3242,6 +3307,14 @@ window.RW_FIXTURE = {
    "name": "Wardrobe light",
    "room": "Wardrobe",
    "on": true,
+   "area_id": "wardrobe",
+   "recipe_id": "motion_light",
+   "old": "",
+   "overrides": {},
+   "names": {
+    "binary_sensor.wardrobe": "Wardrobe Sensor",
+    "light.wardrobe_led": "Wardrobe LED"
+   },
    "does": [
     {
      "text": "While",
@@ -3428,6 +3501,14 @@ window.RW_FIXTURE = {
    "name": "Gentle curtains",
    "room": "Living Room",
    "on": true,
+   "area_id": "living_room",
+   "recipe_id": "gentle_curtains",
+   "old": "",
+   "overrides": {},
+   "names": {
+    "cover.living_left": "Living Room Curtains Left",
+    "cover.living_right": "Living Room Curtains Right"
+   },
    "does": [
     {
      "text": "Living Room Curtains Left, Living Room Curtains Right",
@@ -3602,6 +3683,14 @@ window.RW_FIXTURE = {
    "name": "Pantry light",
    "room": "Pantry",
    "on": false,
+   "area_id": "pantry",
+   "recipe_id": "motion_light",
+   "old": "Pantry Light",
+   "overrides": {},
+   "names": {
+    "binary_sensor.pantry": "Pantry Motion Sensor",
+    "light.pantry": "Pantry Light"
+   },
    "does": [
     {
      "text": "While",
@@ -3782,6 +3871,19 @@ window.RW_FIXTURE = {
    "name": "Silent battery sensors",
    "room": "House",
    "on": true,
+   "area_id": null,
+   "recipe_id": "watchdog",
+   "old": "",
+   "overrides": {},
+   "names": {
+    "sensor.room_1_temperature": "Room 1 Temp Sensor",
+    "sensor.room_2_temperature": "Room 2 Temp Sensor",
+    "sensor.room_3_temperature": "Room 3 Temp Sensor",
+    "sensor.room_4_temperature": "Room 4 Temp Sensor",
+    "sensor.room_5_temperature": "Room 5 Temp Sensor",
+    "sensor.bath_humidity": "Bathroom Temp Sensor",
+    "notify.phone": "Phone"
+   },
    "does": [
     {
      "text": "6 sensors",
@@ -3980,6 +4082,14 @@ window.RW_FIXTURE = {
    "name": "Washing machine",
    "room": "House",
    "on": true,
+   "area_id": null,
+   "recipe_id": "appliance",
+   "old": "",
+   "overrides": {},
+   "names": {
+    "sensor.washer_cycle": "Washing machine",
+    "notify.phone": "Phone"
+   },
    "does": [
     {
      "text": "Washing machine",

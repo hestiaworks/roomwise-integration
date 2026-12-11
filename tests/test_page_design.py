@@ -185,3 +185,96 @@ def test_automation_now_reads_its_detail():
                  "t.calibration", "t.summary", "d.cdown", "d.facts", "d.log", 'class="cd-win"', 'class="hc-p" role="img"',
                  'class="pass" role="img"', 'class="meter" role="img"'):
         assert here in js, here
+
+
+# --- Task 36: Settings forms and the house Settings -----------------------------------------------
+
+DECLS_36 = [
+    ".form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding:20px}",
+    ".field{display:flex;flex-direction:column;gap:6px;min-width:0}",
+    ".stp{display:inline-flex;align-items:stretch;flex:none;border:1px solid var(--line);border-radius:2px;background:var(--canvas)}",
+    ".inpu{display:flex;align-items:center;gap:8px}",
+    ".chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}",
+    ".chip{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 10px;border:1px solid var(--line);border-radius:2px;background:var(--canvas);color:var(--ink);font:500 13px/1.2 Barlow;cursor:pointer;white-space:nowrap}",
+    ".chip.lt{background:var(--wash);border-color:transparent;color:var(--accent-ink)}",
+    ".chip.add{border-style:dashed;background:transparent;color:var(--muted)}",
+    ".from{font:400 12px/1.4 Barlow;color:var(--muted)}",
+    ".replaces{font:400 13px/1.45 Barlow;color:var(--muted)}",
+    ".swgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line)}",
+    ".swb{background:var(--surface);padding:14px 16px;display:flex;flex-direction:column;gap:6px;min-width:0}",
+    ".swb .clk{display:grid;grid-template-columns:56px minmax(0,1fr);gap:8px;align-items:start}",
+    ".tl-bar{position:relative;height:28px;background:var(--raised)}",
+    ".tl-now{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink);z-index:2}",
+    ".dim{opacity:.5;pointer-events:none}",
+    ".lnk{padding:0;border:0;background:none;color:var(--accent-ink);font:600 13px/1.4 Barlow;cursor:pointer;text-decoration:underline;text-underline-offset:2px}",
+    ".form{grid-template-columns:minmax(0,1fr);padding:16px}",
+]
+COPY_36 = [
+    # Staircase
+    'Sensors <span class="est">— the order they see you in is the direction</span>', "Bottom of the stairs",
+    "Top of the stairs", "The other sensor within", "Bottom sensor counts within",
+    "Farther is someone walking past on the 1st floor. 0 m: any distance.",
+    'The stairs <span class="est">— evening and night, both directions</span>', "Evening · night", "Same as Settings",
+    "Off after you’ve left", "Only one end saw someone: off after", 'Going down <span class="est">— also a light on the 1st floor</span>',
+    "Not picked. The stairs work without it: going down just lights the stairs.", "Pick a light", "On for",
+    "Longer while someone is seen by", "Or nobody: just the minutes.", "use its own times",
+    "turned off when this was switched on.",
+    # Fan, bathroom and toilet
+    '<div class="sl">Devices</div>', "The room’s light", 'Turn on <span class="est">— either way, or both</span>', "By hand",
+    "The wall switch or the fan itself. Roomwise then only decides when to turn it off.",
+    "Automatically when the humidity rises", "A bath or shower. The humidity from before the rise is remembered.",
+    "Off here: the ${room}’s sensor reports humidity too rarely to tell a rise.",
+    "Rises by", "% within", "Or reaches", "Either can be off: set it to 0.",
+    'Turn off <span class="est">— the rule depends on how it came on</span>', "After a humidity rise",
+    "Off when the humidity is back to where it was before, plus a margin — it never gets quite back.",
+    "Back to before, plus", "Clear the air",
+    "Turned on by hand and the humidity didn’t rise: a countdown that starts when the light goes off. A real rise meanwhile hands over to the rule above.",
+    "After the light goes off", "Light never on: counted from when the fan started. Light on again: the countdown waits.",
+    "At most, whatever the rule", "So a light left on can’t run the fan for ever.", "Counts as a real rise from",
+    "That hands over to the humidity rule. Smaller changes, like a person in a small room, are ignored. Same as the automatic-on rise unless changed.",
+    "New — no old automation did this.", "The light on again",
+    # Gentle curtains
+    "Which curtains", "+ curtain", 'How they move <span class="est">— a few short moves with pauses, along a curve</span>',
+    "Open over", "Close over", "A move every", "Smallest move", "Smaller moves are joined into the next one.",
+    "“Open gently” and “Close gently” can also be used as a step in any automation, e.g. at a wake-up time.",
+    "Replaces the Gentle Cover module for this room; it is switched off for the room when this is switched on.",
+    '"Slow start"', '"Even"',
+    # Wall switch
+    "press one on the wall to find it here",
+    'Brightness steps <span class="est">— what a double click moves through, up and back down</span>',
+    "use its own for this switch", "Start at the lowest step in the evening",
+    "Turned on by its switch, the light starts at the lowest step; a double click then goes up. By day it comes on as it was.",
+    "Start at the lowest step at night",
+    "Remembers each light’s step and direction itself — no helpers. Shared by every switch that controls the light, and kept through a restart.",
+    "A light turned off here counts as turned off by hand, so a motion light leaves it off until the room is empty.",
+    "next brightness step", "+ step",
+    # house Settings
+    'Time of day <span class="est">— every automation uses these unless it has its own</span>', "Day starts",
+    "Evening starts", "Night starts", 'Brightness <span class="est">— dimmable lights</span>', "When someone is seen",
+    "Turn on after they’ve been seen for", "Turn off when nobody is seen for", "A light turned off by hand",
+    "Leave it off until the room is empty",
+    "Turned off while someone is there, it stays off until nobody is seen for the time below. Roomwise turning a light off never counts.",
+    "Empty for", "A sensor that stops talking", "Treat it as nobody there",
+    "A sensor that says “someone is here” but sends nothing at all for this long is stuck: its lights go off and it shows under Problems.",
+    "Silent for", 'Dimmable lights on wall switches <span class="est">— a double click moves through these</span>',
+    "2 to 6 steps. A switch or a light can have its own.",
+    "Roomwise remembers each light’s step and direction itself — no helpers needed.",
+]
+
+
+def test_settings_declarations_and_copy():
+    js = PAGE.read_text()
+    for d in DECLS_36 + COPY_36:
+        assert d in js, d
+
+
+def test_settings_talk_to_the_websocket():
+    js = PAGE.read_text()
+    for here in ('type: "roomwise/automation/save"', 'type: "roomwise/lights/save"', 'type: "roomwise/house/save"',
+                 'type: "roomwise/switch/listen"', 'type: "roomwise/switch/buttons"', "day_line", 'class="swgrid"',
+                 'class="tl-bar"', 'class="replaces"', "house_from"):
+        assert here in js, here
+
+
+def test_the_dropped_fan_test_is_not_named():   # spec: Fan test is dropped, nothing replaces it
+    assert "Fan test" not in PAGE.read_text()

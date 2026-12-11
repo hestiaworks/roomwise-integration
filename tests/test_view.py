@@ -385,3 +385,19 @@ def test_a_room_at_rest_is_said_only_when_nothing_happens_there():
                  "toilet")
     co = make([*automations(), light], runs())
     assert area(build_data(co, NOW), "Toilet")["state"] == "clearing the air · fan off at 01:19"
+
+
+# --- Task 36: what an automation's Settings form needs ---------------------------------------------
+
+def test_detail_carries_what_settings_edits():
+    from dataclasses import replace as _replace
+    co = drawn()
+    a = co.config.automations["staircase_lights"]
+    co.config.automations["staircase_lights"] = _replace(a, overrides={"night": {"kind": "fixed", "time": "22:30", "offset_min": 0}})
+    d = automation_detail(co, "staircase_lights", NOW)
+    assert d["recipe_id"] == "staircase" and d["area_id"] == a.area_id
+    assert d["overrides"] == {"night": {"kind": "fixed", "time": "22:30", "offset_min": 0}}
+    # every entity in the form has its name, for the pickers' rows and chips
+    assert d["names"]["binary_sensor.stairs_top"] == "Hallway Motion Sensor"
+    assert set(d["names"]) >= {a.recipe.form["bottom"], *a.recipe.form["lights"]}
+    assert d["old"] == ""

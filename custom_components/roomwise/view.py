@@ -682,6 +682,25 @@ def _stair_facts(co, a, form, ctx, now, live) -> list[dict]:
     return facts
 
 
+def _form_names(form: Any, names: Mapping[str, str]) -> dict[str, str]:
+    """Every entity id in a form (at any depth) with its name, for the Settings rows and chips."""
+    out: dict[str, str] = {}
+
+    def walk(v: Any) -> None:
+        if isinstance(v, str):
+            if "." in v and " " not in v and names.get(v):
+                out[v] = names[v]
+        elif isinstance(v, Mapping):
+            for k, x in v.items():
+                walk(k)
+                walk(x)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                walk(x)
+    walk(form)
+    return out
+
+
 def automation_detail(co, automation_id: str, now: datetime) -> dict:
     """One automation's screens: its sentence, what it is doing, its Steps and its form. Raises
     KeyError for an unknown id."""
@@ -717,7 +736,10 @@ def automation_detail(co, automation_id: str, now: datetime) -> dict:
         cdown = {"total_min": total, "left_min": left, "gone_min": gone, "pct": round(gone / total * 100, 1),
                  "aria": f"{_g(gone)} of {_g(total)} minutes gone"}
     return {
-        "id": a.id, "name": a.name, "room": co.area_name(a), "on": a.enabled,
+        "id": a.id, "name": a.name, "room": co.area_name(a), "on": a.enabled, "area_id": a.area_id,
+        "recipe_id": a.recipe.id if a.recipe is not None else None, "old": a.replaces[0].name if a.replaces else "",
+        "overrides": {k: v.to_dict() if hasattr(v, "to_dict") else v for k, v in a.overrides.items()},
+        "names": _form_names(form, names),
         "does": does, "hero": live["hero"], "hero_sub": live["hero_sub"], "hero_cls": live["hero_cls"],
         "facts": facts, "log": _log(co, a, now, ctx.tz), "chart": chart, "trip": trip, "cdown": cdown,
         "steps": _steps(a, form, rows, names), "recipe_note": note, "form": form, "fields": fields,
