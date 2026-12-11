@@ -236,6 +236,11 @@ class RoomwiseCoordinator:
                 await self.async_run(aid, EngineInput("start"))
         finally:
             self._catching_up = False
+        # a switched-off automation gets no `start`: a plug a stop left in progress (the watch
+        # ended with the last run) is watched again, its first check turning it on
+        for a in list(self.config.automations.values()):
+            if not a.enabled:
+                self._watch_plugs(a, tries=0)
         self._arm_timer()
         self.runtime.last_seen = dt_util.utcnow()
         await self.runtime.async_save_now()
@@ -477,21 +482,24 @@ class RoomwiseCoordinator:
 
     # ---- a plug left off by a switch-off ---------------------------------------------------
 
-    def _watch_plugs(self, a: Automation) -> None:
-        """After a stop: each block still `in_progress` has its plug watched, whatever `enabled` says."""
+    def _watch_plugs(self, a: Automation, tries: int = 1) -> None:
+        """After a stop (`tries` = 1: the stop hook sent the first turn-on) or at start-up (0):
+        each block still `in_progress` has its plug watched, whatever `enabled` says."""
+        self._end_plug_watch(a.id)
         run = self.runtime.runs.get(a.id, RunState.empty())
         for row in self.rows_of(a):
             block = blocks.REGISTRY.get(row.block or "") if row.kind == "block" else None
             watch = getattr(block, "plug_watch", None)
             spec = watch(row.settings, run.memory.get(row.id, {})) if watch is not None else None
             if spec is not None:
-                self._plug_watch_next(a.id, row.id, spec, tries=1)  # the stop hook sent the first
+                self._plug_watch_next(a.id, row.id, spec, tries)
 
     def _plug_watch_next(self, aid: str, row_id: str, spec, tries: int) -> None:
         async def check(_now: datetime) -> None:
             self._plug_watches.pop(aid, None)
             await self._plug_check(aid, row_id, spec, tries)
 
+        self._end_plug_watch(aid)
         self._plug_watches[aid] = async_call_later(self.hass, PLUG_EVERY, check)
 
     def _end_plug_watch(self, aid: str) -> None:
@@ -502,9 +510,14 @@ class RoomwiseCoordinator:
         a = self.config.automations.get(aid)
         if self._stopped or a is None or a.enabled:
             return  # unloaded, removed, or switched on again (its own hook took over)
+        if any((k := moving.KINDS.get(r.kind)) is not None and k.is_on(self.hass, r) for r in a.replaces):
+            return  # the old automation is on again: the plug is its own (it may be mid off-window)
         state = self.hass.states.get(spec.plug)
         if state is not None and state.state == "on":
             async with self._lock(aid):
+                current = self.config.automations.get(aid)
+                if current is None or current.enabled:
+                    return  # switched on meanwhile: its own hook has the memory now
                 run = self.runtime.runs.get(aid, RunState.empty())
                 mem = dict(run.memory.get(row_id) or {})
                 mem["in_progress"] = False

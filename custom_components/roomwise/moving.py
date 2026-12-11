@@ -101,8 +101,11 @@ async def async_enable(hass: HomeAssistant, coordinator: RoomwiseCoordinator, au
         if k.is_on(hass, r):
             raise HomeAssistantError(f"‘{r.name}’ is still on, so {a.name} stays off")
         _LOGGER.info("%s: turned the old ‘%s’ off", a.name, r.name)
+    # again now the old ones are off: one may have started a cycle in between, ended by the turn-off
+    cycling = cycling or recovery.old_cycling(
+        a, lambda e: (s.state if (s := hass.states.get(e)) is not None else None))
     if cycling:
-        # the old one stopped mid-cycle while it was off: the plug may be off, so Roomwise takes over
+        # the old one stopped mid-cycle: the plug may be off, so Roomwise takes over
         await coordinator.async_seed_memory(automation_id, recovery.BLOCK, {"in_progress": True})
     await coordinator.async_switch_on(automation_id)
 

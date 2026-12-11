@@ -322,7 +322,7 @@ IGNORE_TURN_ONS = "test_recovery_ignore_turn_ons"  # how many turn-ons the plug 
 HELPER = "input_boolean.old_boiler_in_progress"
 
 
-async def _boiler(hass, hass_storage, freezer, enabled=True, memory=None, old="off", helper="off"):
+async def _boiler(hass, hass_storage, freezer, enabled=True, memory=None, old="off", helper="off", plug_state="on"):
     from .conftest import config_storage, mock_services, start as start_roomwise
 
     a = new_from_recipe("recovery", None, {**FORM, "confirm_min": 5, "in_progress_entity": HELPER}, "Boiler recovery")
@@ -349,7 +349,7 @@ async def _boiler(hass, hass_storage, freezer, enabled=True, memory=None, old="o
 
     for service in ("turn_on", "turn_off"):
         hass.services.async_register("switch", service, switch)
-    for eid, st in ((PLUG, "on"), (POWER, "80"), (VOLTAGE, "230"), (OLD, old), (HELPER, helper)):
+    for eid, st in ((PLUG, plug_state), (POWER, "80"), (VOLTAGE, "230"), (OLD, old), (HELPER, helper)):
         hass.states.async_set(eid, st)
     rt = await start_roomwise(hass)
     return rt, seen, a.id
@@ -562,3 +562,73 @@ def test_plug_back_from_unavailable_still_off_gets_one_more_turn_on():
     off_window = {**mem, "phase": "off"}
     assert cmds(run(REC, [state(PLUG, Reading("off", changed=T0), T0, old=Reading("unknown"))], memory=off_window)) == []
     assert cmds(run(REC, [state(PLUG, Reading("off", changed=T0), T0, old=Reading("on"))], memory=mem)) == []
+
+
+# --- Re-review fixes: the watch across a restart, the old one mid-cycle ------------------
+
+async def test_a_switched_off_automation_in_progress_at_load_turns_the_plug_on(hass, hass_storage, freezer):
+    rt, seen, aid = await _boiler(hass, hass_storage, freezer, enabled=False, plug_state="off",
+                                  memory={"attempts": 1, "in_progress": True})
+    await _tick(hass, freezer, T0 + s(30))
+    assert [c for c, _ in seen] == ["turn_on"] and hass.states.get(PLUG).state == "on"
+    await _tick(hass, freezer, T0 + s(60))
+    assert rt.coordinator.runtime.runs[aid].memory["recovery.block"]["in_progress"] is False
+
+
+async def test_at_load_a_plug_that_never_switches_is_notified_after_5(hass, hass_storage, freezer):
+    from .conftest import calls
+
+    hass.data[IGNORE_TURN_ONS] = 99
+    rt, seen, aid = await _boiler(hass, hass_storage, freezer, enabled=False, plug_state="off",
+                                  memory={"attempts": 1, "in_progress": True})
+    for k in range(1, 8):
+        await _tick(hass, freezer, T0 + s(30 * k))
+    assert [c for c, _ in seen] == ["turn_on"] * 5
+    assert calls(hass, "notify", "send_message") == [
+        {"entity_id": ["notify.phone"], "title": "Boiler", "message": NOTIFY_PLUG_OFF_TEXT}]
+
+
+async def test_the_watch_carries_on_after_a_reload(hass, freezer, boiler):
+    from custom_components.roomwise.moving import async_disable
+
+    from .conftest import calls, reload
+
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
+    hass.data[IGNORE_TURN_ONS] = 99
+    await async_disable(hass, rt.coordinator, aid, turn_old_on=False)
+    await reload(hass)
+    for k in range(1, 8):
+        await _tick(hass, freezer, T0 + m(5) + s(30 * k))
+    # the stop's turn-on, then 5 fresh tries from the reload, then the notice
+    assert [c for c, _ in seen] == ["turn_off"] + ["turn_on"] * 6 and len(calls(hass, "notify", "send_message")) == 1
+
+
+async def test_the_watch_ends_while_the_old_automation_is_on(hass, freezer, boiler):
+    from custom_components.roomwise.moving import async_disable
+
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
+    hass.data[IGNORE_TURN_ONS] = 99
+    await async_disable(hass, rt.coordinator, aid, turn_old_on=True)
+    assert hass.states.get(OLD).state == "on"
+    for k in range(1, 4):
+        await _tick(hass, freezer, T0 + m(5) + s(30 * k))
+    assert [c for c, _ in seen] == ["turn_off", "turn_on"]
+
+
+async def test_a_cycle_the_old_one_starts_while_being_turned_off_is_taken_over(hass, hass_storage, freezer):
+    from custom_components.roomwise.moving import async_enable
+
+    rt, seen, aid = await _boiler(hass, hass_storage, freezer, enabled=False, old="on", helper="off")
+
+    async def old_off_mid_cycle(call):
+        # the old one had just switched the plug off when it was turned off
+        hass.states.async_set(HELPER, "on")
+        hass.states.async_set(PLUG, "off")
+        hass.states.async_set(OLD, "off", context=call.context)
+
+    hass.services.async_register("automation", "turn_off", old_off_mid_cycle)
+    await async_enable(hass, rt.coordinator, aid, turn_old_off=True)
+    await hass.async_block_till_done()
+    assert seen and seen[0][0] == "turn_on" and hass.states.get(PLUG).state == "on"
