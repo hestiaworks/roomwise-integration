@@ -171,13 +171,46 @@ def test_level_start_and_no_restart_after_max_until_below_it():
     assert run(RULE, [*feeds, hum(T0 + m(81), 74), hum(T0 + m(90), 76)]).memory["rule"] == "humidity"
 
 
-def test_handover_cancels_clear_the_air_and_counts_the_limit_from_the_rise():
+def test_handover_cancels_clear_the_air_and_keeps_the_limit_from_the_fans_start():   # at most, whatever the rule
     r = run(RULE, [hum(T0, 52), light_on(T0), fan_on_by_hand(T0), light_off(T0 + m(2)),
                    hum(T0 + m(12), 53), hum(T0 + m(24), 62)])
-    assert timers(r) == {"max": T0 + m(84)} and memory(r)["clear"]["fan_on"] is None
-    assert log(r)[-1].why == "53 % remembered · off at ≤ 58 % or 02:24"
+    assert timers(r) == {"max": T0 + m(60)} and memory(r)["clear"]["fan_on"] is None
+    assert memory(r)["started"] == T0.isoformat()
+    assert log(r)[-1].why == "53 % remembered · off at ≤ 58 % or 02:00"
     r = run(RULE, [hum(T0, 52), fan_on_by_hand(T0), hum(T0 + m(12), 53), hum(T0 + m(24), 62), hum(T0 + m(40), 58)])
     assert outcomes(r) == ["rise"]
+
+
+def test_handed_over_run_stops_at_the_limit_from_the_fans_start():
+    r = run(RULE, [hum(T0, 52), fan_on_by_hand(T0), hum(T0 + m(12), 53), hum(T0 + m(24), 62), timer("max", T0 + m(60))])
+    assert outcomes(r) == ["at_most"] and (log(r)[-1].what, log(r)[-1].why) == limit_line("Bath fan", 62)
+
+
+def test_handed_over_card_counts_from_the_fans_start():
+    v = live(run(RULE, [hum(T0, 52), fan_on_by_hand(T0), hum(T0 + m(12), 53), hum(T0 + m(24), 62)], now=T0 + m(30)))
+    assert v["hero"] == "On 30 min" and v["live"] == "62 % → off at ≤ 58 % or 02:00"
+
+
+def test_level_reached_while_clearing_the_air_hands_over():   # a slow creep up to the level: no rise, the level
+    creep = [hum(T0, 60), hum(T0 + m(12), 64), hum(T0 + m(24), 68), hum(T0 + m(36), 72)]
+    r = run(RULE, [*creep, fan_on_by_hand(T0 + m(40)), hum(T0 + m(48), 75)])
+    assert memory(r)["rule"] == "humidity" and memory(r)["baseline"] == 60       # the lowest kept, as Task 17
+    assert log(r)[-1].what == "Humidity reached 75 % · now off at ≤ 65 %"
+    assert timers(r) == {"max": T0 + m(100)}
+
+
+def test_by_hand_start_at_the_level_is_the_humidity_rule():
+    r = run(RULE, [hum(T0, 70), hum(T0 + m(20), 76), fan_off_by_hand(T0 + m(25)), fan_on_by_hand(T0 + m(30))])
+    assert memory(r)["rule"] == "humidity" and memory(r)["baseline"] == 70
+    assert timers(r) == {"max": T0 + m(90)}
+
+
+def test_level_does_not_hand_over_again_after_a_limit_stop_until_below_it():   # anti-flap, as Task 17
+    feeds = [hum(T0, 70), hum(T0 + m(20), 75), timer("max", T0 + m(80))]
+    r = run(RULE, [*feeds, fan_on_by_hand(T0 + m(81)), hum(T0 + m(85), 76)])
+    assert memory(r)["rule"] == "clear_air"
+    r = run(RULE, [*feeds, fan_on_by_hand(T0 + m(81)), hum(T0 + m(85), 74), hum(T0 + m(90), 75)])
+    assert memory(r)["rule"] == "humidity"
 
 
 def test_by_hand_start_during_a_real_rise_is_the_humidity_rule():   # automatic start off, a shower

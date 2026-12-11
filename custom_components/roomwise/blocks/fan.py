@@ -7,11 +7,14 @@ How the fan came on decides how it goes off:
 - **by hand** with no real rise — clear the air (`countdown.ClearTheAir`, fed its own
   memory under `"clear"`): off after the light goes off, outcome "by_hand". A real rise
   meanwhile — at least the hand-over threshold within its window, the baseline from
-  before that rise — hands over to the humidity rule. Smaller changes (a person in a
-  small room) are ignored. A fan turned on by hand during a real rise starts on the
-  humidity rule straight away;
-- at most `max_s` whatever the rule (outcome "at_most"), counted from the start of the
-  rule that runs: the fan's start, or the hand-over.
+  before that rise — or the humidity reaching the level (the baseline the lowest reading
+  kept, as `HumidityBaseline`; not again after a time-limit stop until it drops below)
+  hands over to the humidity rule. Smaller changes (a person in a small room) are
+  ignored. A fan turned on by hand during a real rise, or at or above the level, starts
+  on the humidity rule straight away;
+- at most `max_s` whatever the rule (outcome "at_most"), counted from when the fan came
+  on — a hand-over keeps that moment (`started` = the by-hand start), so the card's
+  "On N min" counts from it too.
 
 The block itself turns nothing on: the recipe's THEN row does, and only on a `rise` or
 `level` trigger. Those triggers are the block's to match (`matches`): one fires when this
@@ -218,41 +221,54 @@ class FanOffRule:
             return Result(_idle(mem), outcomes=(Outcome("rise"),), cancel=(MAX,), log=(line,))
 
         if mem["rule"] == CLEAR_AIR:
-            hand = _handover(settings)
-            rose, baseline = rise(samples, ctx.now, by_of(hand), within_of(hand))
-            if not rose:
+            real = self._real(settings, samples, mem["level_wait"], ctx.now)
+            if real is None:
                 return Result(mem)
-            minutes = rise_minutes(samples, ctx.now, within_of(hand))
-            started = self._humidity_run(settings, mem, baseline, value, minutes, ctx)
-            line = handover_entry(hand, ctx, baseline, value, minutes, until_of(hum, started))
-            return Result(started, cancel=TIMERS, timers=(Timer(MAX, until_of(hum, started)),), log=(line,))
+            baseline, minutes = real
+            fan_on = datetime.fromisoformat(mem["clear"]["fan_on"])  # the limit counts from the fan's start
+            started = self._humidity_run(settings, mem, baseline, value, minutes, fan_on)
+            until = until_of(hum, started)
+            line = handover_entry(_handover(settings), ctx, baseline, value, minutes, until)
+            return Result(started, cancel=TIMERS, timers=(Timer(MAX, until),), log=(line,))
 
         kind, baseline, minutes = self._auto(settings, samples, mem["level_wait"], ctx.now)
         if kind is None:
             return Result(mem)
-        started = self._humidity_run(settings, mem, baseline, value, minutes, ctx)
+        started = self._humidity_run(settings, mem, baseline, value, minutes, ctx.now)
         until = until_of(hum, started)
         return Result(started, timers=(Timer(MAX, until),), log=(on_entry(hum, ctx, baseline, value, minutes, until),))
 
     def _by_hand(self, settings: Mapping, mem: dict, inp: Input, ctx: Ctx) -> Result:
-        """Turned on by hand: clear the air — unless the humidity is rising for real right now."""
-        if settings.get("humidity"):
-            hand = _handover(settings)
-            samples = samples_of(mem)
-            rose, baseline = rise(samples, ctx.now, by_of(hand), within_of(hand))
-            if rose:
-                value = samples[-1].value
-                minutes = rise_minutes(samples, ctx.now, within_of(hand))
-                started = self._humidity_run(settings, mem, baseline, value, minutes, ctx)
-                until = until_of(_hum(settings), started)
-                return Result(started, timers=(Timer(MAX, until),),
-                              log=(on_entry(hand, ctx, baseline, value, minutes, until),))
-        return self._clear_step(settings, mem, inp, ctx)
+        """Turned on by hand: clear the air — unless the humidity is rising for real, or at or
+        above the level, right now."""
+        samples = samples_of(mem)
+        real = self._real(settings, samples, mem["level_wait"], ctx.now) if settings.get("humidity") else None
+        if real is None:
+            return self._clear_step(settings, mem, inp, ctx)
+        baseline, minutes = real
+        value = samples[-1].value
+        started = self._humidity_run(settings, mem, baseline, value, minutes, ctx.now)
+        until = until_of(_hum(settings), started)
+        return Result(started, timers=(Timer(MAX, until),),
+                      log=(on_entry(_handover(settings), ctx, baseline, value, minutes, until),))
+
+    @staticmethod
+    def _real(settings: Mapping, samples: tuple[Sample, ...], level_wait: bool,
+              now: datetime) -> tuple[float, int | None] | None:
+        """What hands a by-hand run to the humidity rule: (the baseline, the rise's minutes) for a
+        real rise (the hand-over threshold), (the lowest reading kept, None) for the level reached."""
+        hand = _handover(settings)
+        rose, baseline = rise(samples, now, by_of(hand), within_of(hand))
+        if rose:
+            return baseline, rise_minutes(samples, now, within_of(hand))
+        if reached(samples, level_of(hand)) and not level_wait:
+            return lowest(samples), None
+        return None
 
     @staticmethod
     def _humidity_run(settings: Mapping, mem: dict, baseline: float, value: float, minutes: int | None,
-                      ctx: Ctx) -> dict:
-        return {**mem, "rule": HUMIDITY, "baseline": baseline, "started": ctx.now.isoformat(),
+                      started: datetime) -> dict:
+        return {**mem, "rule": HUMIDITY, "baseline": baseline, "started": started.isoformat(),
                 "why": _rose_why(baseline, value, minutes), "clear": dict(IDLE)}
 
     @staticmethod

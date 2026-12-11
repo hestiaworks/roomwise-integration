@@ -147,10 +147,13 @@ def limit_line(name: str, value: float | None, minutes: float = 60) -> tuple[str
     return f"{name} off · {_pct(minutes)} min limit", still
 
 
-def handover_line(before: float, value: float, margin: float, until: str) -> tuple[str, str]:
+def handover_line(before: float, value: float, margin: float, until: str,
+                  rose: bool = True) -> tuple[str, str]:
     """A by-hand run handed over on a real rise: "Humidity rose 53 → 62 % · now off at ≤ 58 %" /
-    "53 % remembered · off at ≤ 58 % or 02:24"."""
-    return (f"Humidity rose {_pct(before)} → {_pct(value)} % · now off at ≤ {_pct(before + margin)} %",
+    "53 % remembered · off at ≤ 58 % or 02:00"; `rose = False`: the level reached
+    ("Humidity reached 76 % · now off at ≤ 57 %")."""
+    head = f"Humidity rose {_pct(before)} → {_pct(value)} %" if rose else f"Humidity reached {_pct(value)} %"
+    return (f"{head} · now off at ≤ {_pct(before + margin)} %",
             f"{_pct(before)} % remembered · off at ≤ {_pct(before + margin)} % or {until}")
 
 
@@ -253,14 +256,21 @@ def on_entry(settings: Mapping, ctx: Ctx, baseline: float, value: float, minutes
     return _line(ctx, what, why, f"{head} {_remembered(settings, baseline, until, ctx)}", (sensor, _before_link(baseline)))
 
 
-def handover_entry(settings: Mapping, ctx: Ctx, baseline: float, value: float, minutes: int,
+def handover_entry(settings: Mapping, ctx: Ctx, baseline: float, value: float, minutes: int | None,
                    until: datetime) -> LogLine:
-    """A by-hand run handed over to the humidity rule on a real rise (`by`/`within_s`: the hand-over's)."""
-    what, why = handover_line(baseline, value, margin_of(settings), hhmm(ctx, until))
-    head = (f"{_humidity(settings, ctx)} rose from {_pct(baseline)} % to {_pct(value)} % in {minutes} min — "
-            f"at least {_pct(by_of(settings))} % within {_pct(within_of(settings) / 60)} min — so the humidity "
-            "rule took over from clearing the air.")
-    sensor = Link("sensor", name_of(ctx, settings["humidity"]), f"{_pct(baseline)} → {_pct(value)} % in {minutes} min")
+    """A by-hand run handed over to the humidity rule on a real rise (`by`/`within_s`: the hand-over's)
+    or the level reached (`minutes = None`)."""
+    what, why = handover_line(baseline, value, margin_of(settings), hhmm(ctx, until), rose=minutes is not None)
+    if minutes is None:
+        head = (f"{_humidity(settings, ctx)} reached {_pct(value)} % — at or above {_pct(level_of(settings))} % —"
+                " so the humidity rule took over from clearing the air.")
+        sub = f"{_pct(value)} %"
+    else:
+        head = (f"{_humidity(settings, ctx)} rose from {_pct(baseline)} % to {_pct(value)} % in {minutes} min — "
+                f"at least {_pct(by_of(settings))} % within {_pct(within_of(settings) / 60)} min — so the humidity "
+                "rule took over from clearing the air.")
+        sub = f"{_pct(baseline)} → {_pct(value)} % in {minutes} min"
+    sensor = Link("sensor", name_of(ctx, settings["humidity"]), sub)
     return _line(ctx, what, why, f"{head} {_remembered(settings, baseline, until, ctx)}", (sensor, _before_link(baseline)))
 
 
