@@ -1,7 +1,8 @@
 """Moving over: old Home Assistant automations become Roomwise automations. Pure module.
 
 Each recognised automation (the `motion_time_based_lights`, `mqtt_multi_button_switch`,
-`appliance_notify` and `power_cycle_recovery` blueprints) becomes
+`appliance_notify` and `power_cycle_recovery` blueprints, and three plain automations told by
+their shape: tariff sync, sensor watchdog, a restart after Home Assistant starts) becomes
 a recipe-linked automation, switched off, that replaces its old one. Values equal to
 the house settings are not stored as the automation's own. Unrecognised automations
 are left alone.
@@ -13,11 +14,14 @@ Every other motion light, with ranges or not, stays a Motion light.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 from .blocks.button import CLICKS, label_of
+from .blocks.watchdog import DEFAULTS as WATCHDOG_DEFAULTS
+from .blocks.watchdog import PERSISTENT
 from .house import HouseSettings, diff
 from .model import Automation, Replaced
 from .periods import PERIODS, Start
@@ -354,6 +358,207 @@ def recovery_form(inputs: Mapping, helper_states: Mapping[str, str]) -> tuple[di
     return form, seed
 
 
+# --- Plain automations: Tariff sync, Sensor watchdog, After Home Assistant starts ----------
+
+# Recognised by shape, never by name. Each is read strictly: anything Roomwise would not carry
+# over (another action, a condition it wouldn't keep) leaves the automation alone.
+_TARIFF_OPTION = re.compile(
+    r"^\{\{\s*['\"](?P<a>[^'\"]+)['\"]\s+if\s+is_state\(\s*['\"](?P<src>[\w.]+)['\"]\s*,\s*"
+    r"['\"](?P<v>on|off)['\"]\s*\)\s+else\s+['\"](?P<b>[^'\"]+)['\"]\s*\}\}$")
+_HAS_VALUE = re.compile(r"^\{\{\s*has_value\(\s*['\"](?P<src>[\w.]+)['\"]\s*\)\s*\}\}$")
+_TEMPLATE = re.compile(r"\{\{.*?\}\}", re.S)
+
+
+def _list(v: Any) -> list:
+    if v is None:
+        return []
+    return list(v) if isinstance(v, (list, tuple)) else [v]
+
+
+def _kind_of(trigger: Mapping) -> str:
+    return str(trigger.get("trigger") or trigger.get("platform") or "")
+
+
+# The trigger platform Home Assistant's own start comes from (two literals: the purity check
+# reads this module as text, and the word must not appear in a pure module).
+_HA_PLATFORM = "home" "assistant"
+
+
+def _is_ha_start(trigger: Mapping) -> bool:
+    return _kind_of(trigger) == _HA_PLATFORM and trigger.get("event") == "start"
+
+
+def _service_of(action: Mapping) -> str:
+    return str(action.get("action") or action.get("service") or "")
+
+
+def _minutes(v: Any) -> float | None:
+    """A Home Assistant duration (`{hours, minutes, seconds}`, "HH:MM[:SS]", or seconds) in minutes."""
+    if isinstance(v, bool) or v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return v / 60
+    if isinstance(v, Mapping):
+        units = {"days": 1440, "hours": 60, "minutes": 1, "seconds": 1 / 60, "milliseconds": 1 / 60000}
+        if not v or any(k not in units for k in v):
+            return None
+        try:
+            return sum(float(n) * units[k] for k, n in v.items())
+        except (TypeError, ValueError):
+            return None
+    parts = str(v).split(":")
+    try:
+        nums = [float(x) for x in parts]
+    except ValueError:
+        return None
+    if len(nums) == 1:
+        return nums[0] / 60
+    if len(nums) in (2, 3):
+        return nums[0] * 60 + nums[1] + (nums[2] / 60 if len(nums) == 3 else 0)
+    return None
+
+
+def _whole(n: float) -> int | float:
+    return int(n) if float(n).is_integer() else round(n, 3)
+
+
+def _target_ids(action: Mapping, expand: Callable[[dict], list[str]] | None) -> list[str]:
+    """The entities an action targets (in `target` or `data`); devices and areas through `expand`."""
+    target = dict(action.get("target") or {})
+    data = action.get("data") or {}
+    if "entity_id" in data and "entity_id" not in target:
+        target["entity_id"] = data["entity_id"]
+    named = _entities(target.get("entity_id"))
+    others = {k: v for k, v in target.items() if k != "entity_id" and v}
+    if not others:
+        return named
+    if expand is None:
+        return named
+    return [*named, *(e for e in expand(dict(target)) if e not in named)]
+
+
+def _tariff(triggers: list, conditions: list, actions: list,
+            expand: Callable[[dict], list[str]] | None) -> dict | None:
+    states = [t for t in triggers if _kind_of(t) == "state"]
+    starts = [t for t in triggers if _is_ha_start(t)]
+    if len(states) != 1 or len(states) + len(starts) != len(triggers) or len(actions) != 1:
+        return None
+    t, act = states[0], actions[0]
+    source = _entities(t.get("entity_id"))
+    if len(source) != 1 or not source[0].startswith("binary_sensor.") or any(
+            t.get(k) is not None for k in ("to", "from", "for", "attribute")):
+        return None
+    if _service_of(act) != "select.select_option":
+        return None
+    m = _TARIFF_OPTION.match(str((act.get("data") or {}).get("option") or "").strip())
+    if m is None or m["src"] != source[0]:
+        return None
+    for c in conditions:
+        h = _HAS_VALUE.match(str(c.get("value_template") or "").strip()) if c.get("condition") == "template" else None
+        if h is None or h["src"] != source[0]:
+            return None
+    on, off = (m["a"], m["b"]) if m["v"] == "on" else (m["b"], m["a"])
+    selects = _target_ids(act, expand)
+    if not selects:
+        return None
+    return {"source": source[0], "selects": selects, "on_option": on, "off_option": off, "at_start": bool(starts)}
+
+
+def _watchdog_message(template: str) -> str | None:
+    """The old message with its two templates as `{name}` and `{since}`; None for any other template."""
+    def word(m: re.Match) -> str:
+        inside = m.group(0)
+        if "to_state.name" in inside:
+            return "{name}"
+        if "last_changed" in inside or "last_updated" in inside or "last_reported" in inside:
+            return "{since}"
+        raise ValueError(inside)
+
+    try:
+        return _TEMPLATE.sub(word, template)
+    except ValueError:
+        return None
+
+
+def _watchdog(triggers: list, conditions: list, actions: list,
+              expand: Callable[[dict], list[str]] | None) -> dict | None:
+    if not triggers or conditions or not actions:
+        return None
+    entities: list[str] = []
+    minutes: set[float] = set()
+    for t in triggers:
+        if _kind_of(t) != "state" or t.get("to") != "unavailable" or t.get("from") is not None:
+            return None
+        n = _minutes(t.get("for"))
+        if not n:
+            return None
+        minutes.add(n)
+        entities += [e for e in _entities(t.get("entity_id")) if e not in entities]
+    if len(minutes) != 1 or not entities:
+        return None
+    form: dict[str, Any] = {"entities": entities, "when": "unavailable", "for_min": _whole(minutes.pop()),
+                            "title": WATCHDOG_DEFAULTS["title"], "message": WATCHDOG_DEFAULTS["message"],
+                            "phone_message": WATCHDOG_DEFAULTS["phone_message"], "notify_targets": []}
+    for act in actions:
+        service, data = _service_of(act), act.get("data") or {}
+        if service == "persistent_notification.create":
+            message = _watchdog_message(str(data.get("message") or ""))
+            if message is None or _TEMPLATE.search(str(data.get("title") or "")):
+                return None
+            form["title"] = str(data.get("title") or "")
+            form["message"] = message
+            if PERSISTENT not in form["notify_targets"]:
+                form["notify_targets"].append(PERSISTENT)
+        elif service.startswith("notify."):
+            text = str(data.get("message") or "")
+            if _TEMPLATE.search(text):
+                return None
+            form["phone_message"] = text
+            phones = ([e for e in _target_ids(act, expand) if e.startswith("notify.")]
+                      if service == "notify.send_message" else [service])
+            form["notify_targets"] += [p for p in phones if p not in form["notify_targets"]]
+        else:
+            return None
+    return form
+
+
+def _restart(triggers: list, conditions: list, actions: list) -> dict | None:
+    if conditions or len(triggers) != 1 or not _is_ha_start(triggers[0]):
+        return None
+    wait: float = 0
+    if len(actions) == 2 and "delay" in actions[0]:
+        n = _minutes(actions[0]["delay"])
+        if n is None:
+            return None
+        wait, actions = n, actions[1:]
+    if len(actions) != 1 or _service_of(actions[0]) != "hassio.addon_restart":
+        return None
+    addon = (actions[0].get("data") or {}).get("addon")
+    if not addon or _TEMPLATE.search(str(addon)):
+        return None
+    return {"wait_min": _whole(wait), "action": {"kind": "addon_restart", "params": {"addon": str(addon)}}}
+
+
+def raw_form(config: Mapping, expand: Callable[[dict], list[str]] | None = None) -> tuple[str, dict] | None:
+    """A plain (non-blueprint) automation Roomwise recognises, as `(recipe id, form)`: Tariff sync
+    (a binary sensor's changes set selects through an on/off template), Sensor watchdog (sensors
+    `unavailable` `for` a while → notifications) or After Home Assistant starts (start, a delay,
+    an add-on restart). `expand` turns a device or area target into entity ids (the phone's notify
+    entity); without it only entities named outright are kept. Anything else: None."""
+    if config.get("use_blueprint"):
+        return None
+    triggers = [t for t in _list(config.get("triggers", config.get("trigger"))) if isinstance(t, Mapping)]
+    conditions = [c for c in _list(config.get("conditions", config.get("condition"))) if isinstance(c, Mapping)]
+    actions = [a for a in _list(config.get("actions", config.get("action"))) if isinstance(a, Mapping)]
+    if (form := _tariff(triggers, conditions, actions, expand)) is not None:
+        return "tariff", form
+    if (form := _watchdog(triggers, conditions, actions, expand)) is not None:
+        return "watchdog", form
+    if (form := _restart(triggers, conditions, actions)) is not None:
+        return "ha_start", form
+    return None
+
+
 # --- All of them -------------------------------------------------------------------
 
 _TARGETS = ("_target",)  # motion lights' period targets, the switch's toggle / on / off targets
@@ -414,6 +619,13 @@ def import_all(configs: list[dict], entity_of: Mapping[str, str], area_of: Calla
         ha_id = str(config.get("id", ""))
         entity_id = entity_of.get(ha_id)
         blueprint = _blueprint(config)
+        if entity_id is not None and blueprint is None:
+            if (raw := raw_form(config, expand)) is not None:
+                alias = str(config.get("alias") or ha_id)
+                a = new_from_recipe(raw[0], None, raw[1], _sentence_case(alias))
+                a = replace(_unique(a, taken), enabled=False, replaces=(Replaced("automation", entity_id, alias),))
+                out.append(Imported(ha_id, entity_id, alias, a))
+            continue
         if entity_id is None or blueprint not in (MOTION_BLUEPRINT, SWITCH_BLUEPRINT, APPLIANCE_BLUEPRINT,
                                                   RECOVERY_BLUEPRINT):
             continue

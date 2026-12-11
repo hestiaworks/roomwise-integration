@@ -12,9 +12,10 @@ import copy
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 
 from . import blocks, timed
+from .blocks import basic
 from .blocks.base import Command, Ctx, Input, Link, LogLine, Pending, Reading
 from .model import Action, Automation, Condition, Row, Trigger, _flat_from, _flat_to, lanes
 from .timed import ACT
@@ -68,7 +69,7 @@ def _pending_from(d: Mapping) -> Pending:
 
 @dataclass(frozen=True)
 class EngineInput:
-    kind: Literal["state", "button", "time", "start", "timer"]
+    kind: Literal["state", "button", "time", "start", "ha_start", "timer"]
     entity: str | None = None
     old: Reading | None = None
     new: Reading | None = None
@@ -76,6 +77,8 @@ class EngineInput:
     data: Mapping = field(default_factory=dict)
     key: str | None = None   # timer key: "<row_id>:<name>" or "act:<entity_id>"
     late: bool = False
+    # "start": Roomwise started (every setup and reload); "ha_start": Home Assistant itself
+    # started; "time": the clock reached `data["at"]` (time-of-day triggers)
 
 
 @dataclass(frozen=True)
@@ -88,23 +91,8 @@ class Effects:
 
 # --- Matching and conditions -------------------------------------------------
 
-def _is(value: Any, wanted: Any) -> bool:
-    if isinstance(wanted, (list, tuple, set, frozenset)):
-        return value in wanted
-    return value == wanted
-
-
-def _matches(t: Trigger, inp: EngineInput) -> bool:
-    """Minimal `state` matcher (to/from, and by hand when it asks). `for_s`, `time` and
-    `ha_start` come with blocks/basic.py; `rise`/`level`/`button`/`cover_asked` belong to
-    their blocks (`_block_matches`)."""
-    if t.kind != "state" or inp.kind != "state" or t.entity != inp.entity or inp.new is None:
-        return False
-    if t.to is not None and not _is(inp.new.state, t.to):
-        return False
-    if t.from_ is not None and (inp.old is None or not _is(inp.old.state, t.from_)):
-        return False
-    return t.by_hand is None or bool(t.by_hand) == inp.by_hand
+# `state`, `time` and `ha_start` triggers and every IF row: blocks/basic.py. `rise`, `level`,
+# `button` and `cover_asked` belong to their blocks (`_block_matches`).
 
 
 def _words(name: str) -> str:
@@ -131,20 +119,9 @@ def _cond_name(c: Condition, ctx: Ctx) -> str:
 
 
 def _holds(c: Condition, ctx: Ctx, period: str, fired: Trigger | None) -> bool:
-    if c.kind == "period":
-        return period in c.periods
-    if c.kind == "state":
-        r = ctx.states.get(c.entity or "")
-        return r is not None and _is(r.state, c.is_)
-    if c.kind == "numeric":
-        r = ctx.states.get(c.entity or "")
-        n = r.number() if r is not None else None
-        if n is None:
-            return False
-        return (c.above is None or n > c.above) and (c.below is None or n < c.below)
-    if c.kind == "trigger":
-        return fired is not None and fired.kind in c.triggers
-    return False
+    if period != ctx.period:
+        ctx = replace(ctx, period=period)
+    return basic.check(c, ctx, fired.kind if fired is not None else None)
 
 
 # --- The walk ----------------------------------------------------------------
@@ -276,28 +253,55 @@ def _block_matches(w: _Walk, lane, t: Trigger, inp: EngineInput) -> bool:
     return False
 
 
+def _cause(w: _Walk, t: Trigger, inp: EngineInput) -> Link:
+    if inp.kind == "button":
+        return Link("sensor", str(inp.data.get("button") or "Button"), str(inp.data.get("click") or ""))
+    if t.kind == "time":
+        return Link("sensor", f"At {t.at}", "time")
+    if t.kind == "ha_start":
+        return Link("sensor", "Home Assistant", "started")
+    return Link("sensor", _name(w.ctx, inp.entity or ""), inp.new.state if inp.new else "")
+
+
+def _fire(w: _Walk, lane, fired: Trigger, inp: EngineInput, fed: set[str]) -> None:
+    """A lane's trigger fired: its IF rows gate its THEN rows; its blocks get the trigger (or,
+    when an IF row failed, the change as a state)."""
+    cause = _cause(w, fired, inp)
+    gates = [r.condition for r in lane if r.kind == "if" and r.condition is not None]
+    failed = next((c for c in gates if not _holds(c, w.ctx, w.ctx.period, fired)), None)
+    if failed is not None and failed.kind != "trigger":  # "started by": routing, not "nothing happened"
+        w.refused(failed, cause)
+    acts = failed is None and _admitted(w, lane, inp)
+    for r in lane:
+        if r.kind == "then" and r.action is not None and acts:
+            w.act(r.action, cause.name, w.ctx.period, holds=_row_holds(r))
+        elif r.kind == "block" and r.id not in fed:
+            fed.add(r.id)
+            w.step(r, _block_input("state" if failed is not None else _lane_kind(inp), inp), fired)
+
+
+def _waits(w: _Walk, when: Row, inp: EngineInput) -> None:
+    """Start (or end) the waits of a WHEN row's triggers that fire later: a state held `for_s`
+    (any change of its entity ends the wait; a matching one starts it again), Home Assistant
+    started `wait_min` ago."""
+    for i, t in enumerate(when.triggers):
+        key = f"{when.id}:{basic.timer_name(t, i)}"
+        if t.kind == "state" and t.for_s and inp.kind == "state" and inp.entity == t.entity:
+            w.run.timers.pop(key, None)
+        wait = basic.waits(t, inp)
+        if wait is not None:
+            w.run.timers[key] = w.ctx.now + wait
+
+
 def _change(w: _Walk, rows, inp: EngineInput) -> None:
     """A state change or a button press: matching lanes first, then watchers."""
     fed: set[str] = set()
     for when, lane in lanes(rows):
-        fired = next((t for t in when.triggers if _matches(t, inp) or _block_matches(w, lane, t, inp)), None)
-        if fired is None:
-            continue
-        if inp.kind == "button":
-            cause = Link("sensor", str(inp.data.get("button") or "Button"), str(inp.data.get("click") or ""))
-        else:
-            cause = Link("sensor", _name(w.ctx, inp.entity or ""), inp.new.state if inp.new else "")
-        gates = [r.condition for r in lane if r.kind == "if" and r.condition is not None]
-        failed = next((c for c in gates if not _holds(c, w.ctx, w.ctx.period, fired)), None)
-        if failed is not None and failed.kind != "trigger":  # "started by": routing, not "nothing happened"
-            w.refused(failed, cause)
-        acts = failed is None and _admitted(w, lane, inp)
-        for r in lane:
-            if r.kind == "then" and r.action is not None and acts:
-                w.act(r.action, cause.name, w.ctx.period, holds=_row_holds(r))
-            elif r.kind == "block" and r.id not in fed:
-                fed.add(r.id)
-                w.step(r, _block_input("state" if failed is not None else _lane_kind(inp), inp), fired)
+        _waits(w, when, inp)
+        fired = next((t for t in when.triggers
+                      if basic.matches(t, inp, w.ctx) or _block_matches(w, lane, t, inp)), None)
+        if fired is not None:
+            _fire(w, lane, fired, inp, fed)
     if inp.entity is None:
         return
     kind = "button" if inp.kind == "button" else "state"
@@ -308,6 +312,38 @@ def _change(w: _Walk, rows, inp: EngineInput) -> None:
         if block is not None and inp.entity in block.watches(r.settings):
             fed.add(r.id)
             w.step(r, _block_input(kind, inp))
+
+
+def _moment(w: _Walk, rows, inp: EngineInput) -> None:
+    """The clock reached a time of day, or Home Assistant started: the lanes it fires (or whose
+    wait it starts)."""
+    fed: set[str] = set()
+    for when, lane in lanes(rows):
+        _waits(w, when, inp)
+        fired = next((t for t in when.triggers if basic.matches(t, inp, w.ctx)), None)
+        if fired is not None:
+            _fire(w, lane, fired, inp, fed)
+
+
+def _waited(w: _Walk, rows, when: Row, name: str, inp: EngineInput) -> None:
+    """A WHEN row's wait is over: its trigger fires, if what it waited on still holds. A wait for
+    Home Assistant's start that comes due late is dropped: Home Assistant stopped during it (as
+    the old automation's delay did) and the start it is back from brings its own wait."""
+    if name == basic.WAIT:
+        if inp.late:
+            return
+        t = next((x for x in when.triggers if x.kind == "ha_start"), None)
+    else:
+        i = name.removeprefix(basic.FOR)
+        t = when.triggers[int(i)] if i.isdigit() and int(i) < len(when.triggers) else None
+    if t is None or not basic.still(t, w.ctx):
+        return
+    lane = next((rest for wr, rest in lanes(rows) if wr.id == when.id), ())
+    if t.entity:
+        fire_inp = EngineInput("state", entity=t.entity, new=w.ctx.states.get(t.entity), late=inp.late)
+    else:
+        fire_inp = EngineInput("ha_start", late=inp.late)
+    _fire(w, lane, t, fire_inp, set())
 
 
 def _timer(w: _Walk, rows, inp: EngineInput) -> None:
@@ -322,12 +358,16 @@ def _timer(w: _Walk, rows, inp: EngineInput) -> None:
     if key not in w.run.timers:
         return  # cancelled or already fired
     row_id, _, name = key.rpartition(":")
-    row = next((r for r in rows if r.kind == "block" and r.id == row_id), None)
+    row = next((r for r in rows if r.kind in ("block", "when") and r.id == row_id), None)
     due = w.run.timers.pop(key)
-    if row is not None:
-        w.since = min(due, w.ctx.now)
+    if row is None:
+        return
+    w.since = min(due, w.ctx.now)
+    if row.kind == "when":
+        _waited(w, rows, row, name, inp)
+    else:
         w.step(row, Input("timer", timer=name, late=inp.late))
-        w.since = None
+    w.since = None
 
 
 def handle(a: Automation, rows: tuple[Row, ...], run: RunState, inp: EngineInput, ctx: Ctx) -> Effects:
@@ -346,7 +386,8 @@ def handle(a: Automation, rows: tuple[Row, ...], run: RunState, inp: EngineInput
         for r in rows:
             if r.kind == "block":
                 w.step(r, Input("start", late=inp.late))
-    # "time" (time triggers) arrives with blocks/basic.py
+    elif inp.kind in ("time", "ha_start"):
+        _moment(w, rows, inp)
     return w.effects()
 
 
@@ -401,6 +442,12 @@ def watched(a: Automation, rows) -> frozenset[str]:
         if block is not None:
             out |= set(block.watches(r.settings))
     return frozenset(out | _keep_on_while(rows))
+
+
+def next_time(rows, after: datetime, tz) -> datetime | None:
+    """The next moment (UTC, after `after`) one of the rows' `time` triggers fires."""
+    times = [basic.next_at(t, after, tz) for r in rows if r.kind == "when" for t in r.triggers if t.kind == "time"]
+    return min((x for x in times if x is not None), default=None)
 
 
 def next_due(run: RunState) -> datetime | None:

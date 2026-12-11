@@ -5,12 +5,17 @@ from homeassistant.core import Context
 
 from .blocktest import T0, m, s
 from .conftest import (
+    ADDON,
     DAY,
     calls,
     config_storage,
     echo_automation,
     fire_echo_off,
+    fire_time,
+    ha_start_automation,
+    ha_starts,
     last_call_context,
+    reload,
     runtime_storage,
     set_state,
     start,
@@ -166,3 +171,116 @@ def test_rows_of_builds_recipe_linked_automations(hass, rw):
 
     a = new_from_recipe("motion_light", "toilet", {"sensors": ["binary_sensor.a"]}, "Toilet light")
     assert [r.id for r in rw.coordinator.rows_of(a)] == ["motion.when", "motion.presence"]
+
+
+# --- Home Assistant's own start, time of day ------------------------------------------------
+
+async def test_reload_does_not_fire_ha_start(hass, rw_ha_start, freezer):   # in test_coordinator.py
+    await reload(hass); freezer.tick(301); await fire_time(hass)
+    assert calls(hass, "hassio", "addon_restart") == []
+
+
+async def test_real_start_restarts_the_addon_once_after_5_min(hass, hass_storage, freezer):
+    from homeassistant.core import CoreState
+
+    config_storage(hass_storage, ha_start_automation())
+    freezer.move_to(T0)
+    hass.set_state(CoreState.not_running)
+    await start(hass)
+    await ha_starts(hass)
+    freezer.tick(299); await fire_time(hass)
+    assert calls(hass, "hassio", "addon_restart") == []
+    freezer.tick(2); await fire_time(hass)
+    freezer.tick(600); await fire_time(hass)
+    assert calls(hass, "hassio", "addon_restart") == [{"addon": ADDON}]
+
+
+async def test_set_up_while_home_assistant_is_starting_counts_as_its_start(hass, hass_storage, freezer):
+    """Roomwise's setup ran late, after the start event: Home Assistant is still `starting`."""
+    from homeassistant.core import CoreState
+
+    config_storage(hass_storage, ha_start_automation())
+    freezer.move_to(T0)
+    hass.set_state(CoreState.starting)
+    await start(hass)
+    hass.set_state(CoreState.running)
+    freezer.tick(301); await fire_time(hass)
+    assert calls(hass, "hassio", "addon_restart") == [{"addon": ADDON}]
+
+
+async def test_a_wait_left_by_the_last_boot_is_not_carried_into_this_one(hass, hass_storage, freezer):
+    """Home Assistant went down mid-wait and came back after it was due: one restart, 5 min after this start."""
+    from homeassistant.core import CoreState
+
+    a = ha_start_automation()
+    runtime_storage(hass_storage, automations=(a,), timers={a.id: {"ha_start.when:wait": T0 - m(1)}})
+    freezer.move_to(T0)
+    hass.set_state(CoreState.not_running)
+    await start(hass)
+    await ha_starts(hass)
+    assert calls(hass, "hassio", "addon_restart") == []
+    freezer.tick(301); await fire_time(hass)
+    assert calls(hass, "hassio", "addon_restart") == [{"addon": ADDON}]
+
+
+async def test_tariff_is_synced_at_the_real_start(hass, hass_storage, freezer):
+    from homeassistant.core import CoreState
+    from custom_components.roomwise.model import Automation
+    from custom_components.roomwise.recipes import new_from_recipe
+
+    a = new_from_recipe("tariff", None, {"source": "binary_sensor.night_tariff",
+                                         "selects": ["select.washing_machine_monthly"]}, "Tariff")
+    config_storage(hass_storage, Automation(a.id, a.name, enabled=True, recipe=a.recipe))
+    freezer.move_to(T0)
+    hass.states.async_set("binary_sensor.night_tariff", "on")
+    hass.set_state(CoreState.not_running)
+    await start(hass)
+    assert calls(hass, "select", "select_option") == []
+    await ha_starts(hass)
+    assert calls(hass, "select", "select_option") == [{"entity_id": ["select.washing_machine_monthly"], "option": "night"}]
+    await reload(hass)
+    assert len(calls(hass, "select", "select_option")) == 1
+
+
+async def test_time_trigger_fires_once_across_the_autumn_change(hass, hass_storage, freezer):
+    """2026-10-25 in Kyiv: 03:00–04:00 comes twice; a 03:30 trigger fires at the first 03:30 only."""
+    from datetime import UTC, datetime
+
+    from custom_components.roomwise.model import Action, Automation, Row, Trigger
+
+    a = Automation("night_on", "Night on", enabled=True, rows=(
+        Row("n.when", "when", triggers=(Trigger("time", at="03:30"),)),
+        Row("n.on", "then", action=Action("turn_on", ("light.a",))),
+    ))
+    config_storage(hass_storage, a)
+    freezer.move_to(datetime(2026, 10, 25, 0, 0, tzinfo=UTC))                     # 03:00 EEST
+    await start(hass)
+    freezer.move_to(datetime(2026, 10, 25, 0, 30, tzinfo=UTC)); await fire_time(hass)   # 03:30 EEST
+    assert len(calls(hass, "light", "turn_on")) == 1
+    freezer.move_to(datetime(2026, 10, 25, 1, 30, tzinfo=UTC)); await fire_time(hass)   # 03:30 EET, again
+    assert len(calls(hass, "light", "turn_on")) == 1
+    freezer.move_to(datetime(2026, 10, 26, 1, 30, tzinfo=UTC)); await fire_time(hass)   # the next day
+    assert len(calls(hass, "light", "turn_on")) == 2
+
+
+async def test_a_message_without_a_title_sends_none(hass, rw):
+    await rw.coordinator.async_notify(("notify.phone_entity",), "", "Check the disconnected sensors")
+    assert calls(hass, "notify", "send_message") == [{"entity_id": ["notify.phone_entity"],
+                                                      "message": "Check the disconnected sensors"}]
+
+
+async def test_watchdog_tells_through_the_persistent_notification(hass, hass_storage, freezer):
+    from custom_components.roomwise.model import Automation
+    from custom_components.roomwise.recipes import new_from_recipe
+
+    e = "sensor.bathroom_temp_sensor_temperature"
+    a = new_from_recipe("watchdog", None, {"entities": [e]}, "Battery sensors")
+    config_storage(hass_storage, Automation(a.id, a.name, enabled=True, recipe=a.recipe))
+    freezer.move_to(T0)
+    hass.states.async_set(e, "21.5", {"friendly_name": "Bathroom Temp Sensor"})
+    await start(hass)
+    await set_state(hass, e, "unavailable", {"friendly_name": "Bathroom Temp Sensor"})
+    freezer.tick(120 * 60); await fire_time(hass)
+    (told,) = calls(hass, "persistent_notification", "create")
+    assert told["title"] == "Zigbee sensor stopped reporting"
+    assert told["message"].startswith("Bathroom Temp Sensor has been silent since 11 Dec 01:00.")

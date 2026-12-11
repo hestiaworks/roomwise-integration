@@ -9,7 +9,8 @@ Echo block from the engine tests registered for the test's length.
 from datetime import timedelta
 
 import pytest
-from homeassistant.core import Context, HomeAssistant, ServiceCall
+from homeassistant.const import EVENT_HOMEASSISTANT_START, EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import Context, CoreState, HomeAssistant, ServiceCall
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.roomwise import blocks, runtime_of
@@ -17,6 +18,7 @@ from custom_components.roomwise.blocks.base import Command, Result
 from custom_components.roomwise.const import DOMAIN
 from custom_components.roomwise.engine import EngineInput
 from custom_components.roomwise.model import Action, Automation, Row, Trigger, automation_to_dict
+from custom_components.roomwise.recipes import new_from_recipe
 
 from .blocktest import T0
 from .test_engine import Echo
@@ -121,8 +123,8 @@ def _record(hass: HomeAssistant, call: ServiceCall) -> None:
 
 
 def mock_services(hass: HomeAssistant) -> None:
-    """Record light, fan, automation, notify and persistent-notification calls; lights, fans and
-    automations follow their calls."""
+    """Record light, fan, automation, notify, persistent-notification, add-on restart and select
+    calls; lights, fans and automations follow their calls."""
     if _CALLS in hass.data:
         return
     hass.data[_CALLS] = []
@@ -143,7 +145,8 @@ def mock_services(hass: HomeAssistant) -> None:
         hass.services.async_register("fan", service, light)  # fans follow their calls as lights do
         hass.services.async_register("automation", service, light)  # old automations follow their calls too
     for domain, service in (("notify", "send_message"), ("notify", "mobile_app_phone"),
-                            ("persistent_notification", "create")):
+                            ("persistent_notification", "create"), ("hassio", "addon_restart"),
+                            ("select", "select_option")):
         hass.services.async_register(domain, service, other)
 
 
@@ -203,6 +206,16 @@ async def reload(hass: HomeAssistant):
     return runtime_of(hass)
 
 
+async def ha_starts(hass: HomeAssistant) -> None:
+    """Home Assistant finishes starting, as it does after a boot: `starting`, the start event, `running`."""
+    hass.set_state(CoreState.starting)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_START)
+    await hass.async_block_till_done()
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+
+
 async def restart_integration(hass: HomeAssistant):
     """Roomwise stopped and started again (its stores as it left them); returns the new `Runtime`."""
     return await reload(hass)
@@ -234,3 +247,29 @@ async def rw_late_1800(hass, hass_storage, freezer):
     config_storage(hass_storage, echo_automation(late_s=1800))
     freezer.move_to(T0)
     return await start(hass)
+
+
+ADDON = "abcd1234_zigbee2mqtt"
+
+
+def ha_start_automation() -> Automation:
+    """After Home Assistant starts: wait 5 min, restart the (made-up) Zigbee2MQTT add-on; switched on."""
+    a = new_from_recipe("ha_start", None, {"wait_min": 5, "action": {"kind": "addon_restart", "params": {"addon": ADDON}}},
+                        "Restart Zigbee2MQTT after power loss")
+    return Automation(a.id, a.name, enabled=True, recipe=a.recipe)
+
+
+@pytest.fixture
+async def rw_ha_start(hass, hass_storage, freezer):
+    """After Home Assistant starts, set up while Home Assistant boots; its first restart is done
+    (5 min after the start) and the calls are forgotten."""
+    config_storage(hass_storage, ha_start_automation())
+    freezer.move_to(T0)
+    hass.set_state(CoreState.not_running)
+    rt = await start(hass)
+    await ha_starts(hass)
+    freezer.tick(301)
+    await fire_time(hass)
+    assert calls(hass, "hassio", "addon_restart") == [{"addon": ADDON}]
+    hass.data[_CALLS].clear()
+    return rt

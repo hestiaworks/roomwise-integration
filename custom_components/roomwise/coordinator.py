@@ -45,8 +45,8 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP
-from homeassistant.core import Context, Event, HomeAssistant, State, callback
+from homeassistant.const import EVENT_HOMEASSISTANT_START, EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Context, CoreState, Event, HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -193,6 +193,9 @@ class RoomwiseCoordinator:
         self._timer_unsub: Callable[[], None] | None = None
         self._period_unsub: Callable[[], None] | None = None
         self._stop_unsub: Callable[[], None] | None = None
+        self._ha_start_unsub: Callable[[], None] | None = None
+        self._time_unsub: Callable[[], None] | None = None
+        self._time_at: datetime | None = None
         self._old_unsub: Callable[[], None] | None = None
         self._sun: dict[date, Sun] = {}
         self._stopped = False
@@ -237,6 +240,12 @@ class RoomwiseCoordinator:
                 await self.async_run(aid, EngineInput("timer", key=key, late=True))
             for aid in list(self.config.automations):
                 await self.async_run(aid, EngineInput("start"))
+            # Home Assistant's own start (never a reload of Roomwise): now, when Roomwise's setup ran
+            # late in it, else at its start event
+            if self.hass.state is CoreState.starting:
+                await self._ha_started()
+            elif self.hass.state is CoreState.not_running:
+                self._ha_start_unsub = self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_START, self._on_ha_start)
         finally:
             self._catching_up = False
         # a switched-off automation gets no `start`: a plug a stop left in progress (the watch
@@ -249,12 +258,22 @@ class RoomwiseCoordinator:
         await self.runtime.async_save_now()
 
     def _unsubscribe(self) -> None:
-        for name in ("_watch_unsub", "_timer_unsub", "_period_unsub", "_stop_unsub", "_old_unsub"):
+        for name in ("_watch_unsub", "_timer_unsub", "_period_unsub", "_stop_unsub", "_old_unsub",
+                     "_ha_start_unsub", "_time_unsub"):
             unsub = getattr(self, name)
             if unsub is not None:
                 unsub()
                 setattr(self, name, None)
-        self._watching, self._timer_at = frozenset(), None
+        self._watching, self._timer_at, self._time_at = frozenset(), None, None
+
+    async def _on_ha_start(self, _event: Event) -> None:
+        self._ha_start_unsub = None  # a once-listener is gone once it has run
+        await self._ha_started()
+
+    async def _ha_started(self) -> None:
+        """Home Assistant itself has started: `ha_start` triggers fire (or start their wait)."""
+        for aid in list(self.config.automations):
+            await self.async_run(aid, EngineInput("ha_start"))
 
     async def async_stop(self) -> None:
         await self._halt()
@@ -669,6 +688,7 @@ class RoomwiseCoordinator:
         self._pressed_by = {d: frozenset(ids) for d, ids in pressed_by.items()}
         self._pressed_on = {t: frozenset(ids) for t, ids in pressed_on.items()}
         self._hear_topics()
+        self._arm_times()
         wanted = frozenset().union(*self._watched_by.values(), self.holds.to_dict())
         if wanted == self._watching or self._stopped:
             return
@@ -714,6 +734,34 @@ class RoomwiseCoordinator:
         self._timer_at = at
         if at is not None:
             self._timer_unsub = async_track_point_in_utc_time(self.hass, self._timer_fired, at)
+
+    def _arm_times(self, after: datetime | None = None) -> None:
+        """One listener for the next time-of-day trigger of every switched-on automation. A time
+        that passed while Home Assistant was off is not caught up (as Home Assistant's own)."""
+        if self._stopped:
+            return
+        after = after or dt_util.utcnow()
+        tz = dt_util.get_default_time_zone()
+        at = min((t for a in self.config.automations.values() if a.enabled
+                  if (t := engine.next_time(self.rows_of(a), after, tz)) is not None), default=None)
+        if at == self._time_at:
+            return
+        if self._time_unsub is not None:
+            self._time_unsub()
+            self._time_unsub = None
+        self._time_at = at
+        if at is not None:
+            self._time_unsub = async_track_point_in_utc_time(self.hass, self._time_fired, at)
+
+    @callback
+    def _time_fired(self, _now: datetime) -> None:
+        at, self._time_unsub, self._time_at = self._time_at, None, None
+        if at is None:
+            return
+        self._arm_times(at)
+        for aid, a in self.config.automations.items():
+            if a.enabled and engine.next_time(self.rows_of(a), at - timedelta(seconds=1), dt_util.get_default_time_zone()) == at:
+                self._spawn(self.async_run(aid, EngineInput("time", data={"at": at})))
 
     @callback
     def _timer_fired(self, _now: datetime) -> None:
@@ -1049,15 +1097,16 @@ class RoomwiseCoordinator:
 
     async def async_notify(self, targets: tuple[str, ...], title: str, message: str) -> None:
         """`notify.*` entities → `notify.send_message`; `notify.<service>` names → that legacy
-        service; `"persistent"` → a persistent notification."""
+        service; `"persistent"` → a persistent notification. An empty title is left out."""
         for target in targets:
+            words = {"title": title, "message": message} if title else {"message": message}
             if target == "persistent":
-                call = ("persistent_notification", "create", {"title": title, "message": message})
+                call = ("persistent_notification", "create", words)
             else:
                 name = target.removeprefix("notify.")
                 legacy = self.hass.states.get(f"notify.{name}") is None and self.hass.services.has_service("notify", name)
-                call = (("notify", name, {"title": title, "message": message}) if legacy else
-                        ("notify", "send_message", {"entity_id": [f"notify.{name}"], "title": title, "message": message}))
+                call = (("notify", name, words) if legacy else
+                        ("notify", "send_message", {"entity_id": [f"notify.{name}"], **words}))
             try:
                 await self.hass.services.async_call(*call, blocking=True)
             except Exception as err:  # noqa: BLE001 - one target failing must not stop the rest

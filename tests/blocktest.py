@@ -115,6 +115,16 @@ def start(t: datetime, late: bool = False) -> Feed:
     return Feed(t, Input("start", late=late))
 
 
+def ha_started(t: datetime) -> Feed:
+    """Home Assistant itself starts (not a Roomwise reload): `ha_start` triggers."""
+    return Feed(t, Input("ha_start"))  # type: ignore[arg-type] - an engine input, never a block's
+
+
+def clock(t: datetime) -> Feed:
+    """The clock reaches `t`: `time` triggers at that moment."""
+    return Feed(t, Input("time", data={"at": t}))  # type: ignore[arg-type] - an engine input, never a block's
+
+
 def button(entity: str, t: datetime, **data: Any) -> Feed:
     return Feed(t, Input("button", entity=entity, data=data))
 
@@ -194,8 +204,7 @@ def _ctx(now: datetime, period: str, states: Mapping[str, Reading], house: House
     return Ctx(now=now, period=period, states=dict(states), house=house, names=NAMES, area=area, tz=TZ)
 
 
-def _block_run(r: Run, feeds, period: str, house: HouseSettings, area: str) -> None:
-    states: dict[str, Reading] = {}
+def _block_run(r: Run, feeds, period: str, house: HouseSettings, area: str, states: dict[str, Reading]) -> None:
     seen: set[str] = set()  # timer names armed, cancelled or fired in this run
     for f in feeds:
         states.update(f.states)
@@ -230,15 +239,16 @@ def _engine_input(inp: Input, run: RunState, a: Automation) -> EngineInput:
             first = next((row.id for row in a.rows if row.kind == "block"), "")
             key = f"{first}:{inp.timer}"
         return EngineInput("timer", key=key, late=inp.late)
-    kind = {"trigger": "state", "state": "state", "button": "button", "start": "start"}[inp.kind]
+    kind = {"trigger": "state", "state": "state", "button": "button", "start": "start",
+            "ha_start": "ha_start", "time": "time"}[inp.kind]
     return EngineInput(kind, entity=inp.entity, old=inp.old, new=inp.new, by_hand=inp.by_hand,
                        data=inp.data, late=inp.late)
 
 
-def _automation_run(r: Run, feeds, period: str, house: HouseSettings, area: str) -> None:
+def _automation_run(r: Run, feeds, period: str, house: HouseSettings, area: str,
+                    states: dict[str, Reading]) -> None:
     a: Automation = r.subject
     r.state = RunState(memory=dict(r.memory), timers={}, pending={})
-    states: dict[str, Reading] = {}
     saved = dict(blocks.REGISTRY)
     blocks.REGISTRY.update({k: _Recorder(b, r.outcomes, r.outcome_data) for k, b in saved.items()})
     try:
@@ -260,19 +270,21 @@ def _automation_run(r: Run, feeds, period: str, house: HouseSettings, area: str)
 
 
 def run(block_or_automation, inputs, period: str = "night", memory=None, settings=None,
-        house: HouseSettings | None = None, area: str | None = None, now: datetime | None = None) -> Run:
+        house: HouseSettings | None = None, area: str | None = None, now: datetime | None = None,
+        states: Mapping[str, Reading] | None = None) -> Run:
     """Feed `inputs` (from the helpers above) in order. For an automation, `memory` is
     the run's memory by row id and `settings` is unused. `area` is the room's name
     (an automation's defaults to its `area_id` in words, as a stand-in for the area registry).
-    `now`: the time `live(r)` is read at (default: the last input's)."""
+    `now`: the time `live(r)` is read at (default: the last input's). `states`: readings that
+    hold from the start."""
     r = Run(block_or_automation, dict(settings or {}), memory=dict(memory or {}))
     house = house or HouseSettings()
     if isinstance(block_or_automation, Automation):
         if area is None:
             area = (block_or_automation.area_id or "").replace("_", " ").capitalize()
-        _automation_run(r, inputs, period, house, area)
+        _automation_run(r, inputs, period, house, area, dict(states or {}))
     else:
-        _block_run(r, inputs, period, house, area or "")
+        _block_run(r, inputs, period, house, area or "", dict(states or {}))
     if now is not None:
         r.ctx = replace(r.ctx, now=now) if r.ctx is not None else _ctx(now, period, {}, house, area or "")
     return r
