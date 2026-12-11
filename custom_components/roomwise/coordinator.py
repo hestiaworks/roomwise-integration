@@ -614,14 +614,7 @@ class RoomwiseCoordinator:
         try:
             await self._call(a, act, pressed)
         except Exception as err:  # noqa: BLE001 - any failure is reported, never raised into the run
-            _LOGGER.warning("%s: %s %s failed: %s", a.name, act.kind, ", ".join(targets), err)
-            verb, sub = _VERB.get(act.kind, (act.kind.replace("_", " "), ""))
-            names = _and([self._name(t) for t in targets])
-            what = f"Couldn't {verb} {names}" + (f" {sub}" if sub else "")
-            for t in targets:
-                self.failed[t] = (now, what)
-            lines.append(LogLine(now, what, str(err) or type(err).__name__, f"{what}: {err}.",
-                                 (Link("blk", a.name, "asked"), Link("light no", names, "failed")), key=True))
+            lines.append(self._failure(a, act.kind, targets, err, now))
             return lines
         for t in targets:
             self.failed.pop(t, None)
@@ -629,6 +622,17 @@ class RoomwiseCoordinator:
         what = f"{names} {_DID.get(act.kind, 'done')}"
         did.append(LogLine(now, what, cmd.why, f"{what}.", (Link("light", names, _DID.get(act.kind, "")),), key=False))
         return lines
+
+    def _failure(self, a: Automation, kind: str, targets: list[str], err: Exception, now: datetime) -> LogLine:
+        """A call that failed: logged, remembered in `failed`, and the key line Activity shows."""
+        _LOGGER.warning("%s: %s %s failed: %s", a.name, kind, ", ".join(targets), err)
+        verb, sub = _VERB.get(kind, (kind.replace("_", " "), ""))
+        names = _and([self._name(t) for t in targets]) if targets else a.name
+        what = f"Couldn't {verb} {names}" + (f" {sub}" if sub else "")
+        for t in targets:
+            self.failed[t] = (now, what)
+        return LogLine(now, what, str(err) or type(err).__name__, f"{what}: {err}.",
+                       (Link("blk", a.name, "asked"), Link("light no", names, "failed")), key=True)
 
     def _stays_on(self, a: Automation, light: str, left: tuple[str, ...], why: str, now: datetime) -> LogLine:
         names = _and([self.config.automations[o].name if o in self.config.automations else o for o in left])
@@ -691,7 +695,10 @@ class RoomwiseCoordinator:
         button, click = zigbee.label_of(payload)
         inp = EngineInput("button", data={"device_id": device, "button": button, "click": click, "payload": payload})
         for aid in sorted(aids):
-            self._press_run(aid, inp, at)
+            try:
+                self._press_run(aid, inp, at)
+            except Exception:  # noqa: BLE001 - one automation failing never costs another its press
+                _LOGGER.exception("Roomwise: the press on %s failed in %s", topic, aid)
 
     def _press_run(self, aid: str, inp: EngineInput, at: datetime) -> None:
         a = self.config.automations.get(aid)
@@ -727,7 +734,11 @@ class RoomwiseCoordinator:
                 queue.clear()
                 return
             now = dt_util.utcnow()
-            sends, lines = self._resolve(a, job.cmd, now)
+            try:
+                sends, lines = self._resolve(a, job.cmd, now)
+            except Exception:  # noqa: BLE001 - a bad command is skipped, the queue goes on
+                _LOGGER.exception("Roomwise: %s could not carry out %s", a.name, job.cmd.action.kind)
+                continue
             self._say(a, lines)
             if not sends:
                 continue
@@ -804,35 +815,23 @@ class RoomwiseCoordinator:
             for send in sends:
                 if send.notify is not None:
                     act = send.notify
-                    await self.async_notify(act.targets, str(act.params.get("title", "")),
-                                            str(act.params.get("message", "")))
+                    coro = self.async_notify(act.targets, str(act.params.get("title", "")),
+                                             str(act.params.get("message", "")))
+                    await _answered(self.hass.async_create_task(coro), a.name, "notify")
                     continue
                 context = Context()
                 self.own.add(context.id, a.id, by_hand=True)
                 call = self.hass.async_create_task(self.hass.services.async_call(
                     send.domain, send.service, send.data, blocking=True, context=context))
-                done, _ = await asyncio.wait({call}, timeout=ANSWER_S)
-                if not done:
-                    call.add_done_callback(_retrieve)
-                    _LOGGER.warning("%s: %s.%s has not answered in %s s; the next press goes ahead",
-                                    a.name, send.domain, send.service, ANSWER_S)
+                if not await _answered(call, a.name, f"{send.domain}.{send.service}"):
                     continue
-                call.result()
                 for t in _ids(send.data):
                     self.failed.pop(t, None)
                 if send.what:
                     did.append(LogLine(now, send.what, job.cmd.why, f"{send.what}.",
                                        (Link("light", send.what, ""),), key=False))
         except Exception as err:  # noqa: BLE001 - any failure is reported, never raised
-            targets = list(job.cmd.action.targets)
-            _LOGGER.warning("%s: %s %s failed: %s", a.name, job.cmd.action.kind, ", ".join(targets), err)
-            verb, sub = _VERB.get(job.cmd.action.kind, (job.cmd.action.kind.replace("_", " "), ""))
-            names = _and([self._name(t) for t in targets]) if targets else a.name
-            what = f"Couldn't {verb} {names}" + (f" {sub}" if sub else "")
-            for t in targets:
-                self.failed[t] = (now, what)
-            did.append(LogLine(now, what, str(err) or type(err).__name__, f"{what}: {err}.",
-                               (Link("blk", a.name, "asked"), Link("light no", names, "failed")), key=True))
+            did.append(self._failure(a, job.cmd.action.kind, list(job.cmd.action.targets), err, now))
         finally:
             self._busy.discard(a.id)
             self._say(a, [line for line in did if line.key or not job.quiet])  # failures always
@@ -893,6 +892,18 @@ class _Send:
     data: dict
     what: str
     notify: Action | None = None
+
+
+async def _answered(call: asyncio.Task, who: str, what: str) -> bool:
+    """Wait for a wall-switch call at most `ANSWER_S`; True when it answered (its failure raises).
+    One that hasn't answered keeps running, and the presses after it go ahead."""
+    done, _ = await asyncio.wait({call}, timeout=ANSWER_S)
+    if not done:
+        call.add_done_callback(_retrieve)
+        _LOGGER.warning("%s: %s has not answered in %s s; the next press goes ahead", who, what, ANSWER_S)
+        return False
+    call.result()
+    return True
 
 
 def _retrieve(task: asyncio.Task) -> None:

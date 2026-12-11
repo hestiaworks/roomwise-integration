@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -351,3 +352,89 @@ async def test_unload_unsubscribes(hass, mqtt_mock, rw_switch):
 def test_no_sleep_or_debounce_on_the_press_path():
     src = (COMPONENT / "zigbee.py").read_text() + (COMPONENT / "blocks/button.py").read_text()
     assert "sleep(" not in src and "debounce" not in src.lower()
+
+
+# --- One automation's trouble never costs another its press ----------------------------------------
+
+def _two_on_one_button(device_id: str) -> tuple[Automation, Automation]:
+    desk = Automation(
+        id="a_desk", name="Desk switch", enabled=True,
+        rows=(
+            Row("d.when", "when", triggers=(Trigger("button", device_id=device_id, button="Top left"),)),
+            Row("d.button", "block", block="button", settings={"device_id": device_id, "button": "Top left"},
+                branches={"single": (Row("d.single", "then", action=Action("toggle", ("light.desk",))),)}),
+        ),
+    )
+    return desk, switch_automation(device_id)
+
+
+async def test_one_automation_failing_never_costs_another_its_press(hass, hass_storage, freezer, z2m_switch):
+    freezer.move_to(NOON)
+    hass.states.async_set(OFFICE, "off", {"friendly_name": "Office Ceiling LED", "supported_color_modes": ["brightness"]})
+    hass.states.async_set("light.desk", "off", {"friendly_name": "Desk", "supported_color_modes": ["onoff"]})
+    config_storage(hass_storage, *_two_on_one_button(z2m_switch.id))
+    rw = await start(hass)
+    await heard(hass, rw)
+    FakeLights(hass)
+    c = rw.coordinator
+    rows_of, broken = c.rows_of, {"engine": True}
+
+    def failing_rows_of(a):
+        if a.id == "a_desk" and broken["engine"]:
+            raise RuntimeError("boom")
+        return rows_of(a)
+
+    c.rows_of = failing_rows_of
+    await press(hass, "single_left")                       # the desk automation (first in order) raises
+    assert calls(hass, "homeassistant", "toggle") == [{"entity_id": [OFFICE]}]
+    broken["engine"] = False
+    await press(hass, "single_left")                       # and its next press works
+    assert {"entity_id": ["light.desk"]} in calls(hass, "homeassistant", "toggle")
+
+
+async def test_a_command_that_fails_to_resolve_does_not_stall_the_queue(hass, mqtt_mock, rw_switch):
+    c = rw_switch.coordinator
+    resolve_, failed = c._resolve, []
+
+    def failing_once(a, cmd, now):
+        if not failed:
+            failed.append(cmd)
+            raise RuntimeError("boom")
+        return resolve_(a, cmd, now)
+
+    c._resolve = failing_once
+    await press(hass, "single_left")
+    assert failed and calls(hass, "homeassistant", "toggle") == []
+    await press(hass, "single_left")
+    assert calls(hass, "homeassistant", "toggle") == [{"entity_id": [OFFICE]}]
+
+
+async def test_a_hung_notify_holds_later_presses_at_most_answer_s(hass, hass_storage, freezer, z2m_switch):
+    a = switch_automation(z2m_switch.id)
+    note = Row("sw.note", "then", action=Action("notify", ("notify.mobile_app_phone",), params={"title": "T", "message": "M"}))
+    rows = (a.rows[0], replace(a.rows[1], branches={**a.rows[1].branches, "long": (note,)}))
+    freezer.move_to(NOON)
+    hass.states.async_set(OFFICE, "off", {"friendly_name": "Office Ceiling LED", "supported_color_modes": ["brightness"]})
+    config_storage(hass_storage, replace(a, rows=rows))
+    rw = await start(hass)
+    await heard(hass, rw)
+    FakeLights(hass)
+
+    release = asyncio.Event()
+
+    async def hang(_call):
+        await release.wait()
+
+    async def turns(n=50):
+        for _ in range(n):
+            await asyncio.sleep(0)
+
+    hass.services.async_register("notify", "mobile_app_phone", hang)
+    async_fire_mqtt_message(hass, TOPIC, "hold_left")      # notify, which doesn't answer
+    async_fire_mqtt_message(hass, TOPIC, "single_left")    # waits behind it…
+    await turns()
+    assert calls(hass, "homeassistant", "toggle") == []
+    freezer.tick(timedelta(seconds=11)); async_fire_time_changed(hass); await turns()
+    assert calls(hass, "homeassistant", "toggle") == [{"entity_id": [OFFICE]}]   # …at most ANSWER_S
+    release.set()
+    await hass.async_block_till_done()
