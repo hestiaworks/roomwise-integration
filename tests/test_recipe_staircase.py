@@ -157,3 +157,33 @@ def test_import_all_makes_the_ranged_motion_light_a_staircase():
     assert a.recipe.id == "staircase" and a.name == "Staircase lights" and not a.enabled
     assert a.recipe.form["top"] == TOP and a.area_id == "staircase"
     assert a.replaces == (Replaced("automation", "automation.staircase_down_light", "Staircase Down Light"),)
+
+
+def test_another_ranged_motion_light_stays_a_motion_light():
+    config = {"id": "1000000000302", "alias": "Pantry Light",
+              "use_blueprint": {"path": "someone/motion_time_based_lights.yaml", "input": STAIRCASE_DOWN_INPUTS}}
+    (imp,) = import_all([config], {"1000000000302": "automation.pantry_light"}, lambda _: None,
+                        lambda t: list(t.get("entity_id") or []), HouseSettings(), {}, {}, exists=lambda e: True)
+    assert imp.automation.recipe.id == "motion_light" and imp.automation.name == "Pantry light"
+    assert imp.automation.recipe.form["ranges"][0]["name"] == "Stairs Step"
+
+
+def test_staircase_alias_matches_ignoring_case_but_needs_its_ranges():
+    def one(alias, inputs):
+        config = {"id": "1000000000303", "alias": alias,
+                  "use_blueprint": {"path": "someone/motion_time_based_lights.yaml", "input": inputs}}
+        (imp,) = import_all([config], {"1000000000303": "automation.x"}, lambda _: None,
+                            lambda t: list(t.get("entity_id") or []), HouseSettings(), {}, {})
+        return imp.automation.recipe.id
+    assert one("staircase down LIGHT", STAIRCASE_DOWN_INPUTS) == "staircase"
+    no_ranges = {k: v for k, v in STAIRCASE_DOWN_INPUTS.items() if k != "distance_ranges"}
+    assert one("Staircase Down Light", no_ranges) == "motion_light"
+
+
+def test_activity_sentence_ends_as_drawn():
+    say = _rows({"keep_on_while": ENTRYWAY})["stairs.direction"].settings["say"]
+    assert say["down"]["night"]["so"] == ("It’s night, so the stairs and handrail went to 10 % and the "
+                                          "{light.kitchen_led} to 40 % for 3 min, longer while "
+                                          "{binary_sensor.entryway_motion_sensor_presence} sees someone.")
+    assert say["up"]["night"]["so"] == "Night, so the stairs and handrail went to 10 % and off 10 s after."
+    assert say["up"]["evening"]["so"] == "Evening, so the stairs and handrail went to 30 % and off 10 s after."

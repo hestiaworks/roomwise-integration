@@ -267,10 +267,10 @@ def test_did_names_the_lights():
     assert trips(r)[-1]["did"] == "Stairs 10 %, Kitchen LED 40 % for 3 min"
 
 
-SAY = {"down": {"night": {"so": "the stairs went to 10 % and {light.kitchen_led} to 40 % for 3 min",
+SAY = {"down": {"night": {"so": "It’s night, so the stairs and handrail went to 10 % and the {light.kitchen_led} to 40 % for 3 min.",
                           "light": ["{light.kitchen_led} 40 %", "for 3 min"]}},
-       "up": {"night": {"so": "the stairs went to 10 % and off 10 s after", "light": ["Stairs 10 %", "off 10 s after"]}},
-       "one_end": {"night": {"so": "the stairs went off 20 s later", "light": ["Stairs 10 %", "off 20 s after"]}}}
+       "up": {"night": {"so": "Night, so the stairs and handrail went to 10 % and off 10 s after.", "light": ["Stairs 10 %", "off 10 s after"]}},
+       "one_end": {"night": {"so": "It’s night, so the stairs go off 20 s later.", "light": ["Stairs 10 %", "off 20 s after"]}}}
 DID = {"down": {"night": "Stairs 10 %, {light.kitchen_led} 40 % for 3 min"}, "up": {"night": "Stairs 10 %"},
        "one_end": "One end only · stairs lit 20 s"}
 
@@ -282,7 +282,7 @@ def test_key_line_going_down_as_drawn():
         "Going down (5.5 s, 2.4 m)", "Stairs 10 %, light.kitchen_led 40 % for 3 min · night", True)
     assert line.sentence == (
         "Someone came down the stairs: the top sensor saw them first, the bottom one 5.5 s later and 2.4 m away. "
-        "It’s night, so the stairs went to 10 % and light.kitchen_led to 40 % for 3 min.")
+        "It’s night, so the stairs and handrail went to 10 % and the light.kitchen_led to 40 % for 3 min.")
     assert [(c.cls, c.name, c.sub) for c in line.chain] == [
         ("sensor", TOP, "01:00:00 · top"), ("sensor", BOTTOM, "01:00:05 · 2.4 m"),
         ("blk", "Direction: down", "5.5 s, within 30 s"), ("cond", "Night", "from 23:00"),
@@ -294,7 +294,7 @@ def test_key_line_going_up_as_drawn():
     (line,) = log(r)
     assert (line.what, line.why) == ("Going up (2.5 s, 2.3 m)", "Stairs 10 % · night")
     assert line.sentence == ("Someone went up: the bottom sensor saw them 2.3 m away, the top one 2.5 s later. "
-                             "It’s night, so the stairs went to 10 % and off 10 s after.")
+                             "Night, so the stairs and handrail went to 10 % and off 10 s after.")
     assert [c.name for c in line.chain][:3] == [BOTTOM, TOP, "Direction: up"]
 
 
@@ -303,7 +303,7 @@ def test_one_end_line_is_routine():
     (line,) = log(r)
     assert (line.what, line.why, line.key) == ("One end only (bottom)", "One end only · stairs lit 20 s · night", False)
     assert line.sentence == ("Only the bottom sensor saw someone: nothing at the top within 30 s. "
-                             "It’s night, so the stairs went off 20 s later.")
+                             "It’s night, so the stairs go off 20 s later.")
 
 
 def test_no_line_by_day():

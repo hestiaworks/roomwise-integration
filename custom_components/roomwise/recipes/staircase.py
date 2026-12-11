@@ -81,18 +81,22 @@ def _texts(form: Mapping, stairs: Mapping[str, int]) -> tuple[dict, dict]:
     say: dict = {"up": {}, "down": {}, "one_end": {}}
     for p in LIT:
         s = stairs[p]
-        stairs_off = {"so": f"the stairs went to {s} % and off {off} after", "light": [f"Stairs {s} %", f"off {off} after"]}
+        # As the canvas words each: going up "Night, so …", going down "It’s night, so …".
+        went = f"the stairs and handrail went to {s} %"
+        off_after = f"{went} and off {off} after."
+        light_off = [f"Stairs {s} %", f"off {off} after"]
         did["up"][p] = f"Stairs {s} %"
-        say["up"][p] = stairs_off
+        say["up"][p] = {"so": f"{p.capitalize()}, so {off_after}", "light": light_off}
         if down:
             did["down"][p] = f"Stairs {s} %, {_refs(down)} {pct[p]} % for {dur}"
             longer = f", longer while {{{keep}}} sees someone" if keep else ""
-            say["down"][p] = {"so": f"the stairs went to {s} % and {_refs(down)} to {pct[p]} % for {dur}{longer}",
+            say["down"][p] = {"so": f"It’s {p}, so {went} and the {_refs(down)} to {pct[p]} % for {dur}{longer}.",
                               "light": [f"{_refs(down)} {pct[p]} %", f"for {dur}"]}
         else:
             did["down"][p] = f"Stairs {s} %"
-            say["down"][p] = stairs_off
-        say["one_end"][p] = {"so": f"the stairs go off {one} later", "light": [f"Stairs {s} %", f"off {one} after"]}
+            say["down"][p] = {"so": f"It’s {p}, so {off_after}", "light": light_off}
+        say["one_end"][p] = {"so": f"It’s {p}, so the stairs go off {one} later.",
+                             "light": [f"Stairs {s} %", f"off {one} after"]}
     return did, say
 
 

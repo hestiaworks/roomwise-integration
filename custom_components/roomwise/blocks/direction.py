@@ -25,7 +25,7 @@ A passage (and a one-end) given as an outcome writes its Activity line: "Going d
 (`did`, `say`) may name entities as `{light.kitchen_led}`: they read as their names.
 
 Settings: `{a, b, a_distance?, a_max_m, window_s, did?, say?}` (`did`: see `_did`;
-`say`: `{outcome: {period: {"so": sentence end, "light": [name, sub]}}}`). Memory:
+`say`: `{outcome: {period: {"so": the sentence after the trip's, "light": [name, sub]}}}`). Memory:
 `{first: "a"|"b", at: iso, a_m, period, live}` while a passage is open (`live`: the
 first came as a trigger), plus `last`: the last trip that was not ignored (for the card).
 """
@@ -239,7 +239,7 @@ class Direction:
     def _line(self, settings, ctx: Ctx, outcome: str, period: str, what: str, did: str, head: str,
               chain: list[Link], key: bool) -> LogLine:
         so, light = _say(settings, outcome, period, ctx)
-        sentence = head + (f" It’s {period}, so {so}." if so else "")
+        sentence = head + (f" {so}" if so else "")
         chain = [*chain, Link("cond", period.capitalize(), _from(ctx, period))]
         if light:
             chain.append(Link("light", light[0], light[1]))

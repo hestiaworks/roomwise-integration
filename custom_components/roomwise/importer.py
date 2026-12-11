@@ -5,8 +5,9 @@ a recipe-linked automation, switched off, that replaces its old one. Values equa
 the house settings are not stored as the automation's own. Unrecognised automations
 are left alone.
 
-A motion light with distance ranges is the owner's old attempt at the stairs ("Staircase
-Down Light"): it becomes a Staircase, its sensor the bottom, the hallway sensor the top.
+The owner's old attempt at the stairs, the motion light "Staircase Down Light" (with
+distance ranges), becomes a Staircase: its sensor the bottom, the hallway sensor the top.
+Every other motion light, with ranges or not, stays a Motion light.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from .periods import PERIODS, Start
 from .recipes import new_from_recipe
 
 MOTION_BLUEPRINT = "motion_time_based_lights"
+STAIRCASE_ALIAS = "staircase down light"  # the old automation's name, compared ignoring case
 STAIRCASE_NAME = "Staircase lights"
 STAIRCASE_TOP = "binary_sensor.hallway_motion_sensor_presence"  # the top of the stairs, also the hallway's
 _STAIRCASE_INPUTS = frozenset({"motion_entities", "distance_sensors", "occupancy_max_distance", "distance_ranges"})
@@ -147,8 +149,8 @@ def staircase_form(inputs: Mapping, top_entity: str | None) -> dict:
     return form
 
 
-def _is_staircase(inputs: Mapping) -> bool:
-    return bool(inputs.get("distance_ranges"))
+def _is_staircase(alias: str, inputs: Mapping) -> bool:
+    return alias.strip().casefold() == STAIRCASE_ALIAS and bool(inputs.get("distance_ranges"))
 
 
 # --- All of them -------------------------------------------------------------------
@@ -214,7 +216,7 @@ def import_all(configs: list[dict], entity_of: Mapping[str, str], area_of: Calla
             continue
         alias = str(config.get("alias") or ha_id)
         inputs = dict((config.get("use_blueprint") or {}).get("input") or {})
-        if _is_staircase(inputs):
+        if _is_staircase(alias, inputs):
             form = staircase_form(_expanded(inputs, expand), STAIRCASE_TOP if exists(STAIRCASE_TOP) else None)
             a = new_from_recipe("staircase", area_of(form["lights"]), form, STAIRCASE_NAME)
             overrides, known = {}, _STAIRCASE_INPUTS

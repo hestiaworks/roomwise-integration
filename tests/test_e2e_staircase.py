@@ -237,3 +237,12 @@ async def test_replaces_staircase_down_light(hass, rw_with_old):
 async def test_imported_staircase_has_the_top_sensor_and_its_lights(hass, rw_with_old):
     form = stair_automation(rw_with_old).recipe.form
     assert (form["bottom"], form["top"], form["lights"], form["down_lights"]) == (BOTTOM, TOP, STAIRS, [])
+
+
+async def test_the_key_activity_sentence_as_drawn(hass, stairs, freezer):
+    at_night(freezer); await down_trip(hass, freezer)
+    aid = next(iter(stairs.config.automations))
+    (e,) = [e for e in stairs.history.entries(T0, T0 + DAY, aid) if e.key]
+    assert e.sentence == ("Someone came down the stairs: the top sensor saw them first, the bottom one 5.5 s later "
+                          "and 2.4 m away. It’s night, so the stairs and handrail went to 10 % and the Kitchen LED "
+                          "to 40 % for 3 min.")
