@@ -121,7 +121,8 @@ def _record(hass: HomeAssistant, call: ServiceCall) -> None:
 
 
 def mock_services(hass: HomeAssistant) -> None:
-    """Record light, notify and persistent-notification calls; lights follow their calls."""
+    """Record light, automation, notify and persistent-notification calls; lights and
+    automations follow their calls."""
     if _CALLS in hass.data:
         return
     hass.data[_CALLS] = []
@@ -139,6 +140,7 @@ def mock_services(hass: HomeAssistant) -> None:
 
     for service in ("turn_on", "turn_off"):
         hass.services.async_register("light", service, light)
+        hass.services.async_register("automation", service, light)  # old automations follow their calls too
     for domain, service in (("notify", "send_message"), ("notify", "mobile_app_phone"),
                             ("persistent_notification", "create")):
         hass.services.async_register(domain, service, other)

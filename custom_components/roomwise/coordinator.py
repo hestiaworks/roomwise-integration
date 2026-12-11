@@ -20,6 +20,7 @@ acted without a line of its own gets one per command. At start, timers and timed
 actions that came due while Home Assistant was down fire first, in due order and
 marked late, then every automation gets `start`. Before that (every setup),
 `async_import_old` reads `automations.yaml` and adds what it recognises, switched off.
+While running, `moving.watch_old` pauses an automation whose old one is turned on again.
 """
 
 from __future__ import annotations
@@ -45,7 +46,7 @@ from homeassistant.helpers.target import TargetSelection, async_extract_referenc
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml
 
-from . import engine, importer, periods, recipes
+from . import engine, importer, moving, periods, recipes
 from .activity import Entry, entry_of
 from .blocks.base import Command, Ctx, Link, LogLine, Reading
 from .engine import EngineInput, RunState
@@ -168,6 +169,7 @@ class RoomwiseCoordinator:
         self._timer_unsub: Callable[[], None] | None = None
         self._period_unsub: Callable[[], None] | None = None
         self._stop_unsub: Callable[[], None] | None = None
+        self._old_unsub: Callable[[], None] | None = None
         self._sun: dict[date, Sun] = {}
         self._stopped = False
         self._catching_up = False  # restart catch-up running: no timer is armed
@@ -187,17 +189,20 @@ class RoomwiseCoordinator:
         self._rewatch()
         self._stop_unsub = self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._on_ha_stop)
         self._arm_period()
+        self._old_unsub = moving.watch_old(self.hass, self)
         # Everything that came due while Home Assistant was down fires first, late, in one
         # due order across automations; no timer is armed until it is done, or an overdue
-        # timer could fire on its own mid catch-up, not marked late.
-        now = dt_util.utcnow()
-        overdue = sorted(
-            (due, aid, key)
-            for aid in self.config.automations
-            for key, due in _due(self.runtime.runs.get(aid, RunState.empty()), now)
-        )
+        # timer could fire on its own mid catch-up, not marked late. Before that, an automation
+        # whose old one was turned on meanwhile is paused, so it never acts alongside it.
         self._catching_up = True
         try:
+            await moving.async_check_old(self.hass, self)
+            now = dt_util.utcnow()
+            overdue = sorted(
+                (due, aid, key)
+                for aid in self.config.automations
+                for key, due in _due(self.runtime.runs.get(aid, RunState.empty()), now)
+            )
             for _due_at, aid, key in overdue:
                 await self.async_run(aid, EngineInput("timer", key=key, late=True))
             for aid in list(self.config.automations):
@@ -209,7 +214,7 @@ class RoomwiseCoordinator:
         await self.runtime.async_save_now()
 
     def _unsubscribe(self) -> None:
-        for name in ("_watch_unsub", "_timer_unsub", "_period_unsub", "_stop_unsub"):
+        for name in ("_watch_unsub", "_timer_unsub", "_period_unsub", "_stop_unsub", "_old_unsub"):
             unsub = getattr(self, name)
             if unsub is not None:
                 unsub()
@@ -364,6 +369,29 @@ class RoomwiseCoordinator:
         self._arm_timer()
         self._notify()
 
+    async def async_switch_on(self, automation_id: str) -> None:
+        """On, and any pause cleared. `moving.async_enable` calls this once the old ones are off."""
+        a = self.config.automations[automation_id]
+        await self.async_put_automation(replace(a, enabled=True, paused_reason=None))
+
+    async def async_switch_off(self, automation_id: str, paused_reason: str | None = None) -> None:
+        """Off: its holds let go, its timers and timed actions dropped; nothing is turned off.
+
+        Taken under the automation's lock, so a run already waiting finds it off."""
+        async with self._lock(automation_id):
+            a = self.config.automations[automation_id]
+            self.config.automations[automation_id] = replace(a, enabled=False, paused_reason=paused_reason)
+            for light, owners in self.holds.to_dict().items():
+                if automation_id in owners:
+                    self.holds.release(light, automation_id)
+            if (run := self.runtime.runs.get(automation_id)) is not None:
+                self.runtime.runs[automation_id] = replace(run, timers={}, pending={})
+            await self.config.async_save()
+            await self.runtime.async_save_now()
+        self._rewatch()
+        self._arm_timer()
+        self._notify()
+
     async def async_set_house(self, h: HouseSettings) -> None:
         self.config.house = h
         await self.config.async_save()
@@ -490,16 +518,17 @@ class RoomwiseCoordinator:
         return self._locks.setdefault(aid, asyncio.Lock())
 
     async def async_run(self, automation_id: str, inp: EngineInput) -> None:
-        a = self.config.automations.get(automation_id)
-        if a is None:
+        if automation_id not in self.config.automations:
             return
         async with self._lock(automation_id):
-            if self._stopped:
+            # read under the lock: switched off (or changed) while this run waited, it sees so
+            a = self.config.automations.get(automation_id)
+            if self._stopped or a is None:
                 return
             now = dt_util.utcnow()
             before = self.runtime.runs.get(automation_id, RunState.empty())
             eff = engine.handle(a, self.rows_of(a), before, inp, self._ctx(now, resolve(self.config.house, a.overrides),
-                                                                  self._area_name(a)))
+                                                                  self.area_name(a)))
             self.runtime.runs[automation_id] = eff.run
             lines = list(eff.log)
             did: list[LogLine] = []
@@ -508,7 +537,7 @@ class RoomwiseCoordinator:
                 lines += await self._execute(a, cmd, now, pressed, did)
             if not eff.log:
                 lines += did
-            area = self._area_name(a)
+            area = self.area_name(a)
             for line in lines:
                 if inp.late:
                     line = replace(line, why=_late(line.why), key=True)
@@ -614,7 +643,7 @@ class RoomwiseCoordinator:
     def _name(self, entity_id: str) -> str:
         return self._names.get(entity_id, entity_id)
 
-    def _area_name(self, a: Automation) -> str:
+    def area_name(self, a: Automation) -> str:
         if a.area_id is None:
             return HOUSE_AREA
         area = ar.async_get(self.hass).async_get_area(a.area_id)
