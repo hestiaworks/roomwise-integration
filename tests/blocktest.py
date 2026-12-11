@@ -143,11 +143,12 @@ class _Recorder:
         return self._block.live(settings, memory, ctx)
 
 
-def _ctx(now: datetime, period: str, states: Mapping[str, Reading], house: HouseSettings) -> Ctx:
-    return Ctx(now=now, period=period, states=dict(states), house=house, names={})
+def _ctx(now: datetime, period: str, states: Mapping[str, Reading], house: HouseSettings,
+         area: str = "") -> Ctx:
+    return Ctx(now=now, period=period, states=dict(states), house=house, names={}, area=area, tz=TZ)
 
 
-def _block_run(r: Run, feeds, period: str, house: HouseSettings) -> None:
+def _block_run(r: Run, feeds, period: str, house: HouseSettings, area: str) -> None:
     states: dict[str, Reading] = {}
     for f in feeds:
         if f.inp.entity and f.inp.new is not None:
@@ -156,7 +157,7 @@ def _block_run(r: Run, feeds, period: str, house: HouseSettings) -> None:
             if f.inp.timer not in r.timers:
                 continue  # never armed or cancelled: the engine drops it too
             del r.timers[f.inp.timer]
-        r.ctx = _ctx(f.at, period, states, house)
+        r.ctx = _ctx(f.at, period, states, house, area)
         res = r.subject.step(r.settings, r.memory, f.inp, r.ctx)
         r.memory = dict(res.memory)
         for name in res.cancel:
@@ -181,7 +182,7 @@ def _engine_input(inp: Input, run: RunState, a: Automation) -> EngineInput:
                        data=inp.data, late=inp.late)
 
 
-def _automation_run(r: Run, feeds, period: str, house: HouseSettings) -> None:
+def _automation_run(r: Run, feeds, period: str, house: HouseSettings, area: str) -> None:
     a: Automation = r.subject
     r.state = RunState(memory=dict(r.memory), timers={}, pending={})
     states: dict[str, Reading] = {}
@@ -191,7 +192,7 @@ def _automation_run(r: Run, feeds, period: str, house: HouseSettings) -> None:
         for f in feeds:
             if f.inp.entity and f.inp.new is not None:
                 states[f.inp.entity] = f.inp.new
-            r.ctx = _ctx(f.at, period, states, house)
+            r.ctx = _ctx(f.at, period, states, house, area)
             eff = handle(a, a.rows, r.state, _engine_input(f.inp, r.state, a), r.ctx)
             r.state = eff.run
             r.commands.extend(eff.commands)
@@ -205,15 +206,18 @@ def _automation_run(r: Run, feeds, period: str, house: HouseSettings) -> None:
 
 
 def run(block_or_automation, inputs, period: str = "night", memory=None, settings=None,
-        house: HouseSettings | None = None) -> Run:
+        house: HouseSettings | None = None, area: str | None = None) -> Run:
     """Feed `inputs` (from the helpers above) in order. For an automation, `memory` is
-    the run's memory by row id and `settings` is unused."""
+    the run's memory by row id and `settings` is unused. `area` is the room's name
+    (an automation's defaults to its `area_id` in words, as a stand-in for the area registry)."""
     r = Run(block_or_automation, dict(settings or {}), memory=dict(memory or {}))
     house = house or HouseSettings()
     if isinstance(block_or_automation, Automation):
-        _automation_run(r, inputs, period, house)
+        if area is None:
+            area = (block_or_automation.area_id or "").replace("_", " ").capitalize()
+        _automation_run(r, inputs, period, house, area)
     else:
-        _block_run(r, inputs, period, house)
+        _block_run(r, inputs, period, house, area or "")
     return r
 
 

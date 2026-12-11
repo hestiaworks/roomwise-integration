@@ -294,10 +294,11 @@ class RoomwiseCoordinator:
     def _starts(h: HouseSettings) -> dict[str, Start]:
         return {"day": h.day, "evening": h.evening, "night": h.night}
 
-    def _ctx(self, now: datetime, h: HouseSettings) -> Ctx:
+    def _ctx(self, now: datetime, h: HouseSettings, area: str = "") -> Ctx:
         tz = dt_util.get_default_time_zone()
         period = periods.period_at(now, self._starts(h), self._sun_for, tz)
-        return Ctx(now=now, period=period, states=self._states, house=h, names=self._names)
+        return Ctx(now=now, period=period, states=self._states, house=h, names=self._names,
+                   area=area, tz=tz)
 
     def ctx(self, now: datetime) -> Ctx:
         return self._ctx(now, self.config.house)
@@ -401,7 +402,8 @@ class RoomwiseCoordinator:
                 return
             now = dt_util.utcnow()
             before = self.runtime.runs.get(automation_id, RunState.empty())
-            eff = engine.handle(a, self.rows_of(a), before, inp, self._ctx(now, resolve(self.config.house, a.overrides)))
+            eff = engine.handle(a, self.rows_of(a), before, inp, self._ctx(now, resolve(self.config.house, a.overrides),
+                                                                  self._area_name(a)))
             self.runtime.runs[automation_id] = eff.run
             lines = list(eff.log)
             did: list[LogLine] = []

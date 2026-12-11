@@ -11,3 +11,7 @@ def register(block: Block) -> Block:
     """Add a block under its kind (a later one of the same kind replaces it)."""
     REGISTRY[block.kind] = block
     return block
+
+
+# The blocks register themselves on import (after REGISTRY and register exist).
+from . import pause, presence  # noqa: E402,F401

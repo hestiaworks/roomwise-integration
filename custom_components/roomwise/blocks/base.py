@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone, tzinfo
 from typing import Any, Literal, Protocol
 
 from ..house import HouseSettings
@@ -44,6 +44,8 @@ class Ctx:
     states: Mapping[str, Reading]
     house: HouseSettings
     names: Mapping[str, str]
+    area: str = ""                      # the room's name ("" = not known)
+    tz: tzinfo = timezone.utc           # local time, for display only
 
 
 @dataclass(frozen=True)
