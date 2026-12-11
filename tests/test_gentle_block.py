@@ -199,11 +199,37 @@ def test_a_late_timer_and_the_start_after_it_send_once():
     assert cmds(r) == [("set_cover_position", (LEFT, RIGHT), {"position": 25})]
 
 
-def test_back_after_the_move_would_have_ended_goes_to_the_target():
+def test_back_after_the_move_would_have_ended_drops_it():
     mem = memory(run(GM, [gentle_asked("open", T0, from_pos=0)]))
-    r = run(GM, [start(T0 + m(40))], memory=mem)
+    # A 20 min open, every 150 s: back later than 22:30 after the start drops it.
+    for feeds in ([start(T0 + m(40))], [timer("next", T0 + m(40), late=True), start(T0 + m(40))]):
+        r = run(GM, feeds, memory=mem)
+        assert cmds(r) == [] and outcomes(r) == [] and timers(r) == {} and memory(r) == {}
+        assert [(x.what, x.why, x.key) for x in log(r)] == \
+            [("Gentle move dropped", "Home Assistant was down past its end", True)]
+
+
+def test_back_within_the_move_resumes_even_past_its_last_step():
+    mem = memory(run(GM, [gentle_asked("open", T0, from_pos=0)]))
+    r = run(GM, [start(T0 + s(1200 + 120))], memory=mem)
     assert cmds(r) == [("set_cover_position", (LEFT, RIGHT), {"position": 100})]
     assert outcomes(r) == ["done"]
+
+
+def test_an_unreadable_start_time_is_dropped_and_said():
+    mem = {**memory(run(GM, [gentle_asked("open", T0, from_pos=0)])), "started": "not a time"}
+    r = run(GM, [timer("next", T0 + s(450), late=True)], memory=mem)
+    assert cmds(r) == [] and memory(r) == {} and [x.what for x in log(r)] == ["Gentle move dropped"]
+
+
+def test_a_close_with_only_normal_curtains_is_a_close():
+    r = run(with_covers(GM, [("cover.left", "normal")]), [gentle_asked("close", T0, from_pos=100)])
+    assert [(x.what, x.why) for x in log(r)] == [("Closing", "Asked to close")]
+    assert [c.why for c in r.commands] == ["Closing"]
+    r = run(with_covers(GM, [("cover.left", "normal")]), [gentle_asked("close", T0)])  # no position known
+    assert [x.what for x in log(r)] == ["Closing"]
+    r = run(with_covers(GM, [("cover.left", "normal")]), [gentle_asked(0, T0)])
+    assert [x.what for x in log(r)] == ["Closing"]
 
 
 def test_switched_off_mid_move_forgets_it():

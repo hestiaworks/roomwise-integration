@@ -14,7 +14,8 @@ the path it was sent along, `SETTLE_GRACE_S` or more after the step. A newer gen
 same curtains elsewhere stops this one the same way, through `RoomMoves` (`follow`).
 
 A move survives a restart: at `start` (and on a late timer) the latest step that came due is sent
-and the earlier ones are skipped, so the curtains go where the curve is now.
+and the earlier ones are skipped, so the curtains go where the curve is now. Back only after the
+move would have ended (plus one `every_s`), the move is dropped: nothing is sent, no outcome.
 
 Settings: `{covers: [{entity, variant: "gentle"|"normal"}], open_min, open_curve, close_min,
 close_curve, every_s, min_step, tilt_gentle, scale}` (a curve is a preset name or its points).
@@ -166,6 +167,8 @@ class GentleMove:
         if not moving(mem):
             return Result(mem)
         if (inp.kind == "timer" and inp.timer == NEXT) or inp.kind == "start":
+            if (inp.kind == "start" or inp.late) and _stale(settings, mem, ctx):
+                return _dropped(ctx, "Home Assistant was down past its end")
             return self._advance(mem, ctx)
         if inp.kind == "state" and inp.entity in _moving_covers(mem):
             if inp.data.get(COMMANDED):
@@ -191,8 +194,15 @@ class GentleMove:
         gentle = [e for e, v in covers if v == GENTLE or tilt]
         normal = [e for e, v in covers if not (v == GENTLE or tilt)]
         known = {e: p for e in gentle if (p := position(ctx.states.get(e))) is not None}
-        current = sum(known.values()) / len(known) if known else None
-        direction = OPEN if current is None or target >= current else CLOSE
+        if not known:  # no gentle curtain says where it is: judge by the normal ones
+            known_all = {e: p for e in normal if (p := position(ctx.states.get(e))) is not None}
+        else:
+            known_all = known
+        current = sum(known_all.values()) / len(known_all) if known_all else None
+        if current is None:
+            direction = CLOSE if target == 0 else OPEN
+        else:
+            direction = OPEN if target >= current else CLOSE
         curve = _curve(settings, direction)
         duration_s = float(_get(settings, f"{direction}_min")) * 60
         timeline: dict[float, dict[int, list[str]]] = {}
@@ -225,11 +235,11 @@ class GentleMove:
 
     def _advance(self, mem: dict, ctx: Ctx) -> Result:
         """Send the latest step each curtain has come due for (earlier ones are skipped: after a
-        restart the curtains go where the curve is now), then wait for the next."""
+        restart within the move's time the curtains go where the curve is now), then wait for the next."""
         started = _when(mem.get("started"))
         steps = mem["plan"]
         if started is None:
-            return Result({}, cancel=(NEXT,))
+            return _dropped(ctx, "its start time could not be read")
         sent = int(mem.get("sent", 0))
         due = sent
         while due < len(steps) and started + timedelta(seconds=steps[due][0]) <= ctx.now:
@@ -292,6 +302,23 @@ class GentleMove:
         now_pct = round(to_room_scale(sum(sent) / len(sent), scale))
         return {"live": f"{verb} gently · {now_pct} % · until {until}",
                 "live_sub": f"To {_shown(to_room_scale(memory.get('target', 0), scale))} % · {sub}"}
+
+
+def _stale(settings: Mapping, mem: Mapping, ctx: Ctx) -> bool:
+    """Back after the move would have ended (with one step's grace): gentle_cover's move did not
+    outlive a restart, so a move that ran out while Home Assistant was down is not finished late."""
+    started = _when(mem.get("started"))
+    if started is None or not mem.get("plan"):
+        return False
+    end = started + timedelta(seconds=float(mem["plan"][-1][0]) + float(_get(settings, "every_s")))
+    return ctx.now > end
+
+
+def _dropped(ctx: Ctx, why: str) -> Result:
+    """Forget the move without moving anything (no outcome: it neither finished nor was stopped)."""
+    line = LogLine(ctx.now, "Gentle move dropped", why[:1].upper() + why[1:],
+                   f"Gentle move dropped: {why}.", (Link("blk", "Gentle move", "dropped"),), key=True)
+    return Result({}, cancel=(NEXT,), log=(line,))
 
 
 def _moving_covers(mem: Mapping) -> set[str]:
