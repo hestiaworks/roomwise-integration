@@ -401,13 +401,19 @@ class RoomwiseCoordinator:
         """On, and any pause cleared. `moving.async_enable` calls this once the old ones are off."""
         a = self.config.automations[automation_id]
         await self.async_put_automation(replace(a, enabled=True, paused_reason=None))
+        # as at a Home Assistant start: what it remembers is acted on at once (an imported
+        # power-cycle in progress turns its plug back on)
+        await self.async_run(automation_id, EngineInput("start"))
 
     async def async_switch_off(self, automation_id: str, paused_reason: str | None = None) -> None:
-        """Off: its holds let go, its timers and timed actions dropped; nothing is turned off.
+        """Off: its holds let go, its timers and timed actions dropped; nothing is turned off —
+        except what a block's `stop` hook asks for first (a power-cycle's plug back on).
 
         Taken under the automation's lock, so a run already waiting finds it off."""
         async with self._lock(automation_id):
             a = self.config.automations[automation_id]
+            if a.enabled:
+                await self._stop_blocks(a)
             self.config.automations[automation_id] = replace(a, enabled=False, paused_reason=paused_reason)
             for light, owners in self.holds.to_dict().items():
                 if automation_id in owners:
@@ -419,6 +425,24 @@ class RoomwiseCoordinator:
         self._rewatch()
         self._arm_timer()
         self._notify()
+
+    async def _stop_blocks(self, a: Automation) -> None:
+        """Each block's `stop` hook, its commands carried out before the timers are dropped."""
+        now = dt_util.utcnow()
+        before = self.runtime.runs.get(a.id, RunState.empty())
+        eff = engine.stop(a, self.rows_of(a), before, self._ctx(now, resolve(self.config.house, a.overrides),
+                                                                 self.area_name(a)))
+        self.runtime.runs[a.id] = eff.run
+        if _cycle_changed(before, eff.run):
+            await self.runtime.async_save_now()
+        lines, did = list(eff.log), []
+        for cmd in eff.commands:
+            lines += await self._execute(a, cmd, now, False, did)
+        if not eff.log:
+            lines += did
+        area = self.area_name(a)
+        for line in lines:
+            self.history.add(entry_of(line, a, area))
 
     async def async_set_house(self, h: HouseSettings) -> None:
         self.config.house = h

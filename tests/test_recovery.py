@@ -287,14 +287,35 @@ def test_import_all_makes_a_switched_off_house_automation_with_its_memory():
     assert imp.seed == {"memory": {"recovery.block": {"attempts": 2}}} and imp.ignored_inputs == ()
 
 
+# --- Switched off mid-cycle -------------------------------------------------------------
+
+def test_stop_mid_cycle_turns_the_plug_back_on():
+    res = Recovery().stop(SETTINGS, {"attempts": 1, "in_progress": True, "phase": "off"}, run(REC, [start(T0)]).ctx)
+    assert [(c.action.kind, c.action.targets) for c in res.commands] == [("turn_on", (PLUG,))]
+    assert res.memory["in_progress"] is False and res.memory["phase"] == "watching" and res.memory["attempts"] == 1
+    assert res.log[0].what == "Boiler power-cycle stopped by switching off, turning plug back on" and res.log[0].key
+
+
+def test_stop_when_not_cycling_does_nothing():
+    res = Recovery().stop(SETTINGS, {"attempts": 1, "phase": "settle"}, run(REC, [start(T0)]).ctx)
+    assert res.commands == () and res.log == () and res.memory["phase"] == "watching"
+
+
 # --- In Home Assistant: a power-cycle is saved before the plug is switched --------------
 
-@pytest.fixture
-async def boiler(hass, hass_storage, freezer):
+OLD = "automation.old_boiler_recovery"
+
+
+async def _boiler(hass, hass_storage, freezer, enabled=True, memory=None):
     from .conftest import config_storage, mock_services, start as start_roomwise
 
     a = new_from_recipe("recovery", None, {**FORM, "confirm_min": 5}, "Boiler recovery")
-    config_storage(hass_storage, Automation(a.id, a.name, enabled=True, recipe=a.recipe))
+    config_storage(hass_storage, Automation(a.id, a.name, enabled=enabled, recipe=a.recipe,
+                                            replaces=(Replaced("automation", OLD, "Old Boiler Recovery"),)))
+    if memory is not None:
+        hass_storage["roomwise.runtime"] = {"version": 1, "minor_version": 1, "key": "roomwise.runtime", "data": {
+            "runs": {a.id: {"memory": {"recovery.block": memory}, "timers": {}, "pending": {}}},
+            "holds": {}, "lights": {}, "last_seen": None, "clean_stop": True}}
     freezer.move_to(T0)
     mock_services(hass)
     seen: list[tuple[str, bool | None]] = []
@@ -306,22 +327,70 @@ async def boiler(hass, hass_storage, freezer):
 
     for service in ("turn_on", "turn_off"):
         hass.services.async_register("switch", service, switch)
-    for eid, st in ((PLUG, "on"), (POWER, "80"), (VOLTAGE, "230")):
+    for eid, st in ((PLUG, "on"), (POWER, "80"), (VOLTAGE, "230"), (OLD, "off")):
         hass.states.async_set(eid, st)
     rt = await start_roomwise(hass)
     return rt, seen, a.id
 
 
-async def test_power_cycle_start_is_saved_before_the_plug_goes_off(hass, freezer, boiler):
+@pytest.fixture
+async def boiler(hass, hass_storage, freezer):
+    return await _boiler(hass, hass_storage, freezer)
+
+
+async def _stuck_and_off(hass, freezer):
+    """Power low until the confirm: the plug goes off and the `off` window starts."""
     from .conftest import fire_time, set_state
 
-    rt, seen, aid = boiler
     await set_state(hass, POWER, "1")
     freezer.move_to(T0 + m(5))
     await fire_time(hass)
+
+
+async def test_power_cycle_start_is_saved_before_the_plug_goes_off(hass, freezer, boiler):
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
     assert seen == [("turn_off", True)]
     await rt.coordinator.async_run(aid, EngineInput("timer", key="recovery.block:off"))
     await hass.async_block_till_done()
     assert seen[-1][0] == "turn_on"
     run_ = rt.coordinator.runtime.runs[aid]
     assert run_.memory["recovery.block"]["in_progress"] is False
+
+
+async def test_switched_off_in_the_off_window_turns_the_plug_on_and_leaves_nothing_armed(hass, freezer, boiler):
+    from custom_components.roomwise.moving import async_disable
+
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
+    await async_disable(hass, rt.coordinator, aid, turn_old_on=False)
+    await hass.async_block_till_done()
+    assert [c for c, _ in seen] == ["turn_off", "turn_on"] and hass.states.get(PLUG).state == "on"
+    run_ = rt.coordinator.runtime.runs[aid]
+    assert run_.timers == {} and run_.pending == {} and run_.memory["recovery.block"]["in_progress"] is False
+    assert any(e.what == "Boiler power-cycle stopped by switching off, turning plug back on"
+               for e in rt.history.entries(T0 - m(60), T0 + m(60), aid))
+
+
+async def test_paused_by_the_old_automation_mid_cycle_turns_the_plug_on(hass, freezer, boiler):
+    from .conftest import set_state
+
+    rt, seen, aid = boiler
+    await _stuck_and_off(hass, freezer)
+    await set_state(hass, OLD, "on")
+    await hass.async_block_till_done()
+    assert rt.coordinator.config.automations[aid].enabled is False
+    assert [c for c, _ in seen] == ["turn_off", "turn_on"] and rt.coordinator.runtime.runs[aid].timers == {}
+
+
+async def test_enabling_an_imported_automation_mid_cycle_turns_the_plug_on_at_once(hass, hass_storage, freezer):
+    from custom_components.roomwise.moving import async_enable
+
+    rt, seen, aid = await _boiler(hass, hass_storage, freezer, enabled=False,
+                                  memory={"attempts": 1, "in_progress": True})
+    hass.states.async_set(PLUG, "off")
+    assert seen == []
+    await async_enable(hass, rt.coordinator, aid, turn_old_off=True)
+    await hass.async_block_till_done()
+    assert seen[0][0] == "turn_on" and hass.states.get(PLUG).state == "on"
+    assert rt.coordinator.runtime.runs[aid].memory["recovery.block"]["in_progress"] is False

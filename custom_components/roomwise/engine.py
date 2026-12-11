@@ -350,6 +350,23 @@ def handle(a: Automation, rows: tuple[Row, ...], run: RunState, inp: EngineInput
     return w.effects()
 
 
+def stop(a: Automation, rows: tuple[Row, ...], run: RunState, ctx: Ctx) -> Effects:
+    """The automation is being switched off: each block's optional `stop` hook says what must
+    still be done (sent at once, never delayed) and what its memory keeps. Timers are left for
+    the caller to drop."""
+    w = _Walk(a, run, ctx)
+    for r in rows:
+        block = blocks.REGISTRY.get(r.block or "") if r.kind == "block" else None
+        hook = getattr(block, "stop", None)
+        if hook is None:
+            continue
+        res = hook(r.settings, w.run.memory.get(r.id, {}), ctx)
+        w.run.memory[r.id] = dict(res.memory)
+        w.commands.extend(res.commands)
+        w.log.extend(res.log)
+    return w.effects()
+
+
 # --- What to listen to and when to wake ---------------------------------------
 
 def _keep_on_while(rows) -> set[str]:

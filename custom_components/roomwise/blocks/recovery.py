@@ -319,6 +319,15 @@ class Recovery:
                 w.healthy()
         return w.result()
 
+    def stop(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Result:
+        """Switched off or paused: its timers go, so a cycle in progress turns the plug back on now."""
+        w = _Step(settings, memory, ctx)
+        if w.mem["in_progress"] and settings.get("plug_switch"):
+            w.say("power-cycle stopped by switching off, turning plug back on", "The plug is never left off")
+            w.switch("turn_on", f"{w.name} power-cycle stopped: plug back on")
+        w.mem.update(in_progress=False, phase="watching", stuck_since=None, tries=0)
+        return w.result()
+
     def live(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Mapping[str, Any]:
         w = _Step(settings, memory, ctx)
         m, name = w.mem, w.name

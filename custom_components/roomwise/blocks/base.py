@@ -134,5 +134,8 @@ class Block(Protocol):
 
     # Optional: `admits(settings, memory, inp, ctx) -> bool` — False keeps the lane's THEN
     # rows from acting on this trigger (the block still gets it and says why itself).
+    # Optional: `stop(settings, memory, ctx) -> Result` — the automation is being switched off
+    # (or paused): its timers are about to be dropped. Commands to leave things safe (the
+    # recovery block's plug back on), the memory as it should stay, key log lines.
     # Optional: `matches(settings, memory, trigger, inp, ctx) -> bool` — whether a trigger
     # kind the engine doesn't match itself (`rise`, `level`) fires on this state change.
