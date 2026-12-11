@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Roomwise",
+        "description": "Nothing to fill in here. Settings live on the Roomwise page."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Roomwise is already set up"
+    }
+  }
+}
