@@ -252,21 +252,26 @@ def _admitted(w: _Walk, lane, inp: EngineInput) -> bool:
     return True
 
 
+def _lane_kind(inp: EngineInput) -> str:
+    """What a lane's block is fed when its trigger fired: a press stays a press."""
+    return "button" if inp.kind == "button" else "trigger"
+
+
 def _block_input(kind: str, inp: EngineInput) -> Input:
     return Input(kind, entity=inp.entity, old=inp.old, new=inp.new, by_hand=inp.by_hand,
                  data=inp.data, late=inp.late)
 
 
 def _block_matches(w: _Walk, lane, t: Trigger, inp: EngineInput) -> bool:
-    """A trigger kind the engine doesn't match (`rise`, `level`) fires when a block in the
+    """A trigger kind the engine doesn't match (`rise`, `level`, `button`) fires when a block in the
     lane says so (optional `matches(settings, memory, trigger, inp, ctx)`)."""
-    if t.kind == "state" or inp.kind != "state":
+    if t.kind == "state" or inp.kind not in ("state", "button"):
         return False
     for r in lane:
         block = blocks.REGISTRY.get(r.block or "") if r.kind == "block" else None
         matches = getattr(block, "matches", None)
         if matches is not None and matches(r.settings, w.run.memory.get(r.id, {}), t,
-                                           _block_input("trigger", inp), w.ctx):
+                                           _block_input(_lane_kind(inp), inp), w.ctx):
             return True
     return False
 
@@ -278,7 +283,10 @@ def _change(w: _Walk, rows, inp: EngineInput) -> None:
         fired = next((t for t in when.triggers if _matches(t, inp) or _block_matches(w, lane, t, inp)), None)
         if fired is None:
             continue
-        cause = Link("sensor", _name(w.ctx, inp.entity or ""), inp.new.state if inp.new else "")
+        if inp.kind == "button":
+            cause = Link("sensor", str(inp.data.get("button") or "Button"), str(inp.data.get("click") or ""))
+        else:
+            cause = Link("sensor", _name(w.ctx, inp.entity or ""), inp.new.state if inp.new else "")
         gates = [r.condition for r in lane if r.kind == "if" and r.condition is not None]
         failed = next((c for c in gates if not _holds(c, w.ctx, w.ctx.period, fired)), None)
         if failed is not None and failed.kind != "trigger":  # "started by": routing, not "nothing happened"
@@ -289,7 +297,7 @@ def _change(w: _Walk, rows, inp: EngineInput) -> None:
                 w.act(r.action, cause.name, w.ctx.period, holds=_row_holds(r))
             elif r.kind == "block" and r.id not in fed:
                 fed.add(r.id)
-                w.step(r, _block_input("state" if failed is not None else "trigger", inp), fired)
+                w.step(r, _block_input("state" if failed is not None else _lane_kind(inp), inp), fired)
     if inp.entity is None:
         return
     kind = "button" if inp.kind == "button" else "state"

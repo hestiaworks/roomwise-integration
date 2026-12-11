@@ -14,4 +14,4 @@ def register(block: Block) -> Block:
 
 
 # The blocks register themselves on import (after REGISTRY and register exist).
-from . import countdown, direction, fan, humidity, presence  # noqa: E402,F401
+from . import button, countdown, direction, fan, humidity, presence  # noqa: E402,F401

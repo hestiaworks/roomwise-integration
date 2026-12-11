@@ -119,6 +119,11 @@ def button(entity: str, t: datetime, **data: Any) -> Feed:
     return Feed(t, Input("button", entity=entity, data=data))
 
 
+def press_in(label: str, click: str, t: datetime, device_id: str = "dev1") -> Feed:
+    """A wall-switch press as `zigbee.py` hands it on: the device, the button's label and the click."""
+    return Feed(t, Input("button", data={"device_id": device_id, "button": label, "click": click}))
+
+
 # --- Running -----------------------------------------------------------------------
 
 @dataclass

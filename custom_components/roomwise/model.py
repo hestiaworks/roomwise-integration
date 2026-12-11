@@ -14,7 +14,7 @@ ROW_KINDS = ("when", "if", "then", "block")
 TRIGGER_KINDS = ("state", "rise", "level", "button", "time", "ha_start", "cover_asked")
 CONDITION_KINDS = ("period", "state", "numeric", "trigger")
 ACTION_KINDS = ("light_on", "light_off", "toggle", "turn_on", "turn_off", "select", "notify",
-                "addon_restart", "gentle", "service")
+                "addon_restart", "gentle", "service", "step")  # step: a wall switch's next brightness step
 # Action targets that are not entity ids (notify service names, add-on slugs).
 _NOT_ENTITIES = ("notify", "addon_restart")
 _JSON_NAMES = {"from_": "from", "is_": "is"}

@@ -21,6 +21,13 @@ actions that came due while Home Assistant was down fire first, in due order and
 marked late, then every automation gets `start`. Before that (every setup),
 `async_import_old` reads `automations.yaml` and adds what it recognises, switched off.
 While running, `moving.watch_old` pauses an automation whose old one is turned on again.
+
+Wall-switch presses (`press`, from `zigbee.ButtonIntake`) skip the lock and the queue of
+`async_run`: the engine runs inside the MQTT callback and the first command's service call
+is started there and then. Later commands of the same automation wait in its FIFO for the
+light to answer the one before, and each reads the light (on or off, brightness, its step
+and direction) when its turn comes — so a burst of presses acts in order on what the light
+really is. A press counts as by hand.
 """
 
 from __future__ import annotations
@@ -28,8 +35,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from collections import deque
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -46,8 +54,9 @@ from homeassistant.helpers.target import TargetSelection, async_extract_referenc
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml
 
-from . import engine, importer, moving, periods, recipes
+from . import engine, importer, moving, periods, recipes, zigbee
 from .activity import Entry, entry_of
+from .blocks import steps
 from .blocks.base import Command, Ctx, Link, LogLine, Reading
 from .engine import EngineInput, RunState
 from .holds import HoldBook
@@ -67,6 +76,8 @@ AUTOMATIONS_FILE = "automations.yaml"
 HELPER_DOMAINS = ("input_boolean.", "counter.")
 _ON = ("light_on", "turn_on")
 _OFF = ("light_off", "turn_off")
+MQTT_WAIT_S = 60   # no MQTT by then: "Wall switches can't be heard" until it comes
+ANSWER_S = 10      # a light that hasn't answered by then no longer holds up the presses after it
 
 
 # --- Readings from Home Assistant ----------------------------------------------------
@@ -173,6 +184,11 @@ class RoomwiseCoordinator:
         self._sun: dict[date, Sun] = {}
         self._stopped = False
         self._catching_up = False  # restart catch-up running: no timer is armed
+        self.intake = zigbee.ButtonIntake(hass, self.press)
+        self.buttons_heard: bool | None = None  # None: waiting for MQTT; False: none in time
+        self._pressed_by: dict[str, frozenset[str]] = {}  # device id → automations with a button lane on it
+        self._fifo: dict[str, deque[_Job]] = {}
+        self._busy: set[str] = set()  # automations whose FIFO has a command out
 
     @property
     def holds(self) -> HoldBook:
@@ -238,6 +254,8 @@ class RoomwiseCoordinator:
             return
         self._stopped = True
         self._unsubscribe()
+        self.intake.stop()
+        self._fifo.clear()
         for task in list(self._tasks):
             task.cancel()
         self.runtime.last_seen = dt_util.utcnow()
@@ -292,6 +310,7 @@ class RoomwiseCoordinator:
         if not configs:
             return []
         entity_of, helpers = self._automation_entities(), self._helper_states(configs)
+        topics = await zigbee.async_topic_to_device(self.hass)
         found: list[Imported] = []
         for config in configs:
             # One at a time: an old automation in a shape Roomwise doesn't expect is skipped (and
@@ -299,7 +318,7 @@ class RoomwiseCoordinator:
             try:
                 found += importer.import_all(
                     [config], entity_of, self._area_of, self._expand,
-                    self.config.house, {},  # topic_to_device: from zigbee.py once it exists (Task 21)
+                    self.config.house, topics,
                     helpers, exists=self._exists,
                 )
             except Exception:  # noqa: BLE001 - a bad old automation must never stop Roomwise
@@ -458,6 +477,12 @@ class RoomwiseCoordinator:
             aid: engine.watched(a, self.rows_of(a))
             for aid, a in self.config.automations.items() if a.enabled
         }
+        pressed_by: dict[str, set[str]] = {}
+        for aid, a in self.config.automations.items():
+            if a.enabled:
+                for device in _button_devices(self.rows_of(a)):
+                    pressed_by.setdefault(device, set()).add(aid)
+        self._pressed_by = {d: frozenset(ids) for d, ids in pressed_by.items()}
         wanted = frozenset().union(*self._watched_by.values(), self.holds.to_dict())
         if wanted == self._watching or self._stopped:
             return
@@ -624,6 +649,203 @@ class RoomwiseCoordinator:
             self.own.add(context.id, a.id, by_hand=pressed)
             await self.hass.services.async_call(domain, service, data, blocking=True, context=context)
 
+    # ---- wall switches -------------------------------------------------------------------
+
+    async def async_hear_buttons(self) -> None:
+        """In the background (setup never waits for it): MQTT, then every action topic.
+
+        Home Assistant may still be starting; a press is heard from the moment this subscribes."""
+        from homeassistant.components import mqtt
+
+        while not self._stopped:
+            timed_out = False
+            try:
+                async with asyncio.timeout(MQTT_WAIT_S):
+                    ready = await mqtt.async_wait_for_mqtt_client(self.hass)
+            except TimeoutError:
+                ready, timed_out = False, True
+            if ready:
+                break
+            if self.buttons_heard is not False:
+                _LOGGER.warning("Roomwise: MQTT is not there, wall switches can't be heard until it is")
+                self.buttons_heard = False
+                self._notify()
+            if not timed_out:
+                await asyncio.sleep(MQTT_WAIT_S)  # no MQTT set up at all: look again in a minute
+        if self._stopped:
+            return
+        await self.intake.async_start()
+        self.buttons_heard = True
+        self._notify()
+
+    @callback
+    def press(self, topic: str, payload: str, at: datetime) -> None:
+        """A wall-switch press, inside the MQTT callback: each automation with a lane on the
+        button runs at once, and its first command goes out before this returns."""
+        if self._stopped:
+            return
+        device = self.intake.device_of(topic)
+        aids = self._pressed_by.get(device or "")
+        if not aids:
+            return
+        button, click = zigbee.label_of(payload)
+        inp = EngineInput("button", data={"device_id": device, "button": button, "click": click, "payload": payload})
+        for aid in sorted(aids):
+            self._press_run(aid, inp, at)
+
+    def _press_run(self, aid: str, inp: EngineInput, at: datetime) -> None:
+        a = self.config.automations.get(aid)
+        if a is None or not a.enabled:
+            return
+        area = self.area_name(a)
+        before = self.runtime.runs.get(aid, RunState.empty())
+        eff = engine.handle(a, self.rows_of(a), before, inp,
+                            self._ctx(at, resolve(self.config.house, a.overrides), area))
+        self.runtime.runs[aid] = eff.run
+        for line in eff.log:
+            self.history.add(entry_of(line, a, area))
+        for trip in eff.trips:
+            self.history.add_trip(aid, trip)
+        if eff.commands:
+            self._fifo.setdefault(aid, deque()).extend(_Job(cmd, quiet=bool(eff.log)) for cmd in eff.commands)
+            if aid not in self._busy:
+                self._dispatch(aid)
+        self.runtime.last_seen = at
+        self.runtime.save_soon()
+        self._arm_timer()
+        self._notify()
+
+    @callback
+    def _dispatch(self, aid: str) -> None:
+        """The automation's next command: read the lights now, send it, and come back here once
+        the light has answered. Commands that need nothing sent are passed over at once."""
+        queue = self._fifo.get(aid)
+        while queue and not self._stopped:
+            job = queue.popleft()
+            a = self.config.automations.get(aid)
+            if a is None or not a.enabled:
+                queue.clear()
+                return
+            now = dt_util.utcnow()
+            sends, lines = self._resolve(a, job.cmd, now)
+            self._say(a, lines)
+            if not sends:
+                continue
+            self._busy.add(aid)
+            task = self.hass.async_create_task(self._send(a, job, sends, now))  # starts here and now
+            if not task.done():
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
+            return
+
+    def _resolve(self, a: Automation, cmd: Command, now: datetime) -> tuple[list[_Send], list[LogLine]]:
+        """A wall-switch command as service calls, from the lights as they are now. Never holds;
+        an off (or a toggle to off) drops every hold on the light."""
+        act = cmd.action
+        h = resolve(self.config.house, a.overrides)
+        sends: list[_Send] = []
+        lines: list[LogLine] = []
+        if act.kind == "step":
+            for t in act.targets:
+                state = self.hass.states.get(t)
+                name = self._name(t)
+                if state is None or state.state != "on":
+                    what = f"{name} is off — a double click needs it on"
+                    lines.append(LogLine(now, what, cmd.why, f"{what}.",
+                                         (Link("blk", a.name, "asked"), Link("light no", name, "off")), key=False))
+                    continue
+                steps_, _ = steps.settings_for(t, self.config.lights, {}, h)
+                step, up = steps.LightMemory.get(self.runtime.lights, t)
+                pct, up = steps.next_step(_pct(state, step), up, steps_)
+                steps.LightMemory.put(self.runtime.lights, t, pct, up)
+                sends.append(_Send("light", "turn_on", {"entity_id": [t], "brightness_pct": pct}, f"{name} set to {pct} %"))
+            return sends, lines
+        if act.kind == "toggle":
+            period = periods.period_at(now, self._starts(h), self._sun_for, dt_util.get_default_time_zone())
+            flip: list[str] = []
+            for t in act.targets:
+                state = self.hass.states.get(t)
+                if state is not None and state.state == "on":
+                    self._drop(t)  # a toggle to off, like any switch off
+                    flip.append(t)
+                    continue
+                if _dimmable(t, state):
+                    steps_, start_low = steps.settings_for(t, self.config.lights, {}, h)
+                    pct = steps.turn_on_pct(period, start_low, steps_)
+                    if pct is not None:
+                        steps.LightMemory.put(self.runtime.lights, t, pct, True)
+                        sends.append(_Send("light", "turn_on", {"entity_id": [t], "brightness_pct": pct},
+                                           f"{self._name(t)} turned on at {pct} %"))
+                        continue
+                flip.append(t)
+            if flip:
+                sends.insert(0, _Send("homeassistant", "toggle", {"entity_id": flip},
+                                      f"{_and([self._name(t) for t in flip])} toggled"))
+            return sends, lines
+        if act.kind in _OFF:
+            for t in act.targets:
+                self._drop(t)
+        if act.kind == "notify":
+            return [_Send("notify", "", {}, "", act)], lines
+        what = f"{_and([self._name(t) for t in act.targets])} {_DID.get(act.kind, 'done')}" if act.targets else ""
+        sends = [_Send(d, sv, data, what) for d, sv, data in _services(act)]
+        return sends, lines
+
+    def _drop(self, light: str) -> None:
+        if self.holds.drop_all(light):
+            self.runtime.save_soon()
+            self._rewatch()
+
+    async def _send(self, a: Automation, job: _Job, sends: list[_Send], now: datetime) -> None:
+        """Out to Home Assistant, each call under a fresh by-hand context; the FIFO moves on once
+        the light answered (or after `ANSWER_S`, so one stuck light never holds up the rest)."""
+        did: list[LogLine] = []
+        try:
+            for send in sends:
+                if send.notify is not None:
+                    act = send.notify
+                    await self.async_notify(act.targets, str(act.params.get("title", "")),
+                                            str(act.params.get("message", "")))
+                    continue
+                context = Context()
+                self.own.add(context.id, a.id, by_hand=True)
+                call = self.hass.async_create_task(self.hass.services.async_call(
+                    send.domain, send.service, send.data, blocking=True, context=context))
+                done, _ = await asyncio.wait({call}, timeout=ANSWER_S)
+                if not done:
+                    call.add_done_callback(_retrieve)
+                    _LOGGER.warning("%s: %s.%s has not answered in %s s; the next press goes ahead",
+                                    a.name, send.domain, send.service, ANSWER_S)
+                    continue
+                call.result()
+                for t in _ids(send.data):
+                    self.failed.pop(t, None)
+                if send.what:
+                    did.append(LogLine(now, send.what, job.cmd.why, f"{send.what}.",
+                                       (Link("light", send.what, ""),), key=False))
+        except Exception as err:  # noqa: BLE001 - any failure is reported, never raised
+            targets = list(job.cmd.action.targets)
+            _LOGGER.warning("%s: %s %s failed: %s", a.name, job.cmd.action.kind, ", ".join(targets), err)
+            verb, sub = _VERB.get(job.cmd.action.kind, (job.cmd.action.kind.replace("_", " "), ""))
+            names = _and([self._name(t) for t in targets]) if targets else a.name
+            what = f"Couldn't {verb} {names}" + (f" {sub}" if sub else "")
+            for t in targets:
+                self.failed[t] = (now, what)
+            did.append(LogLine(now, what, str(err) or type(err).__name__, f"{what}: {err}.",
+                               (Link("blk", a.name, "asked"), Link("light no", names, "failed")), key=True))
+        finally:
+            self._busy.discard(a.id)
+            self._say(a, [line for line in did if line.key or not job.quiet])  # failures always
+            self._dispatch(a.id)
+
+    def _say(self, a: Automation, lines: list[LogLine]) -> None:
+        if not lines:
+            return
+        area = self.area_name(a)
+        for line in lines:
+            self.history.add(entry_of(line, a, area))
+        self._notify()
+
     # ---- notify --------------------------------------------------------------------------
 
     async def async_notify(self, targets: tuple[str, ...], title: str, message: str) -> None:
@@ -652,6 +874,57 @@ class RoomwiseCoordinator:
             return HOUSE_AREA
         area = ar.async_get(self.hass).async_get_area(a.area_id)
         return area.name if area is not None else a.area_id
+
+
+@dataclass(frozen=True)
+class _Job:
+    """A wall-switch command waiting its turn; `quiet`: the run said what happened itself."""
+
+    cmd: Command
+    quiet: bool = False
+
+
+@dataclass(frozen=True)
+class _Send:
+    """One service call a wall-switch command became, and what the log says when it worked."""
+
+    domain: str
+    service: str
+    data: dict
+    what: str
+    notify: Action | None = None
+
+
+def _retrieve(task: asyncio.Task) -> None:
+    """A call that answered after the FIFO moved on: its failure is only logged."""
+    if not task.cancelled() and (err := task.exception()) is not None:
+        _LOGGER.warning("A late wall-switch call failed: %s", err)
+
+
+def _ids(data: Mapping) -> list[str]:
+    ids = data.get("entity_id") or []
+    return [ids] if isinstance(ids, str) else list(ids)
+
+
+def _pct(state: State, step: int | None) -> int:
+    """The light's brightness in %, else its remembered step, else full."""
+    b = state.attributes.get("brightness")
+    if isinstance(b, (int, float)):
+        return round(b * 100 / 255)
+    return step if step is not None else 100
+
+
+def _dimmable(entity_id: str, state: State | None) -> bool:
+    if not entity_id.startswith("light.") or state is None:
+        return False
+    modes = state.attributes.get("supported_color_modes") or ()
+    return any(m != "onoff" for m in modes)
+
+
+def _button_devices(rows) -> set[str]:
+    """Devices a `button` trigger in the rows listens to."""
+    return {t.device_id for r in rows if r.kind == "when" for t in r.triggers
+            if t.kind == "button" and t.device_id}
 
 
 def _read_automations(path: str) -> list[dict]:

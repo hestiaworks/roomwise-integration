@@ -37,6 +37,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         await coordinator.async_import_old()  # at first setup and every start; new ones come in switched off
         await coordinator.async_start()
+        # Wall switches: MQTT is waited for in the background, never holding up setup (or a motion light)
+        entry.async_create_background_task(hass, coordinator.async_hear_buttons(), "roomwise mqtt")
     except BaseException:
         # a failed setup is not unloaded: nothing of this entry may keep running
         hass.data[DOMAIN].pop(entry.entry_id, None)
