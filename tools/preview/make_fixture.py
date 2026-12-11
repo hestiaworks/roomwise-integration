@@ -169,8 +169,8 @@ def runs(autos):
     return out
 
 
-def trip(t, d, s=None, m=None, ignored=False):
-    return {"at": t if isinstance(t, datetime) else at(t), "dir": d, "s": s, "m": m, "ignored": ignored, "did": ""}
+def trip(t, d, s=None, m=None, ignored=False, did=""):
+    return {"at": t if isinstance(t, datetime) else at(t), "dir": d, "s": s, "m": m, "ignored": ignored, "did": did}
 
 
 def entries():
@@ -215,9 +215,13 @@ def coordinator(problems: bool):
         return Ctx(now=now, period=periods.period_at(now, starts, sun_for, TZ), states=readings, house=HOUSE,
                    names=NAMES, area=room(a) if a else "", tz=TZ)
 
-    trips_ = {"staircase_lights": [trip("01:09", "down", 5.5, 2.4), trip("00:47", "up", 2.5, 2.3),
-                                   trip("00:14", "near", None, 3.9, ignored=True),
-                                   trip(at("22:46", YESTERDAY), "down", 8.8, 2.4)]}
+    trips_ = {"staircase_lights": [trip("01:09", "down", 5.5, 2.4, did="Stairs 10 %, Kitchen LED 40 % for 3 min"),
+                                   trip("00:47", "up", 2.5, 2.3, did="Stairs 10 %"),
+                                   trip("00:14", "near", None, 3.9, ignored=True, did="Ignored: farther than 2.6 m"),
+                                   trip(at("22:46", YESTERDAY), "down", 8.8, 2.4, did="Stairs 30 %, Kitchen LED 60 %"),
+                                   trip(at("22:41", YESTERDAY), "up", 2.7, 2.3, did="Stairs 30 %"),
+                                   trip(at("22:39", YESTERDAY), "down", 24.5, 2.5, did="Stairs 30 %, Kitchen LED 60 % · a slow one"),
+                                   trip(at("20:14", YESTERDAY), "near", None, 2.4, did="One end only · stairs lit 20 s")]}
     return SimpleNamespace(
         config=config, runtime=SimpleNamespace(runs=runs(autos)), failed={}, buttons_heard=True,
         history=History(entries(), trips_), rows_of=lambda a: rows_of(a, HOUSE), ctx=ctx, area_name=room,

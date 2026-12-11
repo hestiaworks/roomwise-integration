@@ -1154,6 +1154,14 @@ window.RW_FIXTURE = {
      {
       "cls": "cd-dot down",
       "style": "left:29.3%"
+     },
+     {
+      "cls": "cd-dot up",
+      "style": "left:9.0%"
+     },
+     {
+      "cls": "cd-dot down",
+      "style": "left:81.7%"
      }
     ],
     "rows": [
@@ -1163,7 +1171,7 @@ window.RW_FIXTURE = {
       "dirCls": "dir down",
       "s": "5.5 s",
       "m": "2.4 m",
-      "did": ""
+      "did": "Stairs 10 %, Kitchen LED 40 % for 3 min"
      },
      {
       "t": "00:47",
@@ -1171,7 +1179,7 @@ window.RW_FIXTURE = {
       "dirCls": "dir up",
       "s": "2.5 s",
       "m": "2.3 m",
-      "did": ""
+      "did": "Stairs 10 %"
      },
      {
       "t": "00:14",
@@ -1179,7 +1187,7 @@ window.RW_FIXTURE = {
       "dirCls": "dir near",
       "s": "—",
       "m": "3.9 m",
-      "did": ""
+      "did": "Ignored: farther than 2.6 m"
      },
      {
       "t": "22:46",
@@ -1187,11 +1195,35 @@ window.RW_FIXTURE = {
       "dirCls": "dir down",
       "s": "8.8 s",
       "m": "2.4 m",
-      "did": ""
+      "did": "Stairs 30 %, Kitchen LED 60 %"
+     },
+     {
+      "t": "22:41",
+      "dir": "Up",
+      "dirCls": "dir up",
+      "s": "2.7 s",
+      "m": "2.3 m",
+      "did": "Stairs 30 %"
+     },
+     {
+      "t": "22:39",
+      "dir": "Down",
+      "dirCls": "dir down",
+      "s": "24.5 s",
+      "m": "2.5 m",
+      "did": "Stairs 30 %, Kitchen LED 60 % · a slow one"
+     },
+     {
+      "t": "20:14",
+      "dir": "One end",
+      "dirCls": "dir near",
+      "s": "—",
+      "m": "2.4 m",
+      "did": "One end only · stairs lit 20 s"
      }
     ],
-    "summary": "1 up, 2 down, 0 at one end only",
-    "calibration": "With 2.6 m at the bottom: no trip missed, 1 of 1 walk-pasts ignored.",
+    "summary": "2 up, 3 down, 1 at one end only",
+    "calibration": "With 2.6 m at the bottom: no trip missed, 1 of 2 walk-pasts ignored. At a 15 s window, 1 trip would be missed.",
     "window_s": 30
    },
    "cdown": null,

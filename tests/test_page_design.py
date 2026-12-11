@@ -146,3 +146,42 @@ def test_new_automation_talks_to_the_websocket():
     for here in ('type: "roomwise/recipes"', 'type: "roomwise/automation/create"', 'class="tilepick"',
                  'class="tiles2"', '"#new/"', 'role: "light"', '"House"'):
         assert here in js, here
+
+
+# --- Task 35: an automation's Now and Trips --------------------------------------------------------
+
+DECLS_35 = [
+    ".hero{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;padding:16px 20px}",
+    ".hero b.down{color:var(--c-down)}.hero b.up{color:var(--c-up)}",
+    ".facts > div{min-height:40px;display:flex;align-items:center;gap:12px;padding:8px 20px;font:400 14px/1.35 Barlow}",
+    ".hc-p{position:relative;height:110px;margin:0 64px 0 30px}",
+    ".hc-r{position:absolute;left:calc(100% + 6px);transform:translateY(-50%);font:600 11px/1 Barlow;white-space:nowrap}",
+    ".pass{display:grid;grid-template-columns:minmax(0,1fr) 130px minmax(0,1fr);align-items:center;gap:12px;padding:14px 20px}",
+    ".pend{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--line);background:var(--canvas);box-shadow:inset 3px 0 0 var(--c-occ);font:400 13px/1.35 Barlow}",
+    ".parrow{display:flex;flex-direction:column;align-items:center;gap:4px;font:700 20px/1 Barlow;color:var(--c-down)}",
+    ".cd-p{position:relative;height:54px;margin:0 8px;background:var(--canvas);border:1px solid var(--line)}",
+    ".cd-win{position:absolute;top:-6px;bottom:-6px;width:2px;background:var(--ink)}",
+    ".ct.head{min-height:34px;font:600 11px/1 Barlow;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}",
+    ".dir.up i{background:var(--c-up)}.dir.down i{background:var(--c-down)}.dir.near i{background:var(--disabled)}",
+    ".meter{height:6px;background:var(--raised);position:relative;margin-top:4px}",
+    ".ct{grid-template-columns:52px minmax(0,1fr) auto;gap:4px 10px;padding:10px 16px}",
+]
+# "30 s" on the canvas is the automation's window
+COPY_35 = ['<div class="sl">What it does</div>', '<div class="sl">Now</div>', '<div class="sl">Its activity</div>',
+           "Last 24 h", "Change in Settings", "Today’s trips, seconds between the sensors. Orange: up. Blue: down.",
+           "Seconds between the two sensors. Orange: up. Blue: down. The line is the ${win} s window.",
+           '<span>Time</span><span>Direction</span><span class="n">Seconds</span><span class="n dist">Bottom</span><span>What it did</span>']
+
+
+def test_automation_now_and_trips_declarations_and_copy():
+    js = PAGE.read_text()
+    for d in DECLS_35 + COPY_35:
+        assert d in js, d
+
+
+def test_automation_now_reads_its_detail():
+    js = PAGE.read_text()
+    for here in ("d.does", "d.hero_cls", "d.chart", "c.aria", "c.points", "d.trip", "t.dots", "t.rows",
+                 "t.calibration", "t.summary", "d.cdown", "d.facts", "d.log", 'class="cd-win"', 'class="hc-p" role="img"',
+                 'class="pass" role="img"', 'class="meter" role="img"'):
+        assert here in js, here

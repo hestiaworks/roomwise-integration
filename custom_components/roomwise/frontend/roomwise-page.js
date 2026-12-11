@@ -620,6 +620,8 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom, 0px))}
 .stp.s .sb{min-height:28px}
 .stp.s input.inp{width:44px}
 .tog:disabled{opacity:.45;cursor:default}
+.cd-x span{white-space:nowrap}
+.cd-x span:last-child{transform:translateX(-100%)}
 @container page (max-width:760px){.notice{margin:12px 16px 0}}
 `;
 
@@ -1282,7 +1284,7 @@ class RoomwisePage extends HTMLElement {
 
   _body() {
     const r = this._s.route;
-    if (r.aid != null) return "<main></main>";  // one automation's screens: Tasks 35–37
+    if (r.aid != null) return this._automationScreen();
     if (r.top === "Now") return this._now();
     if (r.top === "Automations") return this._automations();
     if (r.top === "New") return r.recipe === "steps" ? this._ownStepsDraft() : r.recipe ? this._draftScreen() : this._newPick();
@@ -1433,6 +1435,106 @@ class RoomwisePage extends HTMLElement {
       : { type: "roomwise/automation/disable", automation_id: id, turn_old_on: old });
     this._s.busy = null;
     this._render();
+  }
+
+  // ---- one automation: Now, Trips ----------------------------------------------------------------
+
+  _automationScreen() {
+    const r = this._s.route;
+    const d = this._details[r.aid];
+    if (!d) return "<main></main>";
+    if (r.part === "Now") return this._aNow(d);
+    if (r.part === "Trips") return this._aTrips(d);
+    if (r.part === "Settings") return this._aSettings(d);
+    return "<main></main>";  // Steps: Task 37
+  }
+
+  _aNow(d) {
+    const does = `<section><div class="sl">What it does</div><div class="band"><div class="does" style="padding:14px 20px"><div class="say ro">${partsHtml(d.does)}</div></div></div></section>`;
+    let now = `<div class="hero"><b class="${esc(d.hero_cls)}">${esc(d.hero)}</b><span class="small">${esc(d.hero_sub)}</span></div>`;
+    if (d.chart) now += this._humidityChart(d.chart);
+    if (d.trip) now += this._lastTrip(d.trip) + this._tripDots(d.trip, "Today’s trips, seconds between the sensors. Orange: up. Blue: down.");
+    if (d.cdown) now += `<div style="padding:0 20px 14px"><div class="meter" role="img" aria-label="${esc(d.cdown.aria)}"><div style="width:${Number(d.cdown.pct) || 0}%;background:var(--c-fan)"></div></div></div>`;
+    if ((d.facts || []).length) now += `<div class="facts">${d.facts.map((f) => `<div><span class="k">${esc(f.k)}</span><span class="v">${esc(f.v)}</span></div>`).join("")}</div>`;
+    const log = (d.log || []).length
+      ? d.log.map((e) => `<div class="row log"><span class="time">${esc(e.t)}</span><div class="grow"><div>${esc(e.what)}</div><div class="sub">${esc(e.why)}</div></div></div>`).join("")
+      : `<div class="quiet-line">Nothing in the last 14 days.</div>`;
+    return `<main>${does}<section><div class="sl">Now</div><div class="band">${now}</div></section><section><div class="sl">Its activity</div><div class="band">${log}</div></section></main>`;
+  }
+
+  /** The bath fan's last 35 minutes: the humidity, the level from before, where it goes off. */
+  _humidityChart(c) {
+    const fan = c.fan_left != null ? `<line x1="${c.fan_left}" x2="${c.fan_left}" y1="0" y2="100" stroke="var(--ink)" opacity=".5" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"></line>` : "";
+    return `<div class="hc">
+          <div class="hc-p" role="img" aria-label="${esc(c.aria)}">
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <rect x="0" y="${c.off_y}" width="100" height="${c.base_y - c.off_y}" fill="var(--c-fan)" opacity=".14"></rect>
+              <line x1="0" x2="100" y1="${c.base_y}" y2="${c.base_y}" stroke="var(--muted)" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"></line>
+              <line x1="0" x2="100" y1="${c.off_y}" y2="${c.off_y}" stroke="var(--c-fan)" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"></line>
+              <polyline points="${esc(c.points)}" fill="none" stroke="var(--c-down)" stroke-width="2" vector-effect="non-scaling-stroke"></polyline>
+              ${fan}
+            </svg>
+            ${(c.y_labels || []).map((y) => `<span class="hc-y" style="top:${y.top}%">${esc(y.text)}</span>`).join("")}
+            <span class="hc-r" style="top:${c.base_y}%;color:var(--muted)">before ${esc(g(c.baseline))}</span><span class="hc-r" style="top:${c.off_y}%;color:var(--c-fan)">off ≤ ${esc(g(c.off_at))}</span>
+          </div>
+          <div class="hc-x">${(c.x || []).map((x) => `<span style="left:${x.left}%">${esc(x.text)}</span>`).join("")}</div>
+        </div>`;
+  }
+
+  /** The staircase's last trip: which end saw someone first, how soon the other did. */
+  _lastTrip(t) {
+    const l = t.last;
+    if (!l) return "";
+    const end = (e) => (e === "top" ? "Top" : "Bottom");
+    const away = l.m != null ? ` · ${g(l.m)} m away` : "";
+    const s = l.s != null ? `${g(l.s)} s` : "";
+    const aria = `Last trip: ${l.first.end} sensor at ${l.first.at}, ${l.second.end} sensor ${l.s != null ? `${g(l.s)} seconds later` : "after"}${l.m != null ? `, ${g(l.m)} metres away` : ""}: going ${l.dir}`;
+    const up = l.dir === "up";
+    return `<div class="pass" role="img" aria-label="${esc(aria)}">
+          <div class="pend"><b>${end(l.first.end)} · ${esc(l.first.name)}</b><small>saw someone ${esc(l.first.at)}${l.first.end === "bottom" ? esc(away) : ""}</small></div>
+          <div class="parrow"${up ? ' style="color:var(--c-up)"' : ""}><span>${up ? "↑" : "↓"}</span><small>${l.dir}${s ? ` · ${s}` : ""}</small></div>
+          <div class="pend"><b>${end(l.second.end)} · ${esc(l.second.name)}</b><small>${esc(l.second.at)}${l.second.end === "bottom" ? esc(away) : ""}</small></div>
+        </div>`;
+  }
+
+  /** Each trip as a dot on the seconds between the sensors, the window at the end. */
+  _tripDots(t, words) {
+    const win = Number(t.window_s) || 30;
+    const secs = (dir) => (t.rows || []).filter((r) => r.dirCls === `dir ${dir}`).map((r) => parseFloat(r.s)).filter(Number.isFinite);
+    const span = (dir, list) => (list.length ? `${dir} trips take ${Math.min(...list).toFixed(1)} to ${Math.max(...list).toFixed(1)} seconds` : `no ${dir} trips`);
+    const aria = `${span("Up", secs("up"))}, ${span("down", secs("down"))}; window ${g(win)} seconds`.replace(/^no Up/, "No up");
+    const ticks = [];
+    for (let v = 0; v <= win + 0.001; v += 10) ticks.push(v);
+    if (ticks[ticks.length - 1] < win) ticks.push(win);
+    const axis = ticks.map((v) => `<span style="left:${v === 0 ? 0 : Math.round(v / win * 1000) / 10}%">${v === 0 ? "0" : `${g(v)} s`}</span>`).join("");
+    return `<div class="cd">
+          <div class="small">${words}</div>
+          <div class="cd-p" role="img" aria-label="${esc(aria)}">${(t.dots || []).map((x) => `<span class="${esc(x.cls)}" style="${esc(x.style)}"></span>`).join("")}<span class="cd-win" style="left:100%"></span></div>
+          <div class="cd-x">${axis}</div>
+        </div>`;
+  }
+
+  /** The staircase's calibration: the last 24 h of trips, and what the window and limit do to them. */
+  _aTrips(d) {
+    const t = d.trip;
+    if (!t) return `<main><div class="quiet-line">Trips are kept for a staircase only.</div></main>`;
+    const win = g(t.window_s);
+    const rows = (t.rows || []).length
+      ? t.rows.map((x) => `<div class="ct"><span class="t">${esc(x.t)}</span><span class="${esc(x.dirCls)}"><i></i>${esc(x.dir)}</span><span class="n">${esc(x.s)}</span><span class="n dist">${esc(x.m)}</span><span class="did">${esc(x.did)}</span></div>`).join("")
+      : `<div class="quiet-line">No trips in 24 h.</div>`;
+    return `<main>
+      <section><div class="sl">Last 24 h <span class="est">— ${esc(t.summary)}</span></div><div class="band">
+        ${this._tripDots(t, `Seconds between the two sensors. Orange: up. Blue: down. The line is the ${win} s window.`)}
+        <div class="row"><div class="grow small">${esc(t.calibration)}</div><button type="button" class="btn sm" data-act="go" data-v="${esc(hashOf({ aid: d.id, part: "Settings" }))}">Change in Settings</button></div>
+      </div></section>
+      <section><div class="sl">Trips</div><div class="band"><div class="ct head"><span>Time</span><span>Direction</span><span class="n">Seconds</span><span class="n dist">Bottom</span><span>What it did</span></div>${rows}</div></section>
+    </main>`;
+  }
+
+  /** An automation's Settings: its recipe's form (Task 36). */
+  _aSettings(d) {
+    if (!this._draft || this._editFor !== `a:${d.id}`) return "<main></main>";
+    return `<main>${this._recipeForm(d.recipe_id, { detail: d })}</main>`;
   }
 
   // ---- New automation ----------------------------------------------------------------------------
