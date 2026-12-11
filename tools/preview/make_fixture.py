@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""Write tools/preview/fixture.js: the page's data for a made-up house, made by view.py.
+
+    .venv/bin/python tools/preview/make_fixture.py
+
+The house is the canvas's situation at 01:10, at night: the staircase just went down, the bath fan
+has been on 18 min, the toilet fan is clearing the air, the wardrobe light was left off by hand,
+the pantry light is still on its old automation. Ids and names are made up. A stand-in coordinator
+gives view.py what it reads, so the preview shows what the integration would send.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from custom_components.roomwise import blocks, periods  # noqa: E402
+from custom_components.roomwise.activity import Entry, Link  # noqa: E402
+from custom_components.roomwise.blocks.base import Ctx, Pending, Reading  # noqa: E402
+from custom_components.roomwise.engine import RunState  # noqa: E402
+from custom_components.roomwise.house import HouseSettings  # noqa: E402
+from custom_components.roomwise.model import Action, Known, Replaced  # noqa: E402
+from custom_components.roomwise.periods import Sun  # noqa: E402
+from custom_components.roomwise.recipes import new_from_recipe, rows_of  # noqa: E402
+from custom_components.roomwise.view import automation_detail, build_data  # noqa: E402
+
+TZ = ZoneInfo("Europe/Kyiv")
+UTC = timezone.utc
+DAY = (2026, 12, 11)
+
+
+def at(hm: str, day: tuple[int, int, int] = DAY) -> datetime:
+    h, m = (int(x) for x in hm.split(":"))
+    return datetime(*day, h, m, tzinfo=TZ).astimezone(UTC)
+
+
+NOW = at("01:10")
+YESTERDAY = (2026, 12, 10)
+HOUSE = HouseSettings()
+NAMES = {
+    "binary_sensor.stairs_bottom": "Staircase Down Motion Sensor", "binary_sensor.stairs_top": "Hallway Motion Sensor",
+    "sensor.stairs_bottom_distance": "Staircase Down Distance", "binary_sensor.entryway": "Entryway Motion Sensor",
+    "light.staircase_led": "Staircase LED", "light.handrail_led": "Handrail LED", "light.kitchen_led": "Kitchen LED",
+    "light.kitchen_sink_led": "Kitchen Sink LED",
+    "sensor.bath_humidity": "Bathroom Temp Sensor", "switch.bath_fan": "Bathroom fan", "light.bath_led": "Bathroom LED",
+    "light.bath_ceiling": "Bathroom Ceiling Light", "light.mirror_led": "Mirror LED",
+    "switch.toilet_fan": "Toilet fan", "light.toilet_led": "Toilet LED", "binary_sensor.toilet": "Toilet Presence Sensor",
+    "binary_sensor.wardrobe": "Wardrobe Sensor", "light.wardrobe_led": "Wardrobe LED",
+    "light.hallway_led": "Hallway LED",
+    "binary_sensor.pantry": "Pantry Motion Sensor", "light.pantry": "Pantry Light",
+    "automation.pantry_light": "Pantry Light",
+    "cover.living_left": "Living Room Curtains Left", "cover.living_right": "Living Room Curtains Right",
+    "sensor.washer_cycle": "Washing machine", "notify.phone": "Phone",
+    **{f"sensor.room_{i}_temperature": f"Room {i} Temp Sensor" for i in range(1, 6)},
+}
+AREAS = {"staircase": "Staircase", "bathroom": "Bathroom", "toilet": "Toilet", "hallway": "Hallway",
+         "wardrobe": "Wardrobe", "living_room": "Living Room", "pantry": "Pantry"}
+
+
+def states(problems: bool) -> dict[str, Reading]:
+    out = {e: Reading("off", changed=at("00:30"), reported=at("00:30")) for e in NAMES}
+    out["binary_sensor.wardrobe"] = Reading("on", changed=at("00:57"), reported=at("01:09"))
+    out["binary_sensor.stairs_top"] = Reading("off", changed=at("01:08"), reported=at("01:08"))
+    out["light.hallway_led"] = Reading("on", {"brightness": 26}, changed=at("01:08"))
+    out["light.bath_led"] = Reading("on", {"brightness": 26}, changed=at("00:40"))
+    out["switch.bath_fan"] = Reading("on", changed=at("00:52"))
+    out["switch.toilet_fan"] = Reading("on", changed=at("00:55"))
+    out["sensor.stairs_bottom_distance"] = Reading("2.4", changed=at("01:09"), reported=at("01:09"))
+    out["cover.living_left"] = Reading("closed", {"current_position": 0})
+    out["cover.living_right"] = Reading("closed", {"current_position": 0})
+    out["sensor.washer_cycle"] = Reading("idle")
+    # the bathroom's sensor last spoke 3 h 10 min ago (it reports on change, so the chart still has
+    # its readings; with problems off it is as fresh as the others)
+    out["sensor.bath_humidity"] = Reading("66", changed=at("01:09"), reported=NOW - timedelta(hours=3, minutes=10)
+                                          if problems else at("01:09"))
+    return out
+
+
+def sun_for(day):
+    def local(h, m):
+        return datetime(day.year, day.month, day.day, h, m, tzinfo=TZ).astimezone(UTC)
+    return Sun(local(7, 58), local(16, 2))
+
+
+def made(recipe, name, form, area, **kw):
+    return replace(new_from_recipe(recipe, area, form, name), enabled=True, **kw)
+
+
+def presence(name, sensor, light, area, dimmable=True, **form):
+    lights = {"regular": [], "dimmable": [light]} if dimmable else {"regular": [light], "dimmable": []}
+    return made("motion_light", name, {"sensors": [sensor], "lights": {p: lights for p in periods.PERIODS}, **form}, area)
+
+
+def automations():
+    stairs = made("staircase", "Staircase lights", {
+        "bottom": "binary_sensor.stairs_bottom", "top": "binary_sensor.stairs_top",
+        "bottom_distance": "sensor.stairs_bottom_distance", "lights": ["light.staircase_led", "light.handrail_led"],
+        "down_lights": ["light.kitchen_led"], "keep_on_while": "binary_sensor.entryway"}, "staircase")
+    switch = made("wall_switch", "Staircase Down Switch", {
+        "devices": [{"device_id": "dev1", "topic": "zigbee2mqtt/Staircase Down Switch/action"}],
+        "buttons": {
+            "dev1|Top left": {"single": {"do": "off", "targets": ["light.kitchen_led", "light.kitchen_sink_led"]}},
+            "dev1|Bottom left": {"single": {"do": "toggle", "targets": ["light.kitchen_led"]},
+                                 "double": {"do": "step", "light": "light.kitchen_led"}},
+            "dev1|Bottom right": {"single": {"do": "toggle", "targets": ["light.staircase_led"]},
+                                  "double": {"do": "step", "light": "light.staircase_led"}}}},
+        "staircase")
+    bath = made("fan", "Bath fan", {"fan": "switch.bath_fan", "humidity": "sensor.bath_humidity",
+                                    "light": "light.bath_led"}, "bathroom")
+    bath_sw = made("wall_switch", "Bathroom switches", {
+        "devices": [{"device_id": "dev2", "topic": "zigbee2mqtt/Bathroom Inside Switch/action"}],
+        "buttons": {
+            "dev2|Top": {"single": {"do": "toggle", "targets": ["light.bath_ceiling"]}},
+            "dev2|Bottom": {"single": {"do": "toggle", "targets": ["light.bath_led", "light.mirror_led"]},
+                            "double": {"do": "step", "light": "light.bath_led"}},
+            "dev2|Right": {"single": {"do": "toggle", "targets": ["switch.bath_fan"]}}}}, "bathroom")
+    toilet = made("fan", "Toilet fan", {"fan": "switch.toilet_fan", "light": "light.toilet_led",
+                                        "auto_rise_by": 0, "auto_level": 0}, "toilet")
+    toilet_light = presence("Toilet light", "binary_sensor.toilet", "light.toilet_led", "toilet")
+    hallway = presence("Hallway light", "binary_sensor.stairs_top", "light.hallway_led", "hallway")
+    wardrobe = presence("Wardrobe light", "binary_sensor.wardrobe", "light.wardrobe_led", "wardrobe",
+                        brightness={"day": 75, "evening": 25, "night": 5})
+    curtains = made("gentle_curtains", "Gentle curtains", {
+        "covers": [{"entity": "cover.living_left", "variant": "gentle"},
+                   {"entity": "cover.living_right", "variant": "gentle"}]}, "living_room")
+    pantry = replace(presence("Pantry light", "binary_sensor.pantry", "light.pantry", "pantry", dimmable=False,
+                              off_after_s=20), enabled=False,
+                     replaces=(Replaced("automation", "automation.pantry_light", "Pantry Light"),))
+    watchdog = made("watchdog", "Silent battery sensors",
+                    {"entities": [f"sensor.room_{i}_temperature" for i in range(1, 6)] + ["sensor.bath_humidity"],
+                     "when": "silent", "for_min": 120, "notify_targets": ["notify.phone"]}, None)
+    washer = made("appliance", "Washing machine", {
+        "cycle_sensor": "sensor.washer_cycle", "appliance_name": "Washing machine", "notify_targets": ["notify.phone"],
+        "notify_start": False, "notify_finish": True}, None)
+    return [stairs, switch, bath, bath_sw, toilet, toilet_light, hallway, wardrobe, curtains, pantry, watchdog, washer]
+
+
+def runs(autos):
+    iso = lambda t: t.isoformat()  # noqa: E731
+    samples = [(at("00:30"), 51), (at("00:46"), 52), (at("00:50"), 55), (at("00:53"), 63), (at("00:58"), 79),
+               (at("01:04"), 72), (at("01:09"), 66)]
+    out = {
+        "staircase_lights": RunState(
+            {"stairs.direction": {"last": {"at": iso(at("01:09") + timedelta(seconds=12)), "dir": "down", "s": 5.5,
+                                           "m": 2.4, "ignored": False, "did": "x"}}}, {},
+            {"act:light.kitchen_led": Pending("act:light.kitchen_led", Action("light_off", ("light.kitchen_led",)),
+                                              at("01:12"), None, "x")}),
+        "bath_fan": RunState({"fan.rule": {
+            "rule": "humidity", "baseline": 51.0, "started": iso(at("00:52")), "why": "humidity rose 51 → 63 % in 6 min",
+            "samples": [{"at": iso(t), "value": v} for t, v in samples]}}, {}, {}),
+        "toilet_fan": RunState({"fan.rule": {
+            "rule": "clear_air", "clear": {"fan_on": iso(at("00:55")), "light_seen": True, "ends": iso(at("01:19")),
+                                           "from": "event", "by_hand": True}}}, {}, {}),
+        "wardrobe_light": RunState({"motion.presence": {"paused": {
+            "since": iso(at("00:58")), "until_clear_s": 60, "light": "light.wardrobe_led"}}}, {}, {}),
+        "hallway_light": RunState({"motion.presence": {"lit": True, "pct": 10}}, {}, {}),
+    }
+    for a, (t, button, click) in ((autos[1], ("00:31", "Bottom right", "single")), (autos[3], ("00:50", "Bottom", "single"))):
+        row = next(r for r in rows_of(a, HOUSE) if r.block == "button")
+        out[a.id] = RunState({row.id: {"at": iso(at(t)), "button": button, "click": click}}, {}, {})
+    return out
+
+
+def trip(t, d, s=None, m=None, ignored=False):
+    return {"at": t if isinstance(t, datetime) else at(t), "dir": d, "s": s, "m": m, "ignored": ignored, "did": ""}
+
+
+def entries():
+    E = lambda t, aid, area, what, why, s="", key=True, chain=(), day=DAY: Entry(  # noqa: E731
+        at(t, day), aid, area, what, why, s, tuple(Link(*c) for c in chain), key)
+    return [
+        E("01:09", "staircase_lights", "Staircase", "Staircase · going down (5.5 s, 2.4 m)", "Stairs 10 %, Kitchen LED 40 % for 3 min"),
+        E("01:08", "hallway_light", "Hallway", "Hallway LED 10 %", "Someone seen · night", key=False),
+        E("01:04", "toilet_fan", "Toilet", "Toilet LED turned off by hand", "Toilet fan clears the air · off at 01:19"),
+        E("00:58", "wardrobe_light", "Wardrobe", "Wardrobe LED turned off by hand", "Left off until the wardrobe is empty for 60 s"),
+        E("00:55", "toilet_light", "Toilet", "Toilet LED 10 %", "Someone seen · night", key=False),
+        E("00:52", "bath_fan", "Bathroom", "Bath fan on · humidity 51 → 63 % in 6 min", "51 % remembered · off at ≤ 56 % or 01:52"),
+        E("00:50", "bathroom_switches", "Bathroom", "Inside bottom · single", "Bathroom LED 10 %", key=False),
+        E("00:47", "staircase_lights", "Staircase", "Staircase · going up (2.5 s, 2.3 m)", "Stairs 10 %"),
+        E("00:41", "wardrobe_light", "Wardrobe", "Wardrobe LED 5 %", "Someone seen · night", key=False),
+        E("00:31", "staircase_down_switch", "Staircase", "Bottom right · single", "Staircase LED off"),
+        E("00:00", "silent_battery_sensors", "House", "Bathroom Temp Sensor silent for 2 h", "Told Phone"),
+        E("19:20", "washing_machine", "House", "Washing machine finished", "1 h 42 min · 0.9 kWh", day=YESTERDAY),
+        E("07:30", "gentle_curtains", "Living Room", "Opened gently · 20 min", "8 moves, slow start", day=YESTERDAY),
+    ]
+
+
+class History:
+    def __init__(self, items, trips_):
+        self._items, self._trips = items, trips_
+
+    def entries(self, start, end, automation_id=None):
+        return [e for e in self._items if start <= e.at < end and automation_id in (None, e.automation_id)]
+
+    def trips(self, automation_id, start, end):
+        return [t for t in self._trips.get(automation_id, ()) if start <= t["at"] < end]
+
+
+def coordinator(problems: bool):
+    autos = automations()
+    readings = states(problems)
+    config = SimpleNamespace(house=HOUSE, automations={a.id: a for a in autos}, cover_ids={})
+    starts = {"day": HOUSE.day, "evening": HOUSE.evening, "night": HOUSE.night}
+    room = lambda a: AREAS.get(a.area_id or "", "House")  # noqa: E731
+
+    def ctx(now, a=None):
+        return Ctx(now=now, period=periods.period_at(now, starts, sun_for, TZ), states=readings, house=HOUSE,
+                   names=NAMES, area=room(a) if a else "", tz=TZ)
+
+    trips_ = {"staircase_lights": [trip("01:09", "down", 5.5, 2.4), trip("00:47", "up", 2.5, 2.3),
+                                   trip("00:14", "near", None, 3.9, ignored=True),
+                                   trip(at("22:46", YESTERDAY), "down", 8.8, 2.4)]}
+    return SimpleNamespace(
+        config=config, runtime=SimpleNamespace(runs=runs(autos)), failed={}, buttons_heard=True,
+        history=History(entries(), trips_), rows_of=lambda a: rows_of(a, HOUSE), ctx=ctx, area_name=room,
+        entity_area=lambda e: "Kitchen" if e.startswith("light.kitchen") else None, sun_for=sun_for,
+        known=lambda: Known(entities=frozenset(NAMES), blocks={k: b.outcomes for k, b in blocks.REGISTRY.items()}))
+
+
+def main() -> None:
+    co = coordinator(problems=True)
+    data = {**build_data(co, NOW), "house": HOUSE.to_dict()}
+    quiet = build_data(coordinator(problems=False), NOW)
+    details = {aid: automation_detail(co, aid, NOW) for aid in co.config.automations}
+    blob = json.dumps({"data": data, "no_problems": quiet["problems"], "details": details},
+                      ensure_ascii=False, indent=1, default=str)
+    out = Path(__file__).with_name("fixture.js")
+    out.write_text(
+        "// A stand-in Home Assistant for tools/preview/preview.mjs. The data below is written by\n"
+        "// tools/preview/make_fixture.py with view.py from a made-up house; do not edit it by hand.\n"
+        "// window.PREVIEW_PROBLEMS = \"None\" leaves the problems out.\n"
+        f"window.RW_FIXTURE = {blob};\n"
+        + FIXTURE_HASS, encoding="utf-8")
+    print(f"wrote {out}")
+
+
+FIXTURE_HASS = """(() => {
+  const F = window.RW_FIXTURE;
+  const data = window.PREVIEW_PROBLEMS === "None" ? { ...F.data, problems: F.no_problems } : F.data;
+  window.PREVIEW_CALLS = [];
+  const answers = {
+    "roomwise/automation/get": (m) => F.details[m.automation_id],
+    "roomwise/automation/quick": () => ({ ok: true }),
+    "roomwise/automation/enable": () => ({ ok: true }),
+    "roomwise/automation/disable": () => ({ ok: true }),
+  };
+  window.PREVIEW_HASS = {
+    language: "en", themes: { darkMode: true }, user: { is_admin: true },
+    config: { time_zone: "Europe/Kyiv" },
+    connection: { subscribeMessage: async (cb, msg) => { window.__push = (patch) => cb({ ...data, ...(patch || {}) }); setTimeout(() => cb(data), 0); return () => {}; } },
+    callWS: async (msg) => { window.PREVIEW_CALLS.push(msg); const a = answers[msg.type]; return typeof a === "function" ? a(msg) : a ?? {}; },
+  };
+})();
+"""
+
+
+if __name__ == "__main__":
+    main()

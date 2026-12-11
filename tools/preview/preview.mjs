@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+/**
+ * Render the Roomwise page against a stand-in Home Assistant (fixture.js, written by
+ * make_fixture.py from view.py) and take its picture, at desktop width and at 390 px (iPhone 13,
+ * WebKit, the notch's 47 px in place of env(safe-area-inset-top)).
+ *
+ *   NODE_PATH=<dir with playwright> node tools/preview/preview.mjs --screen Now --out /tmp/rw-now
+ *
+ * --screen    one of the canvas's screens: "Now", "Automations", "Automations · running now",
+ *             "Automations · Relations", "New automation", "Bath fan · Now", "Bath fan · Settings",
+ *             "Bath fan · Steps", "Staircase · Now", "Staircase · Settings", "Staircase · Steps",
+ *             "Staircase · Trips", "Staircase switch · Settings", "Toilet fan · Now",
+ *             "Toilet fan · Settings", "Gentle curtains · Settings", "Activity",
+ *             "Activity · why open", "Settings"
+ * --problems  One | None
+ * --confirm   "Switching on Pantry light": the moving-over question under the Pantry light row
+ * --expanded  an automation's name ("Bath fan"), opened in place on Automations
+ * --save      "2 unsaved" | "Saved"     --stair-light "Not picked"     --add-menu (any value)
+ * --click     a selector inside the page to click after it settles (repeatable, comma-separated)
+ * --only      desktop | phone
+ * Writes <out>-desktop.png and <out>-phone.png and prints, per width, the page's scrollWidth and
+ * anything that sticks out past the screen. It proves the page renders and how it looks, not that
+ * the websocket is right.
+ */
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+const { webkit, devices } = require("playwright");
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, "../../custom_components/roomwise/frontend");
+const args = process.argv.slice(2);
+const opt = (n, d) => { const i = args.indexOf(`--${n}`); return i >= 0 ? (args[i + 1] ?? "1") : d; };
+const screen = opt("screen", "Now");
+const out = opt("out", "/tmp/roomwise");
+const clicks = (opt("click", "") || "").split(",").map((s) => s.trim()).filter(Boolean);
+const only = opt("only", "");
+
+// The canvas's screens: the address they open at, and what the page is told after it loads.
+const WHO = { "Bath fan": "bath_fan", "Staircase": "staircase_lights", "Staircase switch": "staircase_down_switch",
+  "Toilet fan": "toilet_fan", "Gentle curtains": "gentle_curtains" };
+const TOP = { "Now": "#now", "Automations": "#automations", "Automations · running now": "#automations",
+  "Automations · Relations": "#automations", "New automation": "#new", "Activity": "#activity",
+  "Activity · why open": "#activity", "Settings": "#settings" };
+const [who, part] = screen.includes(" · ") && WHO[screen.split(" · ")[0]] ? screen.split(" · ") : [null, null];
+const hash = who ? `#a/${WHO[who]}${part === "Now" ? "" : "/" + part.toLowerCase()}` : TOP[screen];
+if (!hash) { console.error(`unknown screen ${screen}`); process.exit(2); }
+const state = {};
+if (screen === "Automations · running now") state.run = true;
+if (screen === "Automations · Relations") state.view = "Relations";
+const expanded = opt("expanded", "");
+const confirm = opt("confirm", "");
+const preview = { screen, problems: opt("problems", "One"), save: opt("save", ""), stairLight: opt("stair-light", ""),
+  addMenu: !!opt("add-menu", "") };
+
+// Fonts as data URIs: the page is served from a made-up origin that has no /roomwise/frontend.
+const source = readFileSync(resolve(ROOT, "roomwise-page.js"), "utf8").replace(
+  /url\('\/roomwise\/frontend\/fonts\/([^']+)'\)/g,
+  (_m, f) => `url('data:font/woff2;base64,${readFileSync(resolve(ROOT, "fonts", f)).toString("base64")}')`);
+const html = (page) => `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><body style="margin:0;background:#0E1012">
+<script>window.PREVIEW=${JSON.stringify(preview)};window.PREVIEW_SCREEN=${JSON.stringify(screen)};window.PREVIEW_PROBLEMS=${JSON.stringify(preview.problems)};</script>
+<script>${readFileSync(resolve(HERE, "fixture.js"), "utf8")}</script>
+<script>${page}</script>
+<roomwise-page></roomwise-page>
+<script>const el=document.querySelector('roomwise-page'); el.hass=window.PREVIEW_HASS;
+setTimeout(()=>{
+  const card=(name)=>el._cards().find((c)=>c.name===name);
+  Object.assign(el._s, ${JSON.stringify(state)});
+  ${expanded ? `el._s.open=card(${JSON.stringify(expanded)})?.id ?? null;` : ""}
+  ${confirm ? `const c=card(${JSON.stringify(confirm.replace(/^Switching on /, ""))}); if (c) el._s.ask={id:c.id,mode:"on"};` : ""}
+  ${opt("js", "")} ; el._render();
+}, 400);</script>`;
+const browser = await webkit.launch();
+const sizes = [["desktop", { viewport: { width: 1280, height: 900 } }], ["phone", devices["iPhone 13"]]].filter(([n]) => !only || n === only);
+for (const [name, ctx] of sizes) {
+  const context = await browser.newContext(ctx);
+  const p = await context.newPage();
+  // On a phone the notch is there: 47 px, as an iPhone 13 has it.
+  const page = name === "phone" ? source.replaceAll("env(safe-area-inset-top, 0px)", "47px") : source;
+  await p.route("http://preview.roomwise/**", (r) => r.fulfill({ contentType: "text/html", body: html(page) }));
+  await p.goto(`http://preview.roomwise/roomwise${hash}`, { waitUntil: "load" });
+  await p.waitForTimeout(1000);
+  for (const sel of clicks) {
+    await p.evaluate((s) => { const t = document.querySelector("roomwise-page").shadowRoot.querySelector(s); if (!t) throw new Error("no " + s); t.scrollIntoView({ block: "center" }); t.click(); }, sel);
+    await p.waitForTimeout(450);
+  }
+  const report = await p.evaluate(() => {
+    const root = document.querySelector("roomwise-page").shadowRoot;
+    const vw = window.innerWidth;
+    // Anything wider than the screen, not counting what sits inside a box that scrolls or clips sideways.
+    const clipped = (el) => { for (let a = el.parentElement; a; a = a.parentElement) { const o = getComputedStyle(a).overflowX; if (o === "auto" || o === "scroll" || o === "hidden" || o === "clip") return a.closest(".bp") !== a; } return false; };
+    const over = [...root.querySelectorAll("*")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > vw + 0.5 || r.left < -0.5) && !clipped(e); })
+      .slice(0, 8).map((e) => `sticks out: ${e.tagName.toLowerCase()}.${[...e.classList].join(".")} ${Math.round(e.getBoundingClientRect().left)}…${Math.round(e.getBoundingClientRect().right)}`);
+    return { vw, scrollWidth: document.documentElement.scrollWidth, over, calls: window.PREVIEW_CALLS.map((c) => c.type) };
+  });
+  await p.screenshot({ path: `${out}-${name}.png`, fullPage: true });
+  console.log(name, `scrollWidth ${report.scrollWidth}`, `(screen ${report.vw})`);
+  for (const line of report.over) console.log(" ", line);
+  if (report.calls.length) console.log("  calls:", report.calls.join(", "));
+  await context.close();
+}
+await browser.close();

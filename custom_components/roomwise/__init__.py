@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from . import moving, websocket
 from .const import DOMAIN
 from .coordinator import RoomwiseCoordinator
+from .page import async_register_page, async_setup_page_assets, async_unregister_page
 from .store import ConfigStore, HistoryStore, RuntimeStore
 
 PLATFORMS = [Platform.COVER]  # the gentle cover of each Gentle curtains automation
@@ -47,9 +48,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         # Wall switches: MQTT is waited for in the background, never holding up setup (or a motion light)
         entry.async_create_background_task(hass, coordinator.async_hear_buttons(), "roomwise mqtt")
+        await async_setup_page_assets(hass)
+        async_register_page(hass)
     except BaseException:
         # a failed setup is not unloaded: nothing of this entry may keep running
         hass.data[DOMAIN].pop(entry.entry_id, None)
+        async_unregister_page(hass)
         await coordinator.async_stop()
         raise
     return True
@@ -57,6 +61,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    async_unregister_page(hass)
     rt: Runtime | None = hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
     if rt is not None:
         await rt.coordinator.async_stop()
