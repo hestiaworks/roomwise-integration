@@ -328,7 +328,7 @@ async def test_delete_turns_nothing_off(hass, rw_with_old, hass_ws_client):
     await ask(ws, {"type": "roomwise/automation/enable", "automation_id": PANTRY, "turn_old_off": True})
     hass.states.async_set("light.pantry_light", "on")
     r = await ask(ws, {"type": "roomwise/automation/delete", "automation_id": PANTRY})
-    assert r["result"] == {"ok": True} and PANTRY not in rw_with_old.config.automations
+    assert r["result"] == {"ok": True, "ids": []} and PANTRY not in rw_with_old.config.automations
     assert PANTRY not in rw_with_old.runtime.runs
     assert hass.states.get("automation.pantry_light").state == "off"   # the old one untouched
     assert hass.states.get("light.pantry_light").state == "on"
@@ -349,7 +349,7 @@ async def test_delete_gives_the_ids_back_and_removes_its_cover(hass, rw_gentle_i
     ws = await hass_ws_client(hass)
     r = await ask(ws, {"type": "roomwise/automation/delete", "automation_id": GC})
     await hass.async_block_till_done()
-    assert r["result"] == {"ok": True}
+    assert r["result"] == {"ok": True, "ids": []}
     assert _ids(hass) == (None, OLD) and rw_gentle_import.config.cover_ids == {}
     assert hass.states.get(GENTLE) is None
     assert hass.config_entries.async_get_entry(ENTRY_ID).disabled_by is not None   # the old room untouched
@@ -555,3 +555,88 @@ async def test_trips_of_an_own_copy(hass, rw_stairs, hass_ws_client):
     rw_stairs.history.add_trip(STAIRS.id, {"at": T0 - timedelta(hours=1), "dir": "up", "s": 6.0, "m": 1.2})
     r = await ask(ws, {"type": "roomwise/trips", "automation_id": STAIRS.id, "hours": 24})
     assert r["result"]["summary"] == "1 up, 0 down, 0 at one end only"
+
+
+# --- the final review: everything configurable (I8), uninstall (I9), Settings (M1, M3), history (M4) --
+
+async def test_save_moves_the_room_and_what_it_replaces(hass, rw_with_old, hass_ws_client):
+    ar.async_get(hass).async_create("Kitchen")
+    hass.states.async_set("automation.fan_test", "off", {"friendly_name": "Fan test"})
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": PANTRY, "area_id": "kitchen",
+                       "replaces": ["automation.pantry_light", "automation.fan_test"]})
+    assert r["result"] == {"ok": True}
+    a = rw_with_old.config.automations[PANTRY]
+    assert a.area_id == "kitchen" and [x.name for x in a.replaces] == ["Pantry Light", "Fan test"]
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": PANTRY, "area_id": "attic",
+                       "replaces": ["light.a"]})
+    assert set(r["result"]["errors"]) == {"area_id", "replaces"}
+    assert rw_with_old.config.automations[PANTRY].area_id == "kitchen"
+
+
+async def test_a_replaced_old_one_still_on_is_refused_while_on(hass, rw_with_old, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    await ask(ws, {"type": "roomwise/automation/enable", "automation_id": PANTRY, "turn_old_off": True})
+    hass.states.async_set("automation.fan_test", "on", {"friendly_name": "Fan test"})
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": PANTRY,
+                       "replaces": ["automation.pantry_light", "automation.fan_test"]})
+    assert r["result"]["errors"]["replaces"].startswith("‘Fan test’ is still on")
+
+
+async def test_create_with_what_it_replaces(hass, rw_with_old, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/create", "recipe": "fan", "name": "Fan",
+                       "form": {"fan": "light.a"}, "replaces": ["automation.pantry_light"]})
+    assert rw_with_old.config.automations[r["result"]["id"]].replaces[0].id == "automation.pantry_light"
+    r = await ask(ws, {"type": "roomwise/automation/create", "recipe": "fan", "name": "Fan", "area_id": "attic"})
+    assert r["result"] == {"errors": {"area_id": "There is no such room in Home Assistant."}}
+
+
+async def test_candidates_take_a_sensor_with_no_device_class(hass, rw, hass_ws_client):
+    hass.states.async_set("binary_sensor.mmwave", "off")
+    hass.states.async_set("binary_sensor.door", "off", {"device_class": "door"})
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/candidates", "role": "presence"})
+    ids = [e["entity_id"] for e in r["result"]["entities"]]
+    assert "binary_sensor.mmwave" in ids and "binary_sensor.door" not in ids
+
+
+async def test_uninstall_removes_the_stores(hass, rw, hass_storage):
+    await hass.config_entries.async_remove(rw.entry.entry_id)
+    await hass.async_block_till_done()
+    assert not {"roomwise", "roomwise.runtime", "roomwise.history"} & set(hass_storage)
+
+
+async def test_house_save_keeps_what_it_does_not_name(hass, rw, hass_ws_client):
+    await rw.coordinator.async_set_house(replace(rw.config.house, off_after_s=90))
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/house/save", "house": {"steps": [10, 50, 100]}})
+    assert r["result"] == {"ok": True}
+    assert rw.config.house.off_after_s == 90 and rw.config.house.steps == (10, 50, 100)
+    r = await ask(ws, {"type": "roomwise/house/save", "house": {"silent_min": 0}})
+    assert r["result"] == {"errors": {"silent_min": "At least 1 minute."}}
+
+
+async def test_lights_save_takes_only_a_light(hass, rw, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    for entity in ("switch.a", "light.nope"):
+        r = await ask(ws, {"type": "roomwise/lights/save", "entity": entity, "steps": [10, 50]})
+        assert list(r["result"]["errors"]) == ["entity"]
+    assert rw.config.lights == {}
+
+
+async def test_trips_hours_are_bounded(hass, rw_stairs, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/trips", "automation_id": STAIRS.id, "hours": -1})
+    assert r["success"] is False and r["error"]["code"] == "invalid_format"
+
+
+async def test_delete_forgets_its_history(hass, rw, hass_ws_client):
+    from custom_components.roomwise.activity import Entry
+
+    rw.history.add(Entry(T0 - timedelta(minutes=5), "echo_auto", "House", "Light A turned on", "Echo", "x.", key=True))
+    rw.history.add_trip("echo_auto", {"at": T0 - timedelta(hours=1), "dir": "up"})
+    ws = await hass_ws_client(hass)
+    await ask(ws, {"type": "roomwise/automation/delete", "automation_id": "echo_auto"})
+    assert rw.history.entries(T0 - timedelta(days=1), T0 + timedelta(days=1), "echo_auto") == []
+    assert rw.history.trips("echo_auto", T0 - timedelta(days=1), T0 + timedelta(days=1)) == []

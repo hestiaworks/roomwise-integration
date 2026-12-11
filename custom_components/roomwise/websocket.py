@@ -428,17 +428,23 @@ async def ws_edit_steps(hass, connection, msg, co) -> None:
     connection.send_result(msg["id"], {"ok": True})
 
 
-@_command({"type": "automation/delete", vol.Required("automation_id"): str})
+@_command({"type": "automation/delete", vol.Required("automation_id"): str,
+           vol.Optional("import_again", default=False): bool})
 async def ws_delete(hass, connection, msg, co) -> None:
-    """Turns nothing off; the old automations it replaces are left as they are."""
-    if _automation(connection, msg, co) is None:
+    """Turns nothing off; the old automations it replaces are left as they are. With
+    `import_again`, the old ones it was imported from are imported again at once (switched off):
+    `{ok, ids}`, the new automations' ids."""
+    if (a := _automation(connection, msg, co)) is None:
         return
     try:
         await moving.async_delete(hass, co, msg["automation_id"])
     except HomeAssistantError as err:
         connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, str(err))
         return
-    connection.send_result(msg["id"], {"ok": True})
+    ids: list[str] = []
+    if msg["import_again"]:
+        ids = await co.async_import_again(a)
+    connection.send_result(msg["id"], {"ok": True, "ids": ids})
 
 
 # --- Settings ------------------------------------------------------------------------------
@@ -450,10 +456,11 @@ def ws_house_get(hass, connection, msg, co) -> None:
 
 @_command({"type": "house/save", vol.Required("house"): dict})
 async def ws_house_save(hass, connection, msg, co) -> None:
+    """The settings given change; the others stay as they are."""
     if errors := validate_house(msg["house"]):
         connection.send_result(msg["id"], {"errors": errors})
         return
-    await co.async_set_house(HouseSettings.from_dict(msg["house"]))
+    await co.async_set_house(HouseSettings.from_dict({**co.config.house.to_dict(), **msg["house"]}))
     connection.send_result(msg["id"], {"ok": True})
 
 
@@ -462,7 +469,11 @@ async def ws_house_save(hass, connection, msg, co) -> None:
 async def ws_light_save(hass, connection, msg, co) -> None:
     """A dimmable light's own brightness steps and start-low; `None` (or empty) for the switch's,
     else the house's, again."""
-    own = dict(co.config.lights.get(msg["entity"]) or {})
+    entity = msg["entity"]
+    if not entity.startswith("light.") or (hass.states.get(entity) is None and er.async_get(hass).async_get(entity) is None):
+        connection.send_result(msg["id"], {"errors": {"entity": f"{entity} is not a light in Home Assistant."}})
+        return
+    own = dict(co.config.lights.get(entity) or {})
     errors: dict[str, str] = {}
     for key in ("steps", "start_low"):
         if key not in msg:
@@ -511,7 +522,8 @@ def ws_activity(hass, connection, msg, co) -> None:
                                        "foot": activity.foot(entries, every)})
 
 
-@_command({"type": "trips", vol.Required("automation_id"): str, vol.Optional("hours", default=24): vol.Coerce(float)},
+@_command({"type": "trips", vol.Required("automation_id"): str,
+           vol.Optional("hours", default=24): vol.All(vol.Coerce(float), vol.Range(min=1, max=720))},
           is_async=False)
 def ws_trips(hass, connection, msg, co) -> None:
     if (a := _automation(connection, msg, co)) is None:
@@ -548,8 +560,9 @@ def _entities(hass: HomeAssistant, role: str) -> list[dict]:
         entry = reg.async_get(state.entity_id)
         if entry is not None and entry.platform == DOMAIN:
             continue  # Roomwise's own gentle covers
-        if classes is not None and state.attributes.get("device_class") not in classes:
-            continue
+        cls = state.attributes.get("device_class")
+        if classes is not None and cls is not None and cls not in classes:
+            continue  # one with no class (a template, many mmWave sensors) can still be picked
         out.append({"entity_id": state.entity_id, "name": state.name, "area": _area_id(hass, state.entity_id)})
     if role == "notify":
         out += [{"entity_id": f"notify.{s}", "name": s.replace("_", " "), "area": None}

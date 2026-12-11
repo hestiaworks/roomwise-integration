@@ -550,6 +550,20 @@ class RoomwiseCoordinator:
             await self.config.async_save()
         return found
 
+    async def async_import_again(self, a: Automation) -> list[str]:
+        """The old automations (and gentle_cover rooms) a deleted automation replaced, imported
+        again at once, switched off. Returns the new automations' ids."""
+        reg = er.async_get(self.hass)
+        for r in a.replaces:
+            entry = reg.async_get(r.id) if r.kind == "automation" else None
+            self.config.imported.discard(entry.unique_id if entry is not None else r.id)
+        before = set(self.config.automations)
+        await self.async_import_old()
+        await self.async_import_gentle()
+        await self.config.async_save()
+        self._notify()
+        return sorted(set(self.config.automations) - before)
+
     def _room_area(self, title: str, covers: list[str]) -> str | None:
         """A gentle_cover room's area: the area of its name, else the one its curtains are in."""
         area = ar.async_get(self.hass).async_get_area_by_name(title) if title else None
@@ -669,6 +683,7 @@ class RoomwiseCoordinator:
             self.runtime.runs.pop(automation_id, None)
             self.broken.pop(automation_id, None)
             self._rows.pop(automation_id, None)
+            self.history.forget(automation_id)  # one made later with the same name starts afresh
             await self.config.async_save()
             await self.runtime.async_save_now()
         self._end_plug_watch(automation_id)

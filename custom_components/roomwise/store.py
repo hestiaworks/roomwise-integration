@@ -41,6 +41,12 @@ TRIPS_KEEP = timedelta(days=30)
 _DATETIME_KEYS = ("at", "started", "ended")
 
 
+async def async_remove_all(hass: HomeAssistant) -> None:
+    """Uninstalled: the three stores go, so a later install starts afresh."""
+    for key in (CONFIG_KEY, RUNTIME_KEY, HISTORY_KEY):
+        await _RoomwiseStore(hass, key).async_remove()
+
+
 class _RoomwiseStore(Store[dict[str, Any]]):
     """A store whose schema changes are spelled out here, never left to chance."""
 
@@ -193,6 +199,12 @@ class HistoryStore:
         trips = [*self._trips.get(automation_id, ()), dict(trip)]
         cutoff = max(t["at"] for t in trips) - TRIPS_KEEP
         self._trips[automation_id] = [t for t in trips if t["at"] >= cutoff]
+        self._save_later()
+
+    def forget(self, automation_id: str) -> None:
+        """A deleted automation's Activity and trips."""
+        self._activity = [e for e in self._activity if e.automation_id != automation_id]
+        self._trips.pop(automation_id, None)
         self._save_later()
 
     def trips(self, automation_id: str, start: datetime, end: datetime) -> list[dict]:

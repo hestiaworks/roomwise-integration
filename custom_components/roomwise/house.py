@@ -26,6 +26,7 @@ class HouseSettings:
     pause_s: int = 60
     guard: bool = True
     guard_min: int = 20
+    silent_min: int = 120  # a humidity sensor with no report for this long shows under Problems
     steps: tuple[int, ...] = (5, 25, 50, 75, 100)
     start_low: Mapping[str, bool] = field(default_factory=lambda: {"evening": False, "night": True})
 
@@ -149,7 +150,7 @@ def _check(key: str, v: Any) -> str | None:
         if not _whole(v):
             return "A whole number of seconds."
         return None if v >= 0 else "Can't be less than zero."
-    if key == "guard_min":
+    if key in ("guard_min", "silent_min"):
         if not _whole(v):
             return "A whole number of minutes."
         return None if v >= 1 else "At least 1 minute."

@@ -235,7 +235,8 @@ def test_area_states(data):
     assert area(data, "Toilet")["state"] == "clearing the air · fan off at 01:19"
     assert area(data, "Wardrobe")["state"] == "someone there · light left off by hand"
     assert area(data, "Hallway")["state"] == "lit 10 %"
-    assert [g["room"] for g in data["areas"]][0] == "Staircase"
+    # by name, the House last (final review M9)
+    assert [g["room"] for g in data["areas"]] == ["Bathroom", "Hallway", "Pantry", "Staircase", "Toilet", "Wardrobe"]
 
 
 def test_problems_empty_when_healthy(data):
@@ -528,3 +529,13 @@ def test_a_fan_that_is_a_switch_is_a_fan_chip_and_a_set_zero_shows():
     from custom_components.roomwise.sentence import steps
     (st,) = steps((Row("g", "block", block="gentle_move", settings={"every_s": 150, "min_step": 0}),), {})
     assert "0 %" in [p.text for p in st["parts"]]
+
+
+def test_the_history_is_read_once_for_every_card():
+    """Final review I1: 34 automations, one read of the 14 days (and one of today)."""
+    co = quiet_coordinator()
+    reads = []
+    entries = co.history.entries
+    co.history.entries = lambda *args: (reads.append(args), entries(*args))[1]
+    build_data(co, NOW)
+    assert len(reads) <= 2

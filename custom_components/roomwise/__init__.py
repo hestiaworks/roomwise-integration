@@ -13,7 +13,7 @@ from . import moving, websocket
 from .const import DOMAIN
 from .coordinator import RoomwiseCoordinator
 from .page import async_register_page, async_setup_page_assets, async_unregister_page
-from .store import ConfigStore, HistoryStore, RuntimeStore
+from .store import ConfigStore, HistoryStore, RuntimeStore, async_remove_all
 
 PLATFORMS = [Platform.COVER]  # the gentle cover of each Gentle curtains automation
 
@@ -70,10 +70,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Uninstalled: each gentle cover gives back the entity id it took over (the old room's gentle
-    cover gets its own id again). Nothing else is touched: the old automations stay as they are."""
+    cover gets its own id again), then Roomwise's three stores are removed, so a later install
+    starts afresh instead of acting at once on what was switched on. The old automations stay as
+    they are (the README says to switch each automation off with "turn the old one on" first)."""
     config = ConfigStore(hass)
     await config.async_load()
     holder = SimpleNamespace(config=config)
     for aid in list(config.cover_ids):
         if (a := config.automations.get(aid)) is not None:
             await moving.async_give_back(hass, holder, a)
+    await async_remove_all(hass)

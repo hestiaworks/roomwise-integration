@@ -25,7 +25,6 @@ from .engine import RunState
 from .house import HouseSettings, resolve
 from .model import Automation, Known, Row, RowProblem, _gone, lanes, validate_rows
 
-SILENT_AFTER = timedelta(hours=2)  # a humidity sensor with no report for this long is silent
 MQTT_TITLE = "Wall switches can’t be heard: MQTT is not connected"  # a title, as the canvas’s, has no full stop
 _SEVERITY = ("critical", "warning", "info")
 _SWITCHING = ("light_on", "light_off", "toggle", "turn_on", "turn_off", "select", "step")
@@ -99,12 +98,14 @@ def _stuck(a: Automation, rows, states, now, names, house) -> list[Problem]:
     return out
 
 
-def _silent(a: Automation, rows, states, now, names) -> list[Problem]:
+def _silent(a: Automation, rows, states, now, names, house: HouseSettings) -> list[Problem]:
+    """A humidity sensor with no report for the house's `silent_min` (2 h)."""
     out, seen = [], set()
+    after = timedelta(minutes=house.silent_min)
     for r, _ in _blocks_of(rows):
         sensor = r.settings.get("humidity") if r.block in _HUMIDITY_BLOCKS else None
         reading = states.get(sensor) if sensor else None
-        if reading is None or reading.reported is None or sensor in seen or now - reading.reported < SILENT_AFTER:
+        if reading is None or reading.reported is None or sensor in seen or now - reading.reported < after:
             continue
         seen.add(sensor)
         limit = timedelta(seconds=float(r.settings.get("max_s") or 3600))
@@ -226,6 +227,6 @@ def _of(a: Automation, rows, runs, states, now, names, known, house, cover_ids) 
     h = resolve(house, a.overrides)
     out += _step_problems(a, rows, known)
     out += _stuck(a, rows, states, now, names, h)
-    out += _silent(a, rows, states, now, names)
+    out += _silent(a, rows, states, now, names, h)
     out += _unavailable(a, rows, states, names)
     return out, rows

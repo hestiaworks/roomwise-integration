@@ -191,3 +191,11 @@ def test_critical_first():
     out = run_([HALLWAY, off], {**HEALTHY, MOTION: on(reported=NOW - m(25)), PLUG: Reading("off")}, runs=runs)
     assert [p.severity for p in out] == ["critical", "warning"]
     assert isinstance(out[0], Problem) and len({p.key for p in out}) == 2
+
+
+def test_silent_after_is_a_house_setting():
+    """Final review I8: how long a humidity sensor may be silent is Settings', not fixed (2 h)."""
+    quiet = {**HEALTHY, HUMIDITY: Reading("50", reported=NOW - m(40))}
+    assert run_([BATH_FAN], quiet) == []
+    (p,) = run_([replace(BATH_FAN, overrides={"silent_min": 30})], quiet)
+    assert p.title == "Bathroom Temp Sensor silent for 40 min"

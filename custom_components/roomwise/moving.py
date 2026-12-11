@@ -24,6 +24,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import (
     SIGNAL_CONFIG_ENTRY_CHANGED,
     ConfigEntry,
@@ -163,6 +164,8 @@ async def _give_back_ids(hass: HomeAssistant, coordinator: RoomwiseCoordinator, 
     if own_now in (None, ids["own"]) and old_now in (None, ids["old"]):
         coordinator.config.cover_ids.pop(a.id, None)
     await coordinator.config.async_save()
+    if (notify := getattr(coordinator, "_notify", None)) is not None:
+        notify()  # the page's Problems read the record: told once it is settled
 
 
 GENTLE_COVER = "gentle_cover"
@@ -271,9 +274,15 @@ async def async_give_back(hass: HomeAssistant, coordinator, a: Automation) -> No
     for r in a.replaces:
         if r.kind == GENTLE_COVER:
             await _give_back_ids(hass, coordinator, a, r)
-    if coordinator.config.cover_ids.pop(a.id, None) is not None:
+    if (ids := coordinator.config.cover_ids.pop(a.id, None)) is not None:
         _LOGGER.warning("%s: its gentle cover could not give every entity id back", a.name)
         await coordinator.config.async_save()
+        # the Problem that said so goes with the automation: a notification keeps it in sight
+        parked = f"{ids['old']}{PARKED}"
+        persistent_notification.async_create(
+            hass, f"{a.name} could not give the old curtain its entity id back: it may still be {parked}. "
+                  f"Rename it to {ids['old']} under Settings → Entities.",
+            "Roomwise: a curtain kept the wrong entity id", f"roomwise_cover_ids_{a.id}")
 
 
 async def async_delete(hass: HomeAssistant, coordinator: RoomwiseCoordinator, automation_id: str) -> None:

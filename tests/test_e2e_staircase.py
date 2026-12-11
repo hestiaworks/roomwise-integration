@@ -246,3 +246,19 @@ async def test_the_key_activity_sentence_as_drawn(hass, stairs, freezer):
     assert e.sentence == ("Someone came down the stairs: the top sensor saw them first, the bottom one 5.5 s later "
                           "and 2.4 m away. It’s night, so the stairs and handrail went to 10 % and the Kitchen LED "
                           "to 40 % for 3 min.")
+
+
+async def test_deleted_and_imported_again(hass, rw_with_old, hass_ws_client):
+    """Final review I8: an imported automation deleted can be imported again from its old one."""
+    a = stair_automation(rw_with_old)
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": "roomwise/automation/delete", "automation_id": a.id})
+    r = await ws.receive_json(timeout=5)
+    assert r["result"] == {"ok": True, "ids": []} and a.id not in rw_with_old.config.automations
+    assert await rw_with_old.coordinator.async_import_old() == []   # not again by itself
+    await ws.send_json_auto_id({"type": "roomwise/automation/delete", "automation_id": "nope", "import_again": True})
+    assert (await ws.receive_json(timeout=5))["success"] is False
+    # deleting with import_again: it comes back, switched off, replacing the old one
+    await rw_with_old.coordinator.async_import_again(a)
+    again = stair_automation(rw_with_old)
+    assert again.replaces == a.replaces and not again.enabled

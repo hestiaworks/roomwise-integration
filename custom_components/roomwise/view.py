@@ -292,9 +292,10 @@ _HANDLERS = {"direction": _direction, "fan_rule": _fan, "presence_light": _prese
 
 # --- the card -----------------------------------------------------------------------------
 
-def _last_ran(co, a: Automation, now: datetime, tz) -> tuple[str, int]:
-    """("Last ran 01:09" | "", the key entries today)."""
-    entries = co.history.entries(now - timedelta(days=14), now + timedelta(days=1), a.id)
+def _last_ran(co, a: Automation, now: datetime, tz, entries=None) -> tuple[str, int]:
+    """("Last ran 01:09" | "", the key entries today). `entries`: its own, when the caller has them."""
+    if entries is None:
+        entries = co.history.entries(now - timedelta(days=14), now + timedelta(days=1), a.id)
     if not entries:
         return "", 0
     last = max(entries, key=lambda e: e.at)
@@ -358,13 +359,13 @@ def _broken_card(a: Automation) -> dict:
             "foot": "Can’t run as set up"}
 
 
-def _card(co, a: Automation, rows, run, ctx, now: datetime) -> tuple[dict, dict]:
+def _card(co, a: Automation, rows, run, ctx, now: datetime, entries=None) -> tuple[dict, dict]:
     h = co.config.house
     form = recipes.effective_form(a, h)
     names = names_for(co, ctx, rows)
     old = a.replaces[0].name if a.replaces else ""
     line = _line(a, form, rows, names)
-    ran, today_n = _last_ran(co, a, now, ctx.tz)
+    ran, today_n = _last_ran(co, a, now, ctx.tz, entries)
     card = {**_bare_card(a), "line": line}
     live: dict[str, Any] = {"running": False, "held": False, "state": None, "word": None, "dot": "on", "extra": {}}
     if a.enabled:
@@ -503,13 +504,16 @@ def build_data(co, now: datetime) -> dict:
     rooms: dict[str, dict] = {}
     now_rows: list[dict] = []
     relations: list[dict] = []
+    by_automation: dict[str, list] = {}  # the 14 days read once, not once per automation
+    for e in co.history.entries(now - timedelta(days=14), now + timedelta(days=1)):
+        by_automation.setdefault(e.automation_id, []).append(e)
     for a in autos:
         room = co.area_name(a)
         g = rooms.setdefault(room, {"room": room, "state": "", "cards": [], "_words": [], "_idle": []})
         try:  # each on its own: one that can't be drawn gets an error line, the others are drawn
             actx = co.ctx(now, a)
             rows = co.rows_of(a)
-            card, live = _card(co, a, rows, runs.get(a.id), actx, now)
+            card, live = _card(co, a, rows, runs.get(a.id), actx, now, by_automation.get(a.id, []))
             lane = _lane(a, recipes.effective_form(a, co.config.house), names_for(co, actx, rows), room,
                          co.config.house, rows) if a.enabled else None
         except Exception:  # noqa: BLE001
@@ -525,7 +529,7 @@ def build_data(co, now: datetime) -> dict:
         if lane:
             relations.append(lane)
     areas = []
-    for room, g in sorted(rooms.items(), key=lambda kv: kv[0] == "House"):
+    for room, g in sorted(rooms.items(), key=lambda kv: (kv[0] == "House", kv[0].casefold())):
         # what is happening; else how the room is at rest ("dark · nobody"); the House is about no room
         words, idle = g.pop("_words"), g.pop("_idle")
         g["state"] = " · ".join(words or idle[:1]) or ("not about a room" if room == "House" else "")
