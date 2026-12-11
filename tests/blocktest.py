@@ -153,7 +153,9 @@ def _block_run(r: Run, feeds, period: str, house: HouseSettings) -> None:
         if f.inp.entity and f.inp.new is not None:
             states[f.inp.entity] = f.inp.new
         if f.inp.kind == "timer":
-            r.timers.pop(f.inp.timer, None)
+            if f.inp.timer not in r.timers:
+                continue  # never armed or cancelled: the engine drops it too
+            del r.timers[f.inp.timer]
         r.ctx = _ctx(f.at, period, states, house)
         res = r.subject.step(r.settings, r.memory, f.inp, r.ctx)
         r.memory = dict(res.memory)

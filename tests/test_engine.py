@@ -15,7 +15,7 @@ from custom_components.roomwise.engine import EngineInput, RunState, handle, nex
 from custom_components.roomwise.house import HouseSettings
 from custom_components.roomwise.model import Action, Automation, Condition, Row, Trigger
 
-from .blocktest import T0, cmds, live, memory, off, on, outcomes, run, s, sensor_on, timer, timers
+from .blocktest import T0, cmds, live, memory, off, on, outcomes, run, s, sensor_off, sensor_on, timer, timers
 
 
 class Echo:
@@ -42,6 +42,8 @@ class Echo:
         if inp.kind == "timer" and inp.timer == "late":
             data = {"period": memory["period"]} if "period" in memory else {}
             return Result(mem, outcomes=(Outcome("late", data),))
+        if inp.kind == "state" and settings.get("cancel_on_state"):
+            return Result(mem, cancel=("late",))
         return Result(mem)
 
     def live(self, settings, memory, ctx):
@@ -177,6 +179,17 @@ def test_harness_timers_outcomes_memory_live():
     r = run(ECHO_BLOCK, [sensor_on(T0), timer("late", T0 + s(30))])
     assert timers(r) == {} and outcomes(r) == ["go", "late"] and memory(r)["seen"] == ["trigger", "timer"]
     assert live(r)["live"] == "2 seen"
+
+
+def test_harness_block_mode_skips_a_cancelled_timer():
+    r = run(ECHO_BLOCK, [sensor_on(T0), sensor_off(T0 + s(5)), timer("late", T0 + s(30))],
+            settings={"cancel_on_state": True})
+    assert memory(r)["seen"] == ["trigger", "state"] and outcomes(r) == ["go"] and timers(r) == {}
+
+
+def test_harness_block_mode_skips_a_timer_never_armed():
+    r = run(ECHO_BLOCK, [timer("late", T0)])
+    assert memory(r) == {} and outcomes(r) == []
 
 
 def test_harness_runs_an_automation_through_the_engine():
