@@ -5,11 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
 from .coordinator import RoomwiseCoordinator
 from .store import ConfigStore, HistoryStore, RuntimeStore
+
+PLATFORMS = [Platform.COVER]  # the gentle cover of each Gentle curtains automation
 
 
 @dataclass
@@ -36,7 +39,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = Runtime(entry, config, runtime, history, coordinator)
     try:
         await coordinator.async_import_old()  # at first setup and every start; new ones come in switched off
+        await coordinator.async_import_gentle()  # the gentle_cover rooms, the same way
         await coordinator.async_start()
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         # Wall switches: MQTT is waited for in the background, never holding up setup (or a motion light)
         entry.async_create_background_task(hass, coordinator.async_hear_buttons(), "roomwise mqtt")
     except BaseException:
@@ -48,7 +53,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     rt: Runtime | None = hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
     if rt is not None:
         await rt.coordinator.async_stop()
-    return True
+    return unloaded

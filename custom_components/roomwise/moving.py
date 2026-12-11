@@ -5,7 +5,11 @@ once each old one is seen off does the Roomwise one go on; anything failing leav
 Switching it off lets go of its lights (turning nothing off) and, if asked, turns the old
 ones back on. An old one turned on again while its replacement is on pauses the replacement.
 
-Each `Replaced.kind` is one entry in `KINDS` (`"gentle_cover"` arrives with Task 27).
+Each `Replaced.kind` is one entry in `KINDS`: an HA automation (on / off), or a room of the
+`gentle_cover` module (its config entry enabled / disabled; Roomwise never removes it).
+
+With several old ones, switching on is all or nothing: if one can't be turned off, those already
+turned off are turned back on, and all are checked again right before Roomwise goes on.
 """
 
 from __future__ import annotations
@@ -15,9 +19,16 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+    ConfigEntryDisabler,
+)
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Context, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
 from .activity import Entry
@@ -63,8 +74,24 @@ async def _automation_turn(hass: HomeAssistant, coordinator: RoomwiseCoordinator
                                    blocking=True, context=context)
 
 
+def _entry_is_on(hass: HomeAssistant, r: Replaced) -> bool:
+    entry = hass.config_entries.async_get_entry(r.id)
+    return entry is not None and entry.disabled_by is None  # removed: nothing to turn off
+
+
+async def _entry_turn(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Automation,
+                      r: Replaced, on: bool) -> None:
+    """A gentle_cover room disabled (its curtains stop moving: the entry unloads) or enabled again."""
+    if hass.config_entries.async_get_entry(r.id) is None:
+        return
+    await hass.config_entries.async_set_disabled_by(r.id, None if on else ConfigEntryDisabler.USER)
+
+
+GENTLE_COVER = "gentle_cover"
+
 KINDS: dict[str, _Kind] = {
     "automation": _Kind(_automation_is_on, _automation_turn),
+    GENTLE_COVER: _Kind(_entry_is_on, _entry_turn),
 }
 
 
@@ -96,29 +123,54 @@ async def async_enable(hass: HomeAssistant, coordinator: RoomwiseCoordinator, au
         raise HomeAssistantError(OLD_CYCLING)
     if on and not turn_old_off:
         raise OldStillOn([r.name for r, _ in on])
-    for r, k in on:
-        await k.turn(hass, coordinator, a, r, False)
-        if k.is_on(hass, r):
-            raise HomeAssistantError(f"‘{r.name}’ is still on, so {a.name} stays off")
-        _LOGGER.info("%s: turned the old ‘%s’ off", a.name, r.name)
-    # again now the old ones are off: one may have started a cycle in between, ended by the turn-off
-    cycling = cycling or recovery.old_cycling(
-        a, lambda e: (s.state if (s := hass.states.get(e)) is not None else None))
-    if cycling:
-        # the old one stopped mid-cycle: the plug may be off, so Roomwise takes over
-        await coordinator.async_seed_memory(automation_id, recovery.BLOCK, {"in_progress": True})
+    turned: list[tuple[Replaced, _Kind]] = []
+    try:
+        for r, k in on:
+            await k.turn(hass, coordinator, a, r, False)
+            if k.is_on(hass, r):
+                raise HomeAssistantError(f"‘{r.name}’ is still on, so {a.name} stays off")
+            turned.append((r, k))
+            _LOGGER.info("%s: turned the old ‘%s’ off", a.name, r.name)
+        # again now the old ones are off: one may have started a cycle in between, ended by the turn-off
+        cycling = cycling or recovery.old_cycling(
+            a, lambda e: (s.state if (s := hass.states.get(e)) is not None else None))
+        if cycling:
+            # the old one stopped mid-cycle: the plug may be off, so Roomwise takes over
+            await coordinator.async_seed_memory(automation_id, recovery.BLOCK, {"in_progress": True})
+        # every old one, right before going on: one may have been turned on again meanwhile
+        if again := [r for r, k in olds if k.is_on(hass, r)]:
+            raise HomeAssistantError(f"‘{again[0].name}’ is on again, so {a.name} stays off")
+    except Exception:
+        await _back_on(hass, coordinator, a, turned)
+        raise
     await coordinator.async_switch_on(automation_id)
+
+
+async def _back_on(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Automation,
+                   turned: list[tuple[Replaced, _Kind]]) -> None:
+    """Switching on failed part way: the old ones it had turned off go back on (each tried)."""
+    for r, k in reversed(turned):
+        try:
+            await k.turn(hass, coordinator, a, r, True)
+        except Exception:  # noqa: BLE001 - the first failure is the one raised
+            _LOGGER.exception("%s: could not turn the old ‘%s’ back on", a.name, r.name)
 
 
 async def async_disable(hass: HomeAssistant, coordinator: RoomwiseCoordinator, automation_id: str,
                         turn_old_on: bool) -> None:
     """Switch off: its lights are let go (nothing is turned off); then, if asked, the old ones on."""
     a = _automation(coordinator, automation_id)
+    olds = [(r, _kind(r)) for r in a.replaces] if turn_old_on else []  # a kind it can't turn on: refused first
     await coordinator.async_switch_off(automation_id)
-    if not turn_old_on:
-        return
-    for r in a.replaces:
-        await _kind(r).turn(hass, coordinator, a, r, True)
+    failed: list[Exception] = []
+    for r, k in olds:
+        try:
+            await k.turn(hass, coordinator, a, r, True)
+        except Exception as err:  # noqa: BLE001 - every old one is tried; the first failure is raised
+            _LOGGER.warning("%s: could not turn the old ‘%s’ on: %s", a.name, r.name, err)
+            failed.append(err)
+    if failed:
+        raise failed[0]
 
 
 # --- The old one turned on again ---------------------------------------------------------
@@ -158,7 +210,8 @@ async def async_check_old(hass: HomeAssistant, coordinator: RoomwiseCoordinator)
 
 
 def watch_old(hass: HomeAssistant, coordinator: RoomwiseCoordinator) -> Callable[[], None]:
-    """Listens for old automations turning on; returns the unsubscribe."""
+    """Listens for old automations turning on and gentle_cover rooms enabled again; returns the
+    unsubscribe."""
 
     @callback
     def _is_automation(data: EventStateChangedData) -> bool:
@@ -172,4 +225,20 @@ def watch_old(hass: HomeAssistant, coordinator: RoomwiseCoordinator) -> Callable
         for a, r in _replacing(coordinator, "automation", event.data["entity_id"]):
             hass.async_create_task(_pause(coordinator, a, r))
 
-    return hass.bus.async_listen(EVENT_STATE_CHANGED, _changed, event_filter=_is_automation)
+    @callback
+    def _entry_changed(change: ConfigEntryChange, entry: ConfigEntry) -> None:
+        # any change of an enabled room (its reload after enabling sends several) while its
+        # replacement is on: the two would both move the curtains
+        if entry.domain != GENTLE_COVER or entry.disabled_by is not None or change is ConfigEntryChange.REMOVED:
+            return
+        for a, r in _replacing(coordinator, GENTLE_COVER, entry.entry_id):
+            hass.async_create_task(_pause(coordinator, a, r))
+
+    unsubs = (hass.bus.async_listen(EVENT_STATE_CHANGED, _changed, event_filter=_is_automation),
+              async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, _entry_changed))
+
+    def unsubscribe() -> None:
+        for unsub in unsubs:
+            unsub()
+
+    return unsubscribe

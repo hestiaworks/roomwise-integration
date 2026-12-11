@@ -19,8 +19,17 @@ held it is told (`by_hand=True`). Log lines become Activity entries; a run that
 acted without a line of its own gets one per command. At start, timers and timed
 actions that came due while Home Assistant was down fire first, in due order and
 marked late, then every automation gets `start`. Before that (every setup),
-`async_import_old` reads `automations.yaml` and adds what it recognises, switched off.
+`async_import_old` reads `automations.yaml` and adds what it recognises, switched off, and
+`async_import_gentle` does the same for the rooms of the `gentle_cover` module.
 While running, `moving.watch_old` pauses an automation whose old one is turned on again.
+
+Gentle moves: a `set_cover_position` step goes out as one call for the curtains sharing it, and
+one that fails ends the move. Every cover command not sent by the moving automation itself
+(`mover.watch_commands`) is told to it, and a curtain's new position is passed on even when its
+state stays the same (attribute-only changes reach only automations moving that curtain). A
+`gentle` action in any automation is an ask to the switched-on Gentle move that drives those
+curtains; the gentle cover entity asks through `async_ask`. A newer move of a curtain stops an
+older one elsewhere (`RoomMoves`).
 
 Wall-switch presses (`press`, from `zigbee.ButtonIntake`) skip the lock and the queue of
 `async_run`: the engine runs inside the MQTT callback and the first command's service call
@@ -68,6 +77,9 @@ from .blocks.recovery import TRIES as PLUG_TRIES
 from .blocks.recovery import TRY_EVERY as PLUG_EVERY
 from .blocks.base import Command, Ctx, Link, LogLine, Reading
 from .engine import EngineInput, RunState
+from .gentle import block as gentle
+from .gentle import mover
+from .gentle.room_moves import RoomMoves
 from .holds import HoldBook
 from .importer import Imported
 from .house import HouseSettings, resolve
@@ -161,10 +173,12 @@ def _start_words(start: Start) -> str:
 
 _DID = {"light_on": "turned on", "turn_on": "turned on", "light_off": "turned off",
         "turn_off": "turned off", "toggle": "toggled", "select": "set", "notify": "notified",
-        "addon_restart": "restarted", "service": "called", "gentle": "moved"}
+        "addon_restart": "restarted", "service": "called", "gentle": "moved",
+        gentle.SET_POSITION: "moved"}
 _VERB = {"light_on": ("turn", "on"), "turn_on": ("turn", "on"), "light_off": ("turn", "off"),
          "turn_off": ("turn", "off"), "toggle": ("toggle", ""), "select": ("set", ""),
-         "addon_restart": ("restart", ""), "service": ("call", ""), "gentle": ("move", "")}
+         "addon_restart": ("restart", ""), "service": ("call", ""), "gentle": ("move", ""),
+         gentle.SET_POSITION: ("move", "")}
 
 
 class RoomwiseCoordinator:
@@ -206,6 +220,9 @@ class RoomwiseCoordinator:
         self._pressed_on: dict[str, frozenset[str]] = {}  # action topic → the same, for switches by topic
         self._fifo: dict[str, deque[_Job]] = {}
         self._busy: set[str] = set()  # automations whose FIFO has a command out
+        self.room_moves = RoomMoves()  # the gentle moves in flight, by (automation id, row id)
+        self._gentle_watch: dict[str, frozenset[tuple[str, str]]] = {}  # curtain → (automation, row) moving it
+        self._cover_unsub: Callable[[], None] | None = None
 
     @property
     def holds(self) -> HoldBook:
@@ -223,6 +240,7 @@ class RoomwiseCoordinator:
         self._stop_unsub = self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._on_ha_stop)
         self._arm_period()
         self._old_unsub = moving.watch_old(self.hass, self)
+        self._cover_unsub = mover.watch_commands(self.hass, self._cover_command)
         # Everything that came due while Home Assistant was down fires first, late, in one
         # due order across automations; no timer is armed until it is done, or an overdue
         # timer could fire on its own mid catch-up, not marked late. Before that, an automation
@@ -259,7 +277,7 @@ class RoomwiseCoordinator:
 
     def _unsubscribe(self) -> None:
         for name in ("_watch_unsub", "_timer_unsub", "_period_unsub", "_stop_unsub", "_old_unsub",
-                     "_ha_start_unsub", "_time_unsub"):
+                     "_ha_start_unsub", "_time_unsub", "_cover_unsub"):
             unsub = getattr(self, name)
             if unsub is not None:
                 unsub()
@@ -384,6 +402,41 @@ class RoomwiseCoordinator:
             await self.runtime.async_save_now()
         return found
 
+    async def async_import_gentle(self) -> list[Imported]:
+        """The `gentle_cover` module's rooms (read only: their entries are left as they are).
+
+        At every start the rooms are read again into `ConfigStore.gentle_rooms`; a room not seen
+        before becomes a Gentle curtains automation, switched off, replacing its entry."""
+        try:
+            entries = [{"entry_id": e.entry_id, "title": e.title, "data": dict(e.data), "options": dict(e.options)}
+                       for e in self.hass.config_entries.async_entries(importer.GENTLE_COVER)]
+            rooms = importer.gentle_rooms(entries, self._room_area)
+            replaced = {r.id for a in self.config.automations.values() for r in a.replaces
+                        if r.kind == importer.GENTLE_COVER}
+            new = [e for e in entries if e["entry_id"] not in self.config.imported and e["entry_id"] not in replaced]
+            found = importer.gentle_cover_imports(new, self._room_area)
+        except Exception:  # noqa: BLE001 - a room Roomwise can't read must never stop Roomwise
+            _LOGGER.exception("Could not read the gentle_cover rooms; nothing imported")
+            return []
+        changed = rooms != self.config.gentle_rooms
+        self.config.gentle_rooms = rooms
+        for imp in found:
+            a = imp.automation
+            aid, n = a.id, 2
+            while aid in self.config.automations:
+                aid, n = f"{a.id}_{n}", n + 1
+            self.config.automations[aid] = replace(a, id=aid)
+            self.config.imported.add(imp.ha_id)
+            _LOGGER.info("Imported %s as %s (switched off)", imp.alias, aid)
+        if found or changed:
+            await self.config.async_save()
+        return found
+
+    def _room_area(self, title: str, covers: list[str]) -> str | None:
+        """A gentle_cover room's area: the area of its name, else the one its curtains are in."""
+        area = ar.async_get(self.hass).async_get_area_by_name(title) if title else None
+        return area.id if area is not None else self._area_of(covers)
+
     def _automation_entities(self) -> dict[str, str]:
         """Old automation id (the registry's unique id) → its entity id."""
         reg = er.async_get(self.hass)
@@ -488,6 +541,7 @@ class RoomwiseCoordinator:
         eff = hook(a, self.rows_of(a), before, self._ctx(now, resolve(self.config.house, a.overrides),
                                                           self.area_name(a)))
         self.runtime.runs[a.id] = eff.run
+        self._follow_moves(a, before, eff.run)
         if _cycle_changed(before, eff.run):
             await self.runtime.async_save_now()
         lines, did = list(eff.log), []
@@ -689,6 +743,13 @@ class RoomwiseCoordinator:
         self._pressed_on = {t: frozenset(ids) for t, ids in pressed_on.items()}
         self._hear_topics()
         self._arm_times()
+        gentle_watch: dict[str, set[tuple[str, str]]] = {}
+        for aid, a in self.config.automations.items():
+            if a.enabled:
+                for row in _gentle_rows(self.rows_of(a)):
+                    for cover in gentle.covers_of(row.settings):
+                        gentle_watch.setdefault(cover, set()).add((aid, row.id))
+        self._gentle_watch = {c: frozenset(owners) for c, owners in gentle_watch.items()}
         wanted = frozenset().union(*self._watched_by.values(), self.holds.to_dict())
         if wanted == self._watching or self._stopped:
             return
@@ -703,8 +764,15 @@ class RoomwiseCoordinator:
     def _changed(self, event: Event) -> None:
         eid = event.data["entity_id"]
         old, new = event.data.get("old_state"), event.data.get("new_state")
-        if new is None or (old is not None and old.state == new.state):
-            return  # removed, or only its attributes changed
+        if new is None:
+            return  # removed
+        if old is not None and old.state == new.state:
+            # only its attributes changed: a curtain's new position, for the moves driving it
+            if old.attributes.get("current_position") != new.attributes.get("current_position"):
+                for aid in sorted(self._moving(eid)):
+                    self._spawn(self.async_run(aid, EngineInput("state", entity=eid, old=_reading(old),
+                                                                new=_reading(new))))
+            return
         c = new.context
         hand = by_hand(classify(c.id, c.parent_id, c.user_id, self.own))
         r_old, r_new = _reading(old), _reading(new)
@@ -793,6 +861,7 @@ class RoomwiseCoordinator:
             eff = engine.handle(a, self.rows_of(a), before, inp, self._ctx(now, resolve(self.config.house, a.overrides),
                                                                   self.area_name(a)))
             self.runtime.runs[automation_id] = eff.run
+            self._follow_moves(a, before, eff.run)
             if _cycle_changed(before, eff.run):
                 # a power-cycle starts or ends: on disk before the plug is switched, so a restart
                 # in between always knows to turn it back on
@@ -824,6 +893,10 @@ class RoomwiseCoordinator:
                        did: list[LogLine]) -> list[LogLine]:
         """One command through the holds, then to Home Assistant. Returns the lines it says."""
         act = cmd.action
+        if act.kind == "gentle":
+            lines, said = self._ask_gentle(a, cmd, now)
+            did += said
+            return lines
         targets = list(act.targets)
         lines: list[LogLine] = []
         if act.kind in _OFF:
@@ -853,6 +926,9 @@ class RoomwiseCoordinator:
             await self._call(a, act, pressed)
         except Exception as err:  # noqa: BLE001 - any failure is reported, never raised into the run
             lines.append(self._failure(a, act.kind, targets, err, now))
+            if act.kind == gentle.SET_POSITION:
+                # as gentle_cover did: a step that didn't go out ends the move there
+                self._spawn(self.async_run(a.id, mover.stopped(targets[0], "A step failed")))
             return lines
         for t in targets:
             self.failed.pop(t, None)
@@ -860,6 +936,79 @@ class RoomwiseCoordinator:
         what = f"{names} {_DID.get(act.kind, 'done')}"
         did.append(LogLine(now, what, cmd.why, f"{what}.", (Link("light", names, _DID.get(act.kind, "")),), key=False))
         return lines
+
+    # ---- gentle moves ------------------------------------------------------------------
+
+    async def async_ask(self, automation_id: str, data: Mapping[str, Any], entity: str | None = None) -> None:
+        """Ask an automation's Gentle move (through its `cover_asked` trigger): `{to, tilt?}` or
+        `{stop: why}`. `entity`: the gentle cover asked, if any."""
+        await self.async_run(automation_id, EngineInput("state", entity=entity, data=dict(data)))
+
+    def _ask_gentle(self, a: Automation, cmd: Command, now: datetime) -> tuple[list[LogLine], list[LogLine]]:
+        """A `gentle` action: each of its curtains is asked of the switched-on Gentle move that
+        drives it (in its own run, never this one's: it may be this automation). Curtains no such
+        move drives are a failure. Returns (lines said, what was done)."""
+        act = cmd.action
+        movers: dict[str, list[str]] = {}
+        taken: set[str] = set()
+        for aid, b in sorted(self.config.automations.items()):
+            if not b.enabled:
+                continue
+            for row in _gentle_rows(self.rows_of(b)):
+                for cover in gentle.covers_of(row.settings):
+                    if cover in act.targets and cover not in taken:
+                        taken.add(cover)
+                        movers.setdefault(aid, []).append(cover)
+        for aid, covers in movers.items():
+            ask = gentle.asked(replace(act, targets=tuple(c for c in act.targets if c in covers)))
+            self._spawn(self.async_run(aid, EngineInput("state", data=dict(ask.data))))
+        lines: list[LogLine] = []
+        left = [t for t in act.targets if t not in taken]
+        if left:
+            lines.append(self._failure(a, act.kind, left, HomeAssistantError(
+                "no Gentle curtains automation that is on moves it"), now))
+        said: list[LogLine] = []
+        if moved := [t for t in act.targets if t in taken]:
+            names = _and([self._name(t) for t in moved])
+            what = f"{names} asked to move gently"
+            said.append(LogLine(now, what, cmd.why, f"{what}.", (Link("light", names, "gentle"),), key=False))
+        return lines, said
+
+    def _moving(self, cover: str) -> set[str]:
+        """The automations whose gentle move in flight drives this curtain."""
+        out: set[str] = set()
+        for aid, row_id in self._gentle_watch.get(cover, ()):
+            mem = self.runtime.runs.get(aid, RunState.empty()).memory.get(row_id) or {}
+            if cover in gentle.moving_covers(mem):
+                out.add(aid)
+        return out
+
+    @callback
+    def _cover_command(self, targets: set[str] | None, service: str, context: Context) -> None:
+        """A cover service call: each move it reaches that didn't send it is told (it steps aside)."""
+        if self._stopped:
+            return
+        sender = self.own.owner(context.id)
+        for cover in sorted(self._gentle_watch):
+            if targets is not None and cover not in targets:
+                continue
+            for aid in sorted(self._moving(cover)):
+                if aid != sender:
+                    self._spawn(self.async_run(aid, mover.commanded(cover, service)))
+
+    def _follow_moves(self, a: Automation, before: RunState, after: RunState) -> None:
+        """`RoomMoves` kept in step with this run's gentle moves: one that began stops any older
+        move of its curtains elsewhere."""
+        for row in _gentle_rows(self.rows_of(a)):
+            mem = after.memory.get(row.id) or {}
+            gentle.follow(self.room_moves, (a.id, row.id), before.memory.get(row.id) or {}, mem,
+                          self._canceller(a.id, sorted(gentle.moving_covers(mem))))
+
+    def _canceller(self, aid: str, covers: list[str]) -> Callable[[], None]:
+        def cancel() -> None:
+            if covers and not self._stopped:
+                self._spawn(self.async_run(aid, mover.stopped(covers[0], "A newer gentle move took the curtains")))
+        return cancel
 
     def _failure(self, a: Automation, kind: str, targets: list[str], err: Exception, now: datetime) -> LogLine:
         """A call that failed: logged, remembered in `failed`, and the key line Activity shows."""
@@ -1044,6 +1193,9 @@ class RoomwiseCoordinator:
         if act.kind in _OFF:
             for t in act.targets:
                 self._drop(t)
+        if act.kind == "gentle":
+            asked, said = self._ask_gentle(a, cmd, now)
+            return [], lines + asked + said
         if act.kind == "notify":
             return [_Send("notify", "", {}, "", act)], lines
         what = f"{_and([self._name(t) for t in act.targets])} {_DID.get(act.kind, 'done')}" if act.targets else ""
@@ -1181,6 +1333,10 @@ def _dimmable(entity_id: str, state: State | None) -> bool:
     return any(m != "onoff" for m in modes)
 
 
+def _gentle_rows(rows) -> list[Row]:
+    return [r for r in rows if r.kind == "block" and r.block == gentle.GENTLE_MOVE.kind]
+
+
 def _button_switches(rows) -> set[tuple[str | None, str | None]]:
     """(device id, action topic) of each switch a `button` trigger in the rows listens to. A press is
     routed by either: the topic still works before Zigbee2MQTT has announced the device."""
@@ -1258,5 +1414,7 @@ def _services(act: Action) -> list[tuple[str, str, dict]]:
         if ids:
             data["entity_id"] = ids
         return [(domain, service, data)]
-    _LOGGER.debug("No service for a %s action yet", act.kind)  # "gentle" arrives with Task 26
+    if act.kind == gentle.SET_POSITION:
+        return mover.services(act)
+    _LOGGER.debug("No service for a %s action", act.kind)
     return []

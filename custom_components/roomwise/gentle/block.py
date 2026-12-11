@@ -7,6 +7,9 @@ sharing a step get it in one command, so they stay together. Normal-variant curt
 target at once; asked by tilt (`tilt`: true, when `tilt_gentle` allows it) they move gently too.
 A new ask replaces the move. When the last step is sent the outcome is `done`.
 
+It is asked through a `cover_asked` trigger (`matches`): the gentle cover entity and the `gentle`
+action send data with `to`, or `stop` (the move ends where it is; nothing more is sent).
+
 It steps aside (outcome `stepped_aside`) when someone else commands one of its moving curtains —
 a `state` input carrying `data[COMMANDED]`, which the HA half (`mover.py`) sends for every cover
 command not sent by this automation — or when a curtain settles more than `SETTLE_TOLERANCE` off
@@ -20,7 +23,8 @@ move would have ended (plus one `every_s`), the move is dropped: nothing is sent
 Settings: `{covers: [{entity, variant: "gentle"|"normal"}], open_min, open_curve, close_min,
 close_curve, every_s, min_step, tilt_gentle, scale}` (a curve is a preset name or its points).
 Asking: data `{to, tilt?, covers?: [entity ids] (only these), room_scale?: a position in the
-room's scale}`; positions are otherwise 100 = open.
+room's scale}`; positions are otherwise 100 = open. `{stop: why}` ends a move — as an ask, or on a
+`state` input for one of its curtains (the HA half: a step failed, a newer move took the curtain).
 Memory while moving: `{"plan": [[t, pos, [entities]]], "started": iso, "target": int,
 "direction": "open"|"close", "sent": int (steps sent), "at": {entity: [sent pos, pos before,
 iso]}}`; `{}` when still.
@@ -35,7 +39,7 @@ from typing import Any
 from ..blocks import register
 from ..blocks.base import Command, Ctx, Input, Link, LogLine, Outcome, Reading, Result, Timer
 from ..blocks.pause import hhmm, name_of
-from ..model import Action
+from ..model import Action, Trigger
 from .curve import CLOSE, OPEN, PRESETS, Curve
 from .options import SCALE_OPEN_IS_100, from_room_scale, to_room_scale
 from .planner import off_course, plan
@@ -47,6 +51,8 @@ SETTLE_TOLERANCE = 10
 SETTLE_GRACE_S = 30.0
 
 COMMANDED = "commanded"  # an input's data key: the cover service someone else called
+STOP = "stop"  # an input's data key: the move is to end here, and why ("Asked to stop")
+ASK_KEYS = ("to", STOP)  # what makes an input an ask (the `cover_asked` trigger)
 NEXT = "next"
 SET_POSITION = "set_cover_position"
 GENTLE, NORMAL = "gentle", "normal"
@@ -68,6 +74,11 @@ DEFAULTS: Mapping[str, Any] = {
 def _get(settings: Mapping, key: str) -> Any:
     v = settings.get(key)
     return DEFAULTS[key] if v is None else v
+
+
+def covers_of(settings: Mapping) -> list[str]:
+    """The curtains a Gentle move drives, in the settings' order."""
+    return [e for e, _ in _covers(settings)]
 
 
 def _covers(settings: Mapping) -> list[tuple[str, str]]:
@@ -160,8 +171,15 @@ class GentleMove:
     def watches(self, settings: Mapping) -> frozenset[str]:
         return frozenset(e for e, _ in _covers(settings))
 
+    def matches(self, settings: Mapping, memory: Mapping, trigger: Trigger, inp: Input, ctx: Ctx) -> bool:
+        """A `cover_asked` trigger fires on an ask (the gentle cover entity, or a `gentle` action):
+        an input carrying `to` or `stop`."""
+        return trigger.kind == "cover_asked" and any(k in inp.data for k in ASK_KEYS)
+
     def step(self, settings: Mapping, memory: Mapping, inp: Input, ctx: Ctx) -> Result:
         mem = dict(memory)
+        if inp.kind == "trigger" and inp.data.get(STOP):
+            return self._aside(mem, ctx, str(inp.data[STOP])) if moving(mem) else Result(mem)
         if inp.kind == "trigger" and "to" in inp.data:
             return self._ask(settings, mem, inp.data, ctx)
         if not moving(mem):
@@ -171,6 +189,8 @@ class GentleMove:
                 return _dropped(ctx, "Home Assistant was down past its end")
             return self._advance(mem, ctx)
         if inp.kind == "state" and inp.entity in _moving_covers(mem):
+            if inp.data.get(STOP):  # the HA half: a step failed, or a newer move took the curtain
+                return self._aside(mem, ctx, str(inp.data[STOP]))
             if inp.data.get(COMMANDED):
                 return self._aside(mem, ctx, f"{name_of(ctx, inp.entity)} was moved by someone else")
             return self._settled(mem, inp.entity, inp.new, ctx)
@@ -321,8 +341,12 @@ def _dropped(ctx: Ctx, why: str) -> Result:
     return Result({}, cancel=(NEXT,), log=(line,))
 
 
-def _moving_covers(mem: Mapping) -> set[str]:
+def moving_covers(mem: Mapping) -> set[str]:
+    """The curtains a move in flight drives (none when still)."""
     return {e for step in mem.get("plan") or () for e in step[2]}
+
+
+_moving_covers = moving_covers
 
 
 GENTLE_MOVE = register(GentleMove())

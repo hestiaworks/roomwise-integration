@@ -20,7 +20,7 @@ from homeassistant.helpers.target import TargetSelection, async_extract_referenc
 
 from ..engine import EngineInput
 from ..model import Action
-from .block import COMMANDED, SET_POSITION
+from .block import COMMANDED, SET_POSITION, STOP
 
 COVER = "cover"
 
@@ -77,3 +77,9 @@ def watch_commands(
 def commanded(entity_id: str, service: str, by_hand: bool = True) -> EngineInput:
     """What the automation moving `entity_id` is told when someone else commands it."""
     return EngineInput("state", entity=entity_id, by_hand=by_hand, data={COMMANDED: service})
+
+
+def stopped(entity_id: str, why: str) -> EngineInput:
+    """What the automation moving `entity_id` is told when its move must end there (a step
+    failed, a newer gentle move took the curtain): it stops, saying `why`."""
+    return EngineInput("state", entity=entity_id, data={STOP: why})

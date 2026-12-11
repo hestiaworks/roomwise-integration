@@ -132,7 +132,7 @@ async def test_old_that_does_not_go_off_leaves_new_off(hass, rw):
 
 
 async def test_a_kind_not_built_yet_is_refused(hass, rw):
-    a = replace(rw.config.automations[PANTRY], replaces=(Replaced("gentle_cover", "entry1", "Gentle Cover · Pantry"),))
+    a = replace(rw.config.automations[PANTRY], replaces=(Replaced("something_else", "x1", "Something · Pantry"),))
     await rw.coordinator.async_put_automation(a)
     with pytest.raises(HomeAssistantError):
         await async_enable(hass, rw.coordinator, PANTRY, turn_old_off=True)

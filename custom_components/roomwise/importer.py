@@ -10,6 +10,9 @@ are left alone.
 The owner's old attempt at the stairs, the motion light "Staircase Down Light" (with
 distance ranges), becomes a Staircase: its sensor the bottom, the hallway sensor the top.
 Every other motion light, with ranges or not, stays a Motion light.
+
+Each room of the `gentle_cover` module (a config entry: title = the room, options = its curtains
+and curves) becomes a Gentle curtains automation, switched off, that replaces that entry.
 """
 
 from __future__ import annotations
@@ -22,10 +25,12 @@ from typing import Any
 from .blocks.button import CLICKS, label_of
 from .blocks.watchdog import DEFAULTS as WATCHDOG_DEFAULTS
 from .blocks.watchdog import PERSISTENT
+from .gentle.curve import CLOSE, OPEN, PRESETS
 from .house import HouseSettings, diff
 from .model import Automation, Replaced
 from .periods import PERIODS, Start
 from .recipes import new_from_recipe
+from .recipes.gentle_curtains import NAME as GENTLE_NAME
 
 MOTION_BLUEPRINT = "motion_time_based_lights"
 SWITCH_BLUEPRINT = "mqtt_multi_button_switch"
@@ -666,3 +671,81 @@ def import_all(configs: list[dict], entity_of: Mapping[str, str], area_of: Calla
         out.append(Imported(ha_id, entity_id, alias, a, ignored, seed))
     return out
 
+
+
+# --- Gentle curtains, from the gentle_cover module's rooms -----------------------------
+
+GENTLE_COVER = "gentle_cover"
+_GENTLE_KEYS = {"open_duration": "open_min", "close_duration": "close_min", "step_interval": "every_s",
+                "min_step": "min_step", "tilt_gentle": "tilt_gentle", "scale": "scale"}
+
+
+def _points(curve: Any) -> list[tuple[float, float]] | None:
+    try:
+        return [(float(t), float(p)) for t, p in curve]
+    except (TypeError, ValueError):
+        return None
+
+
+def _curve_of(curve: Any, direction: str) -> Any:
+    """A preset's points by its name (as the recipe's form says it); any other curve as its points."""
+    if isinstance(curve, str):
+        return curve if curve in PRESETS[direction] else None
+    points = _points(curve)
+    if points is None:
+        return None
+    for name, preset in PRESETS[direction].items():
+        if _points(preset) == points:
+            return name
+    return [list(p) for p in curve]
+
+
+def gentle_curtains_form(data: Mapping, options: Mapping) -> dict:
+    """A gentle_cover room's settings as the Gentle curtains form. Its gentle curtain's own curtains
+    move gently; the room's normal curtain (full speed) has no counterpart here."""
+    covers = options.get("gentle_covers") or data.get("covers") or []
+    form: dict[str, Any] = {"covers": [{"entity": str(e), "variant": "gentle"} for e in covers]}
+    for old, new in _GENTLE_KEYS.items():
+        if options.get(old) is not None:
+            form[new] = options[old]
+    for direction in (OPEN, CLOSE):
+        curve = _curve_of(options.get(f"{direction}_curve"), direction)
+        if curve is not None:
+            form[f"{direction}_curve"] = curve
+    return form
+
+
+def gentle_rooms(entries: list[Mapping], area_of: Callable[[str, list[str]], str | None]) -> dict[str, str]:
+    """Room (its area id, else the room's name as a slug) → the gentle_cover entry id."""
+    return {_room_key(e, area_of): str(e["entry_id"]) for e in entries}
+
+
+def _room_key(entry: Mapping, area_of: Callable[[str, list[str]], str | None]) -> str:
+    title = str(entry.get("title") or "")
+    return area_of(title, _gentle_covers(entry)) or _slug(title)
+
+
+def _gentle_covers(entry: Mapping) -> list[str]:
+    options, data = entry.get("options") or {}, entry.get("data") or {}
+    return [str(e) for e in options.get("gentle_covers") or data.get("covers") or []]
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_") or "room"
+
+
+def gentle_cover_imports(entries: list[Mapping], area_of: Callable[[str, list[str]], str | None]) -> list[Imported]:
+    """Each gentle_cover room (`{entry_id, title, data, options}`) as a Gentle curtains automation in
+    its area (`area_of(title, curtains)`), switched off, replacing that entry."""
+    out: list[Imported] = []
+    taken: set[str] = set()
+    for entry in entries:
+        entry_id, title = str(entry["entry_id"]), str(entry.get("title") or "")
+        area = area_of(title, _gentle_covers(entry))
+        form = gentle_curtains_form(entry.get("data") or {}, entry.get("options") or {})
+        alias = f"Gentle Cover · {title}"
+        a = new_from_recipe("gentle_curtains", area, form, GENTLE_NAME)
+        a = replace(a, id=f"gentle_curtains_{area or _slug(title)}")
+        a = replace(_unique(a, taken), enabled=False, replaces=(Replaced(GENTLE_COVER, entry_id, alias),))
+        out.append(Imported(entry_id, "", alias, a))
+    return out
