@@ -1,10 +1,8 @@
 """Manual-off pause: a light turned off by hand while someone is seen keeps the
 automation from turning it on again until the room has been empty for N s. Pure module.
 
-The helpers (`start`, `blocks`, `on_clear`) work on a block's memory and are shared
-by the presence light; `ManualOffPause` is the same rule as a block of its own.
-Memory: `{"paused": {"since": iso, "until_clear_s": int, "light": entity}|null,
-"clear_since": iso|null}`.
+The helpers (`start`, `blocks`, `on_clear`) work on a light-owning block's memory:
+`{"paused": {"since": iso, "until_clear_s": int, "light": entity}|null, "clear_since": iso|null}`.
 """
 
 from __future__ import annotations
@@ -13,9 +11,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
-from . import register
-from .base import Ctx, Input, Link, LogLine, Outcome, Result, Timer
-from .gates import present
+from .base import Ctx, Link, LogLine
 
 PAUSE = "pause"
 
@@ -90,63 +86,3 @@ def due(memory: Mapping, clear_since: datetime | None) -> datetime | None:
 def since(memory: Mapping, key: str = "clear_since") -> datetime | None:
     v = memory.get(key)
     return datetime.fromisoformat(v) if v else None
-
-
-# --- The block -------------------------------------------------------------------------
-
-class ManualOffPause:
-    """Settings `{sensors: [..], lights: [..]}`; outcomes `paused` and `over`."""
-
-    kind = "manual_off_pause"
-    outcomes = ("paused", "over")
-
-    start = staticmethod(start)
-    blocks = staticmethod(blocks)
-    on_clear = staticmethod(on_clear)
-
-    def watches(self, settings: Mapping) -> frozenset[str]:
-        return frozenset([*settings.get("sensors", ()), *settings.get("lights", ())])
-
-    def step(self, settings: Mapping, memory: Mapping, inp: Input, ctx: Ctx) -> Result:
-        mem: dict = {"paused": None, "clear_since": None, **memory}
-        sensors = list(settings.get("sensors", ()))
-        anyone = any(present(ctx.states.get(x), ctx.now, ctx.house) for x in sensors)
-        outs: list[Outcome] = []
-        lines: list[LogLine] = []
-        if (inp.kind in ("trigger", "state") and inp.entity in settings.get("lights", ())
-                and inp.new is not None and inp.new.state == "off" and inp.by_hand
-                and ctx.house.pause and anyone and not blocks(mem)):
-            mem = start(mem, ctx.now, inp.entity, ctx.house.pause_s)
-            outs.append(Outcome("paused"))
-            lines.append(started_line(ctx, inp.entity, ctx.house.pause_s))
-        if inp.kind == "timer" and inp.timer == PAUSE and not anyone:
-            paused = mem["paused"]
-            mem, ended = on_clear(mem, ctx.now, since(mem))
-            if ended:
-                outs.append(Outcome("over"))
-                lines.append(over_line(ctx, paused))
-        return _settle(mem, anyone, ctx, outcomes=tuple(outs), log=tuple(lines))
-
-    def live(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Mapping[str, Any]:
-        paused = memory.get("paused")
-        if paused is None:
-            return {"live": "Not paused", "live_sub": ""}
-        at = datetime.fromisoformat(paused["since"])
-        return {"live": f"Left off by hand at {hhmm(ctx, at)}",
-                "live_sub": f"back once empty for {paused['until_clear_s']} s"}
-
-
-def _settle(mem: dict, anyone: bool, ctx: Ctx, **result: Any) -> Result:
-    """Keep `clear_since` and the pause timer in step with who is there."""
-    if anyone:
-        mem["clear_since"] = None
-        return Result(mem, cancel=(PAUSE,), **result)
-    if mem.get("clear_since") is None:
-        mem["clear_since"] = ctx.now.isoformat()
-    at = due(mem, since(mem))
-    if at is None:
-        return Result(mem, cancel=(PAUSE,), **result)
-    return Result(mem, timers=(Timer(PAUSE, at),), **result)
-
-
-register(ManualOffPause())

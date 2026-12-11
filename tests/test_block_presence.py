@@ -4,7 +4,6 @@ from custom_components.roomwise import blocks
 from custom_components.roomwise.blocks import pause
 from custom_components.roomwise.blocks.base import Reading
 from custom_components.roomwise.blocks.gates import present
-from custom_components.roomwise.blocks.pause import ManualOffPause
 from custom_components.roomwise.blocks.presence import PresenceLight
 from custom_components.roomwise.house import HouseSettings
 from custom_components.roomwise.model import Automation, Row, Trigger
@@ -18,7 +17,6 @@ from .blocktest import (
     memory,
     off,
     on,
-    outcomes,
     run,
     s,
     sensor_off,
@@ -168,7 +166,6 @@ def test_room_word_falls_back():
 
 def test_registered():
     assert isinstance(blocks.REGISTRY["presence_light"], PresenceLight)
-    assert isinstance(blocks.REGISTRY["manual_off_pause"], ManualOffPause)
     assert PresenceLight.outcomes == ()
 
 
@@ -185,12 +182,3 @@ def test_pause_helpers():
     mem2, ended = pause.on_clear(mem, T0 + s(60), T0)
     assert ended and not pause.blocks(mem2)
     assert pause.on_clear(mem, T0 + s(600), None) == (mem, False)               # not clear: never ends
-
-
-def test_manual_off_pause_block():
-    settings = {"sensors": [SENSOR], "lights": [WARDROBE_LED]}
-    r = run(ManualOffPause(), [sensor_on(T0), light_off_by_hand(T0 + s(30)), sensor_off(T0 + s(40)),
-                               timer("pause", T0 + s(100))], settings=settings, area="Wardrobe")
-    assert outcomes(r) == ["paused", "over"] and memory(r)["paused"] is None
-    assert log(r)[0].why == "Left off until the wardrobe is empty for 60 s"
-    assert live(r)["live"] == "Not paused"
