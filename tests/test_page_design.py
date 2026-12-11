@@ -33,6 +33,18 @@ DECLS = [
 
 COPY: list[str] = []
 
+# --- Task 32: Now -----------------------------------------------------------------------------
+
+DECLS += [
+    ".nrow{display:grid;grid-template-columns:12px minmax(0,1fr) minmax(0,1.3fr) 16px;align-items:center;gap:12px;width:100%;min-height:52px;padding:10px 20px;border:0;background:transparent;color:var(--ink);text-align:left;font:400 14px/1.4 Barlow;cursor:pointer}",
+    ".quiet-line{padding:14px 20px;font:400 14px/1.45 Barlow;color:var(--muted)}",
+    ".dot.on{background:var(--ok)}.dot.warn{background:var(--pending)}.dot.down{background:var(--c-down)}",
+    ".nrow{grid-template-columns:12px minmax(0,1fr) 16px;padding:10px 16px}",
+]
+# "· 1 open" on the canvas: the count is the number of problems
+COPY += ["Problems <span class=\"est\">· ${probs.length} open</span>", "Happening now",
+         "Today <span class=\"est\">— what mattered</span>", "All activity", "<b>Nothing running.</b>"]
+
 
 def test_canvas_declarations_present():
     css = PAGE.read_text()
@@ -60,4 +72,12 @@ def test_tabs_and_app_bar():
     js = PAGE.read_text()
     for here in ('["Now", "Automations", "Activity", "Settings"]', '["Now", "Settings", "Steps"]', '"Trips"',
                  "New automation", 'class="crumb"', "period_word", 'class="mark"'):
+        assert here in js, here
+
+
+def test_now_reads_the_page_data():
+    js = PAGE.read_text()
+    for here in ("d.problems", "d.now_rows", "d.nothing_line", "d.today", "d.today_line", 'class="nrow"',
+                 'class="row tall"', "SEV[p.severity]", 'class="row log"', 'class="logfoot"', 'data-v="#activity"',
+                 'part: "Settings"'):
         assert here in js, here

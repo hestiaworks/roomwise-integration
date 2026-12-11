@@ -96,7 +96,7 @@ def test_old_back_on_names_the_old_one_that_is_on():
 
 def test_mqtt_down():
     assert [p.title for p in run_([KITCHEN_SWITCH], mqtt_ok=False)] == [
-        "Wall switches can’t be heard: MQTT is not connected."]
+        "Wall switches can’t be heard: MQTT is not connected"]
 
 
 def test_mqtt_down_without_a_button_lane_or_with_it_off_raises_nothing():
@@ -179,6 +179,7 @@ def test_pending_cover_id_give_back_shows():
     ids = {off.id: {"own": "cover.living_gentle", "old": "cover.living"}}
     (p,) = run_([off], cover_ids=ids)
     assert p.automation_id == off.id and "cover.living" in p.detail
+    assert p.detail.endswith("switch the room back on in the Gentle Cover module.")  # the canvas's name for it
     assert run_([HALLWAY], cover_ids={HALLWAY.id: ids[off.id]}) == []  # switched on: it holds them rightly
     assert run_([off], cover_ids={}) == []
 

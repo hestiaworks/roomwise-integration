@@ -26,7 +26,7 @@ from .house import HouseSettings, resolve
 from .model import Automation, Known, Row, RowProblem, _gone, lanes, validate_rows
 
 SILENT_AFTER = timedelta(hours=2)  # a humidity sensor with no report for this long is silent
-MQTT_TITLE = "Wall switches can’t be heard: MQTT is not connected."
+MQTT_TITLE = "Wall switches can’t be heard: MQTT is not connected"  # a title, as the canvas’s, has no full stop
 _SEVERITY = ("critical", "warning", "info")
 _SWITCHING = ("light_on", "light_off", "toggle", "turn_on", "turn_off", "select", "step")
 PRESENCE = "presence_light"
@@ -187,7 +187,7 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
                 out.append(Problem(
                     f"cover_ids:{a.id}", "warning", f"{a.name}: curtain entity ids not given back",
                     f"{_name(names, ids.get('old', ''))} should be the old curtain again, but the swap failed and "
-                    "nothing retries it. Switch the room on again, or enable its old gentle_cover room.",
+                    "nothing retries it. Switch this automation on again, or switch the room back on in the Gentle Cover module.",
                     a.id, None))
             continue
         h = resolve(house, a.overrides)

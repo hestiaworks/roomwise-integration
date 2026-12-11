@@ -1120,8 +1120,32 @@ class RoomwisePage extends HTMLElement {
     return "<main></main>";  // New automation, Activity, Settings: Tasks 34, 36, 38
   }
 
+  // ---- Now ------------------------------------------------------------------------------------
+
   _now() {
-    return "<main></main>";
+    const d = this._data;
+    const probs = d.problems || [];
+    const problems = probs.length ? `<section><div class="sl">Problems <span class="est">· ${probs.length} open</span></div><div class="band">${
+      probs.map((p) => this._problemRow(p)).join("")}</div></section>` : "";
+    // "Nothing running. 34 automations are waiting · night until 07:58.": the first sentence bold
+    const rest = String(d.nothing_line || "").replace(/^Nothing running\.\s*/, "");
+    const happening = (d.now_rows || []).length
+      ? d.now_rows.map((n) => `<button type="button" class="nrow" data-act="go" data-v="${esc(hashOf({ aid: n.id, part: "Now" }))}"><span class="dot ${esc(n.dot)}"></span><span class="nm">${esc(n.name)}<small>${esc(n.room)}</small></span><span class="st">${esc(n.state)}</span><span class="chev" aria-hidden="true">›</span></button>`).join("")
+      : `<div class="quiet-line"><b>Nothing running.</b> ${esc(rest)}</div>`;
+    const today = (d.today || []).length
+      ? d.today.map((e) => `<div class="row log"><span class="time">${esc(e.t)}</span><div class="grow"><div>${esc(e.what)}</div><div class="sub">${esc(e.why)}</div></div></div>`).join("")
+      : `<div class="quiet-line">Nothing yet today.</div>`;
+    return `<main>${problems}
+      <section><div class="sl">Happening now</div><div class="band">${happening}</div></section>
+      <section><div class="sl">Today <span class="est">— what mattered</span></div><div class="band">${today}<div class="logfoot"><span class="small">${esc(d.today_line)}</span><button type="button" class="btn sm" data-act="go" data-v="#activity">All activity</button></div></div></section>
+    </main>`;
+  }
+
+  _problemRow(p) {
+    const [cls, word] = SEV[p.severity] || SEV.warning;
+    // The automation's button opens its Settings, where what the problem is about is set.
+    const open = p.automation_id ? `<button type="button" class="btn sm" data-act="go" data-v="${esc(hashOf({ aid: p.automation_id, part: "Settings" }))}">${esc(p.automation)}</button>` : "";
+    return `<div class="row tall"><span class="${cls}">${word}</span><div class="grow"><div>${esc(p.title)}</div><div class="sub">${esc(p.detail)}</div></div>${open}</div>`;
   }
 
   _automations() {
