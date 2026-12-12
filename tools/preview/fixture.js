@@ -882,7 +882,7 @@ window.RW_FIXTURE = {
       "map": [],
       "quick": [
        {
-        "field": "evening_pct",
+        "field": "lights.evening",
         "label": "Stairs evening",
         "val": "30",
         "unit": "%",
@@ -890,7 +890,7 @@ window.RW_FIXTURE = {
         "scale": 1
        },
        {
-        "field": "night_pct",
+        "field": "lights.night",
         "label": "night",
         "val": "10",
         "unit": "%",
@@ -898,7 +898,7 @@ window.RW_FIXTURE = {
         "scale": 1
        },
        {
-        "field": "down_night_pct",
+        "field": "down_lights.night",
         "label": "Kitchen LED night",
         "val": "40",
         "unit": "%",
@@ -1577,7 +1577,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "top",
@@ -1590,7 +1591,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "bottom_distance",
@@ -1603,7 +1605,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "max_m",
@@ -1616,7 +1619,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "top_distance",
@@ -1629,7 +1633,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "top_max_m",
@@ -1642,7 +1647,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "window_s",
@@ -1655,19 +1661,20 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": 1,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
     {
      "key": "stairs",
      "title": "The stairs",
-     "sub": "evening and night, both directions",
+     "sub": "both directions, by time of day",
      "inputs": [
       {
        "key": "lights",
-       "kind": "lights",
-       "default": [],
+       "kind": "lights by time of day",
+       "default": {},
        "label": "Lights",
        "help": "",
        "section": "stairs",
@@ -1675,33 +1682,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
-      },
-      {
-       "key": "evening_pct",
-       "kind": "percent",
-       "default": "house.brightness.evening",
-       "label": "Evening · night",
-       "help": "",
-       "section": "stairs",
-       "optional": false,
-       "placeholder": null,
-       "pair": "night_pct",
-       "least": null,
-       "options": []
-      },
-      {
-       "key": "night_pct",
-       "kind": "percent",
-       "default": "house.brightness.night",
-       "label": "",
-       "help": "",
-       "section": "stairs",
-       "optional": false,
-       "placeholder": null,
-       "pair": null,
-       "least": null,
-       "options": []
+       "options": [],
+       "per_light": true
       },
       {
        "key": "off_after_s",
@@ -1714,7 +1696,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "one_end_s",
@@ -1727,7 +1710,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -1738,8 +1722,8 @@ window.RW_FIXTURE = {
      "inputs": [
       {
        "key": "down_lights",
-       "kind": "lights",
-       "default": [],
+       "kind": "lights by time of day",
+       "default": {},
        "label": "Lights",
        "help": "Not picked. The stairs work without it: going down just lights the stairs.",
        "section": "down",
@@ -1747,33 +1731,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
-      },
-      {
-       "key": "down_evening_pct",
-       "kind": "percent",
-       "default": 60,
-       "label": "Evening · night",
-       "help": "",
-       "section": "down",
-       "optional": false,
-       "placeholder": null,
-       "pair": "down_night_pct",
-       "least": null,
-       "options": []
-      },
-      {
-       "key": "down_night_pct",
-       "kind": "percent",
-       "default": 40,
-       "label": "",
-       "help": "",
-       "section": "down",
-       "optional": false,
-       "placeholder": null,
-       "pair": null,
-       "least": null,
-       "options": []
+       "options": [],
+       "per_light": true
       },
       {
        "key": "down_for_s",
@@ -1786,7 +1745,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "keep_on_while",
@@ -1799,7 +1759,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     }
@@ -1816,7 +1777,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "top",
@@ -1829,7 +1791,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "bottom_distance",
@@ -1842,7 +1805,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "max_m",
@@ -1855,7 +1819,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "top_distance",
@@ -1868,7 +1833,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "top_max_m",
@@ -1881,7 +1847,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "window_s",
@@ -1894,12 +1861,13 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": 1,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "lights",
-     "kind": "lights",
-     "default": [],
+     "kind": "lights by time of day",
+     "default": {},
      "label": "Lights",
      "help": "",
      "section": "stairs",
@@ -1907,33 +1875,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
-    },
-    {
-     "key": "evening_pct",
-     "kind": "percent",
-     "default": "house.brightness.evening",
-     "label": "Evening · night",
-     "help": "",
-     "section": "stairs",
-     "optional": false,
-     "placeholder": null,
-     "pair": "night_pct",
-     "least": null,
-     "options": []
-    },
-    {
-     "key": "night_pct",
-     "kind": "percent",
-     "default": "house.brightness.night",
-     "label": "",
-     "help": "",
-     "section": "stairs",
-     "optional": false,
-     "placeholder": null,
-     "pair": null,
-     "least": null,
-     "options": []
+     "options": [],
+     "per_light": true
     },
     {
      "key": "off_after_s",
@@ -1946,7 +1889,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "one_end_s",
@@ -1959,12 +1903,13 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "down_lights",
-     "kind": "lights",
-     "default": [],
+     "kind": "lights by time of day",
+     "default": {},
      "label": "Lights",
      "help": "Not picked. The stairs work without it: going down just lights the stairs.",
      "section": "down",
@@ -1972,33 +1917,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
-    },
-    {
-     "key": "down_evening_pct",
-     "kind": "percent",
-     "default": 60,
-     "label": "Evening · night",
-     "help": "",
-     "section": "down",
-     "optional": false,
-     "placeholder": null,
-     "pair": "down_night_pct",
-     "least": null,
-     "options": []
-    },
-    {
-     "key": "down_night_pct",
-     "kind": "percent",
-     "default": 40,
-     "label": "",
-     "help": "",
-     "section": "down",
-     "optional": false,
-     "placeholder": null,
-     "pair": null,
-     "least": null,
-     "options": []
+     "options": [],
+     "per_light": true
     },
     {
      "key": "down_for_s",
@@ -2011,7 +1931,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "keep_on_while",
@@ -2024,7 +1945,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     }
    ],
    "new_inputs": [
@@ -2042,9 +1964,8 @@ window.RW_FIXTURE = {
     "stairs.when/triggers/1/entity": "top",
     "stairs.when/triggers/1/within_m": "top_max_m",
     "stairs.when/triggers/1/distance": "top_distance",
+    "stairs.if/condition/periods": "lights",
     "stairs.then/action/targets": "lights",
-    "stairs.then/action/brightness/evening": "evening_pct",
-    "stairs.then/action/brightness/night": "night_pct",
     "stairs.direction/settings/a": "bottom",
     "stairs.direction/settings/b": "top",
     "stairs.direction/settings/a_distance": "bottom_distance",
@@ -2055,8 +1976,6 @@ window.RW_FIXTURE = {
     "stairs.up/action/targets": "lights",
     "stairs.up/action/after_s": "off_after_s",
     "stairs.down/action/targets": "down_lights",
-    "stairs.down/action/brightness/evening": "down_evening_pct",
-    "stairs.down/action/brightness/night": "down_night_pct",
     "stairs.down/action/for_s": "down_for_s",
     "stairs.down/action/keep_on_while": "keep_on_while",
     "stairs.down_stairs/action/targets": "lights",
@@ -2897,19 +2816,52 @@ window.RW_FIXTURE = {
     "top_distance": null,
     "top_max_m": 1.5,
     "window_s": 30,
-    "lights": [
-     "light.staircase_led",
-     "light.fixture_rail_led"
-    ],
-    "evening_pct": 30,
-    "night_pct": 10,
+    "lights": {
+     "day": {
+      "regular": [],
+      "dimmable": []
+     },
+     "evening": {
+      "regular": [],
+      "dimmable": [
+       "light.staircase_led",
+       "light.fixture_rail_led"
+      ]
+     },
+     "night": {
+      "regular": [],
+      "dimmable": [
+       "light.staircase_led",
+       "light.fixture_rail_led"
+      ]
+     }
+    },
     "off_after_s": 10,
     "one_end_s": 20,
-    "down_lights": [
-     "light.kitchen_led"
-    ],
-    "down_evening_pct": 60,
-    "down_night_pct": 40,
+    "down_lights": {
+     "day": {
+      "regular": [],
+      "dimmable": []
+     },
+     "evening": {
+      "regular": [],
+      "dimmable": [
+       "light.kitchen_led"
+      ],
+      "levels": {
+       "light.kitchen_led": 60
+      }
+     },
+     "night": {
+      "regular": [],
+      "dimmable": [
+       "light.kitchen_led"
+      ],
+      "levels": {
+       "light.kitchen_led": 40
+      }
+     }
+    },
     "down_for_s": 180,
     "keep_on_while": "binary_sensor.entryway"
    },
@@ -2958,21 +2910,9 @@ window.RW_FIXTURE = {
     },
     {
      "key": "lights",
-     "kind": "entities",
-     "default": [],
+     "kind": "period_lights",
+     "default": {},
      "house_key": null
-    },
-    {
-     "key": "evening_pct",
-     "kind": "percent",
-     "default": null,
-     "house_key": "brightness.evening"
-    },
-    {
-     "key": "night_pct",
-     "kind": "percent",
-     "default": null,
-     "house_key": "brightness.night"
     },
     {
      "key": "off_after_s",
@@ -2988,20 +2928,8 @@ window.RW_FIXTURE = {
     },
     {
      "key": "down_lights",
-     "kind": "entities",
-     "default": [],
-     "house_key": null
-    },
-    {
-     "key": "down_evening_pct",
-     "kind": "percent",
-     "default": 60,
-     "house_key": null
-    },
-    {
-     "key": "down_night_pct",
-     "kind": "percent",
-     "default": 40,
+     "kind": "period_lights",
+     "default": {},
      "house_key": null
     },
     {
@@ -3018,10 +2946,7 @@ window.RW_FIXTURE = {
     }
    ],
    "made_for_ha": [],
-   "house_from": [
-    "evening_pct",
-    "night_pct"
-   ]
+   "house_from": []
   },
   "staircase_down_switch": {
    "sections": [
@@ -3041,7 +2966,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "buttons",
@@ -3054,7 +2980,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -3074,7 +3001,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "start_low",
@@ -3087,7 +3015,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "lights",
@@ -3100,7 +3029,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     }
@@ -3117,7 +3047,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "buttons",
@@ -3130,7 +3061,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "steps",
@@ -3143,7 +3075,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "start_low",
@@ -3156,7 +3089,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "lights",
@@ -3169,7 +3103,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     }
    ],
    "new_inputs": [],
@@ -3875,7 +3810,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "humidity",
@@ -3888,7 +3824,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "light",
@@ -3901,7 +3838,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -3921,7 +3859,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "auto_rise_by",
@@ -3934,7 +3873,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": "auto_within_s",
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "auto_within_s",
@@ -3947,7 +3887,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "auto_level",
@@ -3960,7 +3901,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -3980,7 +3922,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "after_s",
@@ -3993,7 +3936,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": 1,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "max_s",
@@ -4006,7 +3950,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": 1,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "handover_by",
@@ -4019,7 +3964,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": "handover_within_s",
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "handover_within_s",
@@ -4032,7 +3978,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "start_event",
@@ -4045,7 +3992,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "on_light_back",
@@ -4061,7 +4009,8 @@ window.RW_FIXTURE = {
        "options": [
         "cancel",
         "restart"
-       ]
+       ],
+       "per_light": false
       }
      ]
     }
@@ -4078,7 +4027,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "humidity",
@@ -4091,7 +4041,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "light",
@@ -4104,7 +4055,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "by_hand",
@@ -4117,7 +4069,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "auto_rise_by",
@@ -4130,7 +4083,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": "auto_within_s",
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "auto_within_s",
@@ -4143,7 +4097,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "auto_level",
@@ -4156,7 +4111,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "margin",
@@ -4169,7 +4125,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "after_s",
@@ -4182,7 +4139,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": 1,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "max_s",
@@ -4195,7 +4153,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": 1,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "handover_by",
@@ -4208,7 +4167,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": "handover_within_s",
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "handover_within_s",
@@ -4221,7 +4181,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "start_event",
@@ -4234,7 +4195,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "on_light_back",
@@ -4250,7 +4212,8 @@ window.RW_FIXTURE = {
      "options": [
       "cancel",
       "restart"
-     ]
+     ],
+     "per_light": false
     }
    ],
    "new_inputs": [],
@@ -4930,7 +4893,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "buttons",
@@ -4943,7 +4907,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -4963,7 +4928,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "start_low",
@@ -4976,7 +4942,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "lights",
@@ -4989,7 +4956,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     }
@@ -5006,7 +4974,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "buttons",
@@ -5019,7 +4988,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "steps",
@@ -5032,7 +5002,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "start_low",
@@ -5045,7 +5016,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "lights",
@@ -5058,7 +5030,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     }
    ],
    "new_inputs": [],
@@ -5693,7 +5666,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "humidity",
@@ -5706,7 +5680,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "light",
@@ -5719,7 +5694,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -5739,7 +5715,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "auto_rise_by",
@@ -5752,7 +5729,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": "auto_within_s",
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "auto_within_s",
@@ -5765,7 +5743,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "auto_level",
@@ -5778,7 +5757,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -5798,7 +5778,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "after_s",
@@ -5811,7 +5792,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": 1,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "max_s",
@@ -5824,7 +5806,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": 1,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "handover_by",
@@ -5837,7 +5820,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": "handover_within_s",
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "handover_within_s",
@@ -5850,7 +5834,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "start_event",
@@ -5863,7 +5848,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "on_light_back",
@@ -5879,7 +5865,8 @@ window.RW_FIXTURE = {
        "options": [
         "cancel",
         "restart"
-       ]
+       ],
+       "per_light": false
       }
      ]
     }
@@ -5896,7 +5883,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "humidity",
@@ -5909,7 +5897,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "light",
@@ -5922,7 +5911,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "by_hand",
@@ -5935,7 +5925,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "auto_rise_by",
@@ -5948,7 +5939,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": "auto_within_s",
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "auto_within_s",
@@ -5961,7 +5953,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "auto_level",
@@ -5974,7 +5967,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "margin",
@@ -5987,7 +5981,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "after_s",
@@ -6000,7 +5995,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": 1,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "max_s",
@@ -6013,7 +6009,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": 1,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "handover_by",
@@ -6026,7 +6023,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": "handover_within_s",
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "handover_within_s",
@@ -6039,7 +6037,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "start_event",
@@ -6052,7 +6051,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "on_light_back",
@@ -6068,7 +6068,8 @@ window.RW_FIXTURE = {
      "options": [
       "cancel",
       "restart"
-     ]
+     ],
+     "per_light": false
     }
    ],
    "new_inputs": [],
@@ -6528,7 +6529,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "distance_sensors",
@@ -6541,7 +6543,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "max_distance_m",
@@ -6554,7 +6557,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -6587,7 +6591,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "brightness",
@@ -6600,7 +6605,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -6620,7 +6626,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -6640,7 +6647,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "off_after_s",
@@ -6653,7 +6661,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -6673,7 +6682,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -6696,7 +6706,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "lights",
@@ -6722,7 +6733,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "distance_sensors",
@@ -6735,7 +6747,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "max_distance_m",
@@ -6748,7 +6761,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "ranges",
@@ -6761,7 +6775,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "pause_lights",
@@ -6774,7 +6789,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "on_after_s",
@@ -6787,7 +6803,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "off_after_s",
@@ -6800,7 +6817,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "brightness",
@@ -6813,7 +6831,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     }
    ],
    "new_inputs": [],
@@ -7134,7 +7153,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "distance_sensors",
@@ -7147,7 +7167,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "max_distance_m",
@@ -7160,7 +7181,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -7193,7 +7215,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "brightness",
@@ -7206,7 +7229,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -7226,7 +7250,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -7246,7 +7271,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "off_after_s",
@@ -7259,7 +7285,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -7279,7 +7306,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -7302,7 +7330,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "lights",
@@ -7328,7 +7357,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "distance_sensors",
@@ -7341,7 +7371,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "max_distance_m",
@@ -7354,7 +7385,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "ranges",
@@ -7367,7 +7399,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "pause_lights",
@@ -7380,7 +7413,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "on_after_s",
@@ -7393,7 +7427,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "off_after_s",
@@ -7406,7 +7441,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "brightness",
@@ -7419,7 +7455,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     }
    ],
    "new_inputs": [],
@@ -7740,7 +7777,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "distance_sensors",
@@ -7753,7 +7791,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "max_distance_m",
@@ -7766,7 +7805,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -7799,7 +7839,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "brightness",
@@ -7812,7 +7853,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -7832,7 +7874,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -7852,7 +7895,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "off_after_s",
@@ -7865,7 +7909,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -7885,7 +7930,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -7908,7 +7954,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "lights",
@@ -7934,7 +7981,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "distance_sensors",
@@ -7947,7 +7995,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "max_distance_m",
@@ -7960,7 +8009,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "ranges",
@@ -7973,7 +8023,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "pause_lights",
@@ -7986,7 +8037,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "on_after_s",
@@ -7999,7 +8051,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "off_after_s",
@@ -8012,7 +8065,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "brightness",
@@ -8025,7 +8079,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     }
    ],
    "new_inputs": [],
@@ -8356,7 +8411,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -8376,7 +8432,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": "open_curve",
        "least": 1,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "open_curve",
@@ -8389,7 +8446,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "close_min",
@@ -8402,7 +8460,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": "close_curve",
        "least": 1,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "close_curve",
@@ -8415,7 +8474,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "every_s",
@@ -8428,7 +8488,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": 1,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "min_step",
@@ -8441,7 +8502,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "tilt_gentle",
@@ -8454,7 +8516,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "scale",
@@ -8470,7 +8533,8 @@ window.RW_FIXTURE = {
        "options": [
         "open_is_100",
         "closed_is_100"
-       ]
+       ],
+       "per_light": false
       }
      ]
     }
@@ -8487,7 +8551,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "open_min",
@@ -8500,7 +8565,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": "open_curve",
      "least": 1,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "open_curve",
@@ -8513,7 +8579,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "close_min",
@@ -8526,7 +8593,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": "close_curve",
      "least": 1,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "close_curve",
@@ -8539,7 +8607,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "every_s",
@@ -8552,7 +8621,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": 1,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "min_step",
@@ -8565,7 +8635,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "tilt_gentle",
@@ -8578,7 +8649,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "scale",
@@ -8594,7 +8666,8 @@ window.RW_FIXTURE = {
      "options": [
       "open_is_100",
       "closed_is_100"
-     ]
+     ],
+     "per_light": false
     }
    ],
    "new_inputs": [],
@@ -8981,7 +9054,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "distance_sensors",
@@ -8994,7 +9068,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "max_distance_m",
@@ -9007,7 +9082,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -9040,7 +9116,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "brightness",
@@ -9053,7 +9130,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -9073,7 +9151,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -9093,7 +9172,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "off_after_s",
@@ -9106,7 +9186,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -9126,7 +9207,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -9149,7 +9231,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "lights",
@@ -9175,7 +9258,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "distance_sensors",
@@ -9188,7 +9272,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "max_distance_m",
@@ -9201,7 +9286,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "ranges",
@@ -9214,7 +9300,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "pause_lights",
@@ -9227,7 +9314,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "on_after_s",
@@ -9240,7 +9328,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "off_after_s",
@@ -9253,7 +9342,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "brightness",
@@ -9266,7 +9356,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     }
    ],
    "new_inputs": [],
@@ -9587,7 +9678,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "when",
@@ -9603,7 +9695,8 @@ window.RW_FIXTURE = {
        "options": [
         "unavailable",
         "silent"
-       ]
+       ],
+       "per_light": false
       },
       {
        "key": "for_min",
@@ -9616,7 +9709,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": 1,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -9636,7 +9730,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "message",
@@ -9649,7 +9744,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "phone_message",
@@ -9662,7 +9758,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "notify_targets",
@@ -9677,7 +9774,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -9697,7 +9795,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     }
@@ -9714,7 +9813,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "when",
@@ -9730,7 +9830,8 @@ window.RW_FIXTURE = {
      "options": [
       "unavailable",
       "silent"
-     ]
+     ],
+     "per_light": false
     },
     {
      "key": "for_min",
@@ -9743,7 +9844,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": 1,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "title",
@@ -9756,7 +9858,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "message",
@@ -9769,7 +9872,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "phone_message",
@@ -9782,7 +9886,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "notify_targets",
@@ -9797,7 +9902,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "sensors_silent",
@@ -9810,7 +9916,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     }
    ],
    "new_inputs": [],
@@ -10299,7 +10406,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "energy",
@@ -10312,7 +10420,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "price",
@@ -10325,7 +10434,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "cycle_sensor",
@@ -10338,7 +10448,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "own_cycle",
@@ -10351,7 +10462,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -10371,7 +10483,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": "start_min",
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "start_min",
@@ -10384,7 +10497,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "idle_w",
@@ -10397,7 +10511,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": "finish_min",
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "finish_min",
@@ -10410,7 +10525,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "finished_min",
@@ -10423,7 +10539,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "lockout_min",
@@ -10436,7 +10553,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -10456,7 +10574,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "emoji",
@@ -10469,7 +10588,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "currency",
@@ -10482,7 +10602,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "notify_targets",
@@ -10495,7 +10616,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "notify_start",
@@ -10508,7 +10630,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       },
       {
        "key": "notify_finish",
@@ -10521,7 +10644,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     },
@@ -10541,7 +10665,8 @@ window.RW_FIXTURE = {
        "placeholder": null,
        "pair": null,
        "least": null,
-       "options": []
+       "options": [],
+       "per_light": false
       }
      ]
     }
@@ -10558,7 +10683,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "energy",
@@ -10571,7 +10697,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "price",
@@ -10584,7 +10711,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "cycle_sensor",
@@ -10597,7 +10725,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "own_cycle",
@@ -10610,7 +10739,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "start_w",
@@ -10623,7 +10753,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": "start_min",
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "start_min",
@@ -10636,7 +10767,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "idle_w",
@@ -10649,7 +10781,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": "finish_min",
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "finish_min",
@@ -10662,7 +10795,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "finished_min",
@@ -10675,7 +10809,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "lockout_min",
@@ -10688,7 +10823,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "appliance_name",
@@ -10701,7 +10837,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "emoji",
@@ -10714,7 +10851,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "currency",
@@ -10727,7 +10865,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "notify_targets",
@@ -10740,7 +10879,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "notify_start",
@@ -10753,7 +10893,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "notify_finish",
@@ -10766,7 +10907,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "monthly",
@@ -10779,7 +10921,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     }
    ],
    "new_inputs": [],
@@ -12008,21 +12151,9 @@ window.RW_FIXTURE = {
     },
     {
      "key": "lights",
-     "kind": "entities",
-     "default": [],
+     "kind": "period_lights",
+     "default": {},
      "house_key": null
-    },
-    {
-     "key": "evening_pct",
-     "kind": "percent",
-     "default": null,
-     "house_key": "brightness.evening"
-    },
-    {
-     "key": "night_pct",
-     "kind": "percent",
-     "default": null,
-     "house_key": "brightness.night"
     },
     {
      "key": "off_after_s",
@@ -12038,20 +12169,8 @@ window.RW_FIXTURE = {
     },
     {
      "key": "down_lights",
-     "kind": "entities",
-     "default": [],
-     "house_key": null
-    },
-    {
-     "key": "down_evening_pct",
-     "kind": "percent",
-     "default": 60,
-     "house_key": null
-    },
-    {
-     "key": "down_night_pct",
-     "kind": "percent",
-     "default": 40,
+     "kind": "period_lights",
+     "default": {},
      "house_key": null
     },
     {
@@ -12350,61 +12469,71 @@ window.RW_FIXTURE = {
     "id": "ha_start",
     "name": "After Home Assistant starts",
     "sub": "Home Assistant starts → wait 5 min → do something",
-    "added": true
+    "added": true,
+    "copy": "ha_start"
    },
    {
     "id": "appliance",
     "name": "Appliance finished",
     "sub": "An appliance finishes → tell someone time, energy and cost",
-    "added": true
+    "added": true,
+    "copy": null
    },
    {
     "id": "fan",
     "name": "Fan",
     "sub": "By hand, or when humidity rises 8 % within 10 min → fan on · off at +5 % above before, or 15 min after the light goes off",
-    "added": true
+    "added": true,
+    "copy": null
    },
    {
     "id": "gentle_curtains",
     "name": "Gentle curtains",
     "sub": "curtains open over 20 min in short moves, slow at first · close over 10 min",
-    "added": true
+    "added": true,
+    "copy": null
    },
    {
     "id": "motion_light",
     "name": "Motion light",
     "sub": "While a sensor sees someone → lights by time of day · off after nobody for 60 s",
-    "added": true
+    "added": true,
+    "copy": null
    },
    {
     "id": "recovery",
     "name": "Power-cycle recovery",
     "sub": "A device looks stuck → power-cycle its plug at most 3 attempts",
-    "added": false
+    "added": false,
+    "copy": null
    },
    {
     "id": "watchdog",
     "name": "Sensor watchdog",
     "sub": "A sensor unavailable for 2 h → tell someone",
-    "added": true
+    "added": true,
+    "copy": null
    },
    {
     "id": "staircase",
     "name": "Staircase",
     "sub": "Evening and night: bottom sensor or top sensor → stair lights on · going down also a light below for 3 min",
-    "added": true
+    "added": true,
+    "copy": null
    },
    {
     "id": "tariff",
     "name": "Tariff sync",
     "sub": "A tariff on → night off → day · selects",
-    "added": false
+    "added": false,
+    "copy": null
    },
    {
     "id": "wall_switch",
     "name": "Wall switch",
     "sub": "Each button of a switch → toggle, on, off or brightness steps for lights",
-    "added": true
+    "added": true,
+    "copy": null
    }
   ]
  },
@@ -12555,7 +12684,7 @@ window.RW_FIXTURE = {
  "recipe_get": {
   "staircase": {
    "file": "roomwise/recipes/staircase.yaml",
-   "text": "recipe: staircase\nname: Staircase\nversion: 2\nfrom: {recipe: staircase, version: 2}\nsections:\n  sensors: {title: Sensors, sub: the order they see you in is the direction}\n  stairs:  {title: The stairs, sub: \"evening and night, both directions\"}\n  down:    {title: Going down, sub: also a light on the 1st floor}\ninputs:\n  bottom:           {type: motion sensor, label: Bottom of the stairs, section: sensors}\n  top:              {type: motion sensor, label: Top of the stairs, section: sensors}\n  bottom_distance:  {type: sensor, label: Bottom sensor’s distance, optional: true, section: sensors}\n  max_m:            {type: metres, default: 2.6, label: Bottom sensor counts within, section: sensors,\n                     help: \"Farther is someone walking past on the 1st floor. 0 m: any distance.\"}\n  top_distance:     {type: sensor, label: Top sensor distance, optional: true, section: sensors}\n  top_max_m:        {type: metres, default: 1.5, label: Top sensor counts within, section: sensors,\n                     help: \"Farther is someone walking past upstairs, not going down.\"}\n  window_s:         {type: seconds, default: 30, least: 1, label: The other sensor within, section: sensors}\n  lights:           {type: lights, default: [], label: Lights, section: stairs}\n  evening_pct:      {type: percent, default: house.brightness.evening, label: Evening · night, pair: night_pct, section: stairs}\n  night_pct:        {type: percent, default: house.brightness.night, section: stairs}\n  off_after_s:      {type: seconds, default: 10, label: Off after you’ve left, section: stairs}\n  one_end_s:        {type: seconds, default: 20, label: \"Only one end saw someone: off after\", section: stairs}\n  down_lights:      {type: lights, default: [], label: Lights, optional: true, section: down,\n                     help: \"Not picked. The stairs work without it: going down just lights the stairs.\"}\n  down_evening_pct: {type: percent, default: 60, label: Evening · night, pair: down_night_pct, section: down}\n  down_night_pct:   {type: percent, default: 40, section: down}\n  down_for_s:       {type: seconds, default: 180, label: On for, section: down}\n  keep_on_while:    {type: sensor, label: Longer while someone is seen by, help: \"Or nobody: just the minutes.\",\n                     optional: true, section: down}\nsteps:\n  # each sensor counts only within its distance (0 m: any distance), going up and going down\n  - id: stairs.when\n    when:\n      - {sensor: $bottom, to: \"on\", from: \"off\", within: $max_m, distance: $bottom_distance, only_if: $bottom}\n      - {sensor: $top, to: \"on\", from: \"off\", within: $top_max_m, distance: $top_distance, only_if: $top}\n  - {id: stairs.if, if: {period: [evening, night]}}\n  - {id: stairs.then, then: {light_on: $lights, brightness: {evening: $evening_pct, night: $night_pct}}, holds: true}\n  - id: stairs.direction\n    block: direction\n    with: {a: $bottom, b: $top, a_distance: $bottom_distance, a_max_m: $max_m, b_distance: $top_distance,\n           b_max_m: $top_max_m, window_s: $window_s}\n    words_for: [evening, night]\n    branches:\n      up:\n        - {id: stairs.up, then: {light_off: $lights, after: $off_after_s}, holds: true}\n      down:\n        - {id: stairs.down, then: {light_on: $down_lights, brightness: {evening: $down_evening_pct, night: $down_night_pct},\n           for: $down_for_s, keep_on_while: $keep_on_while}, holds: true, only_if: $down_lights}\n        - {id: stairs.down_stairs, then: {light_off: $lights, after: $off_after_s}, holds: true}\n      one_end:\n        - {id: stairs.one_end, then: {light_off: $lights, after: $one_end_s}, holds: true}\nwords:\n  does: \"Evening and night: {bottom|say:bottom|chip:sn} or {top|say:top|chip:sn} sensor sees someone → {lights|chips:lt} on[ · going down also {down_lights|chips:lt} for {down_for_s|minutes|chip:num}]\"\n  line: \"Evening and night: stairs + handrail on[ · going down also *{down_lights|names}* for *{down_for_s|minutes}*]\"\n  tile: \"Evening and night: {bottom|ph:bottom sensor} or {top|ph:top sensor} → {lights|ph:stair lights} on · going down also {down_lights|ph:a light below} for {down_for_s|minutes|chip:num}\"\n  # the trips' \"what it did\" and the Activity line, as the canvas words each: going up \"Night, so …\",\n  # going down \"It’s night, so …\"\n  outcomes:\n    up:\n      did: \"Stairs {pct@period} %\"\n      say:\n        so: \"{Period}, so the stairs and handrail went to {pct@period} % and off {off_after_s|minutes} after.\"\n        light: [\"Stairs {pct@period} %\", \"off {off_after_s|minutes} after\"]\n    down:\n      did: \"Stairs {pct@period} %[, {down_lights} {down_pct@period} % for {down_for_s|minutes}]\"\n      say:\n        so: \"It’s {period}, so the stairs and handrail went to {pct@period} %[ and the {down_lights} to {down_pct@period} % for {down_for_s|minutes}[, longer while {keep_on_while} sees someone].| and off {off_after_s|minutes} after.]\"\n        light: [\"[{down_lights} {down_pct@period} %|Stairs {pct@period} %]\",\n                \"[for {down_for_s|minutes}{down_lights|hide}|off {off_after_s|minutes} after]\"]\n    one_end:\n      did: \"One end only · stairs lit {one_end_s|minutes}\"\n      say:\n        so: \"It’s {period}, so the stairs go off {one_end_s|minutes} later.\"\n        light: [\"Stairs {pct@period} %\", \"off {one_end_s|minutes} after\"]\n",
+   "text": "recipe: staircase\nname: Staircase\nversion: 3\nfrom: {recipe: staircase, version: 3}\nsections:\n  sensors: {title: Sensors, sub: the order they see you in is the direction}\n  stairs:  {title: The stairs, sub: \"both directions, by time of day\"}\n  down:    {title: Going down, sub: also a light on the 1st floor}\ninputs:\n  bottom:           {type: motion sensor, label: Bottom of the stairs, section: sensors}\n  top:              {type: motion sensor, label: Top of the stairs, section: sensors}\n  bottom_distance:  {type: sensor, label: Bottom sensor’s distance, optional: true, section: sensors}\n  max_m:            {type: metres, default: 2.6, label: Bottom sensor counts within, section: sensors,\n                     help: \"Farther is someone walking past on the 1st floor. 0 m: any distance.\"}\n  top_distance:     {type: sensor, label: Top sensor distance, optional: true, section: sensors}\n  top_max_m:        {type: metres, default: 1.5, label: Top sensor counts within, section: sensors,\n                     help: \"Farther is someone walking past upstairs, not going down.\"}\n  window_s:         {type: seconds, default: 30, least: 1, label: The other sensor within, section: sensors}\n  lights:           {type: lights by time of day, per_light: true, default: {}, label: Lights, section: stairs}\n  off_after_s:      {type: seconds, default: 10, label: Off after you’ve left, section: stairs}\n  one_end_s:        {type: seconds, default: 20, label: \"Only one end saw someone: off after\", section: stairs}\n  down_lights:      {type: lights by time of day, per_light: true, default: {}, label: Lights, optional: true, section: down,\n                     help: \"Not picked. The stairs work without it: going down just lights the stairs.\"}\n  down_for_s:       {type: seconds, default: 180, label: On for, section: down}\n  keep_on_while:    {type: sensor, label: Longer while someone is seen by, help: \"Or nobody: just the minutes.\",\n                     optional: true, section: down}\nsteps:\n  # each sensor counts only within its distance (0 m: any distance), going up and going down\n  - id: stairs.when\n    when:\n      - {sensor: $bottom, to: \"on\", from: \"off\", within: $max_m, distance: $bottom_distance, only_if: $bottom}\n      - {sensor: $top, to: \"on\", from: \"off\", within: $top_max_m, distance: $top_distance, only_if: $top}\n  # the stairs light in the periods that have a light (evening and night while none is picked)\n  - {id: stairs.if, if: {period: \"$lights|periods:evening,night\"}}\n  - {id: stairs.then, then: {light_on: $lights}, holds: true}\n  - id: stairs.direction\n    block: direction\n    with: {a: $bottom, b: $top, a_distance: $bottom_distance, a_max_m: $max_m, b_distance: $top_distance,\n           b_max_m: $top_max_m, window_s: $window_s}\n    words_for: \"$lights|periods:evening,night\"\n    branches:\n      up:\n        - {id: stairs.up, then: {light_off: $lights, after: $off_after_s}, holds: true}\n      down:\n        - {id: stairs.down, then: {light_on: $down_lights, for: $down_for_s, keep_on_while: $keep_on_while}, holds: true,\n           only_if: $down_lights}\n        - {id: stairs.down_stairs, then: {light_off: $lights, after: $off_after_s}, holds: true}\n      one_end:\n        - {id: stairs.one_end, then: {light_off: $lights, after: $one_end_s}, holds: true}\nwords:\n  does: \"{lights|periods:evening,night|and|cap}: {bottom|say:bottom|chip:sn} or {top|say:top|chip:sn} sensor sees someone → {lights|lights_of|chips:lt} on[ · going down also {down_lights|lights_of|chips:lt} for {down_for_s|minutes|chip:num}]\"\n  line: \"{lights|periods:evening,night|and|cap}: stairs + handrail on[ · going down also *{down_lights|lights_of|names}* for *{down_for_s|minutes}*]\"\n  tile: \"Evening and night: {bottom|ph:bottom sensor} or {top|ph:top sensor} → {lights|ph:stair lights} on · going down also {down_lights|ph:a light below} for {down_for_s|minutes|chip:num}\"\n  # the trips' \"what it did\" and the Activity line, as the canvas words each: going up \"Night, so …\",\n  # going down \"It’s night, so …\"\n  outcomes:\n    up:\n      did: \"Stairs {lights|level:@period} %\"\n      say:\n        so: \"{Period}, so the stairs and handrail went to {lights|level:@period} % and off {off_after_s|minutes} after.\"\n        light: [\"Stairs {lights|level:@period} %\", \"off {off_after_s|minutes} after\"]\n    down:\n      did: \"Stairs {lights|level:@period} %[, {down_lights|lights_of} {down_lights|level:@period} % for {down_for_s|minutes}]\"\n      say:\n        so: \"It’s {period}, so the stairs and handrail went to {lights|level:@period} %[ and the {down_lights|lights_of} to {down_lights|level:@period} % for {down_for_s|minutes}[, longer while {keep_on_while} sees someone].| and off {off_after_s|minutes} after.]\"\n        light: [\"[{down_lights|lights_of} {down_lights|level:@period} %|Stairs {lights|level:@period} %]\",\n                \"[for {down_for_s|minutes}{down_lights|hide}|off {off_after_s|minutes} after]\"]\n    one_end:\n      did: \"One end only · stairs lit {one_end_s|minutes}\"\n      say:\n        so: \"It’s {period}, so the stairs go off {one_end_s|minutes} later.\"\n        light: [\"Stairs {lights|level:@period} %\", \"off {one_end_s|minutes} after\"]\n# a 0.2 staircase (version 2 or before) moving to this file: its light lists become lights by time\n# of day, dimmable in the evening and at night at the levels it had (none: the house's), not by day\nupgrade:\n  2:\n    lights: \"$lights|by_period:evening=evening_pct,night=night_pct\"\n    down_lights: \"$down_lights|by_period:evening=down_evening_pct,night=down_night_pct\"\n",
    "problems": [],
    "sections": [
     {
@@ -12575,11 +12704,9 @@ window.RW_FIXTURE = {
     {
      "key": "stairs",
      "title": "The stairs",
-     "sub": "evening and night, both directions",
+     "sub": "both directions, by time of day",
      "inputs": [
       "lights",
-      "evening_pct",
-      "night_pct",
       "off_after_s",
       "one_end_s"
      ]
@@ -12590,8 +12717,6 @@ window.RW_FIXTURE = {
      "sub": "also a light on the 1st floor",
      "inputs": [
       "down_lights",
-      "down_evening_pct",
-      "down_night_pct",
       "down_for_s",
       "keep_on_while"
      ]
@@ -12609,7 +12734,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "top",
@@ -12622,7 +12748,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "bottom_distance",
@@ -12635,7 +12762,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "max_m",
@@ -12648,7 +12776,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "top_distance",
@@ -12661,7 +12790,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "top_max_m",
@@ -12674,7 +12804,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "window_s",
@@ -12687,12 +12818,13 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": 1,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "lights",
-     "kind": "lights",
-     "default": [],
+     "kind": "lights by time of day",
+     "default": {},
      "label": "Lights",
      "help": "",
      "section": "stairs",
@@ -12700,33 +12832,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
-    },
-    {
-     "key": "evening_pct",
-     "kind": "percent",
-     "default": "house.brightness.evening",
-     "label": "Evening · night",
-     "help": "",
-     "section": "stairs",
-     "optional": false,
-     "placeholder": null,
-     "pair": "night_pct",
-     "least": null,
-     "options": []
-    },
-    {
-     "key": "night_pct",
-     "kind": "percent",
-     "default": "house.brightness.night",
-     "label": "",
-     "help": "",
-     "section": "stairs",
-     "optional": false,
-     "placeholder": null,
-     "pair": null,
-     "least": null,
-     "options": []
+     "options": [],
+     "per_light": true
     },
     {
      "key": "off_after_s",
@@ -12739,7 +12846,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "one_end_s",
@@ -12752,12 +12860,13 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "down_lights",
-     "kind": "lights",
-     "default": [],
+     "kind": "lights by time of day",
+     "default": {},
      "label": "Lights",
      "help": "Not picked. The stairs work without it: going down just lights the stairs.",
      "section": "down",
@@ -12765,33 +12874,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
-    },
-    {
-     "key": "down_evening_pct",
-     "kind": "percent",
-     "default": 60,
-     "label": "Evening · night",
-     "help": "",
-     "section": "down",
-     "optional": false,
-     "placeholder": null,
-     "pair": "down_night_pct",
-     "least": null,
-     "options": []
-    },
-    {
-     "key": "down_night_pct",
-     "kind": "percent",
-     "default": 40,
-     "label": "",
-     "help": "",
-     "section": "down",
-     "optional": false,
-     "placeholder": null,
-     "pair": null,
-     "least": null,
-     "options": []
+     "options": [],
+     "per_light": true
     },
     {
      "key": "down_for_s",
@@ -12804,7 +12888,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "keep_on_while",
@@ -12817,7 +12902,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     }
    ],
    "template_steps": [
@@ -12849,8 +12935,7 @@ window.RW_FIXTURE = {
      "condition": {
       "kind": "period",
       "periods": [
-       "evening",
-       "night"
+       "$lights|periods:evening,night"
       ]
      }
     },
@@ -12861,11 +12946,7 @@ window.RW_FIXTURE = {
       "kind": "light_on",
       "targets": [
        "$lights"
-      ],
-      "brightness": {
-       "evening": "$evening_pct",
-       "night": "$night_pct"
-      }
+      ]
      },
      "settings": {
       "holds": true
@@ -12910,10 +12991,6 @@ window.RW_FIXTURE = {
          "targets": [
           "$down_lights"
          ],
-         "brightness": {
-          "evening": "$down_evening_pct",
-          "night": "$down_night_pct"
-         },
          "for_s": "$down_for_s",
          "keep_on_while": "$keep_on_while"
         },
@@ -13041,25 +13118,13 @@ window.RW_FIXTURE = {
        "cls": "w"
       },
       {
-       "text": "evening",
-       "cls": "chip",
+       "text": "Lights",
+       "cls": "chip ph",
        "edit": {
         "id": "stairs.if",
         "path": "condition/periods",
-        "kind": "periods"
-       }
-      },
-      {
-       "text": "or",
-       "cls": "w"
-      },
-      {
-       "text": "night",
-       "cls": "chip",
-       "edit": {
-        "id": "stairs.if",
-        "path": "condition/periods",
-        "kind": "periods"
+        "kind": "periods",
+        "blank": "lights"
        }
       }
      ],
@@ -13086,45 +13151,7 @@ window.RW_FIXTURE = {
        }
       },
       {
-       "text": "on at",
-       "cls": "w"
-      },
-      {
-       "text": "Evening · night",
-       "cls": "chip ph",
-       "edit": {
-        "id": "stairs.then",
-        "path": "action/brightness/evening",
-        "kind": "number",
-        "unit": "%",
-        "scale": 1,
-        "int": true,
-        "min": 1,
-        "max": 100,
-        "blank": "evening_pct"
-       }
-      },
-      {
-       "text": "evening,",
-       "cls": "w"
-      },
-      {
-       "text": "Night pct",
-       "cls": "chip ph",
-       "edit": {
-        "id": "stairs.then",
-        "path": "action/brightness/night",
-        "kind": "number",
-        "unit": "%",
-        "scale": 1,
-        "int": true,
-        "min": 1,
-        "max": 100,
-        "blank": "night_pct"
-       }
-      },
-      {
-       "text": "night",
+       "text": "on",
        "cls": "w"
       }
      ],
@@ -13242,36 +13269,6 @@ window.RW_FIXTURE = {
        "cls": "w"
       },
       {
-       "text": "Going down · Evening · night",
-       "cls": "chip ph",
-       "edit": {
-        "id": "stairs.down",
-        "path": "action/brightness/evening",
-        "kind": "number",
-        "unit": "%",
-        "scale": 1,
-        "int": true,
-        "min": 1,
-        "max": 100,
-        "blank": "down_evening_pct"
-       }
-      },
-      {
-       "text": "Down night pct",
-       "cls": "chip ph",
-       "edit": {
-        "id": "stairs.down",
-        "path": "action/brightness/night",
-        "kind": "number",
-        "unit": "%",
-        "scale": 1,
-        "int": true,
-        "min": 1,
-        "max": 100,
-        "blank": "down_night_pct"
-       }
-      },
-      {
        "text": "for",
        "cls": "w"
       },
@@ -13384,23 +13381,19 @@ window.RW_FIXTURE = {
     "top_max_m": "Top sensor counts within",
     "window_s": "The other sensor within",
     "lights": "Lights",
-    "evening_pct": "Evening · night",
-    "night_pct": "Night pct",
     "off_after_s": "Off after you’ve left",
     "one_end_s": "Only one end saw someone: off after",
     "down_lights": "Going down · Lights",
-    "down_evening_pct": "Going down · Evening · night",
-    "down_night_pct": "Down night pct",
     "down_for_s": "On for",
     "keep_on_while": "Longer while someone is seen by"
    },
    "model": {
     "id": "staircase",
     "name": "Staircase",
-    "version": 2,
+    "version": 3,
     "from": [
      "staircase",
-     2
+     3
     ],
     "next_id": 1,
     "sections": [
@@ -13412,7 +13405,7 @@ window.RW_FIXTURE = {
      {
       "key": "stairs",
       "title": "The stairs",
-      "sub": "evening and night, both directions"
+      "sub": "both directions, by time of day"
      },
      {
       "key": "down",
@@ -13432,7 +13425,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "top",
@@ -13445,7 +13439,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "bottom_distance",
@@ -13458,7 +13453,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "max_m",
@@ -13471,7 +13467,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "top_distance",
@@ -13484,7 +13481,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "top_max_m",
@@ -13497,7 +13495,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "window_s",
@@ -13510,12 +13509,13 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": 1,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "lights",
-      "kind": "lights",
-      "default": [],
+      "kind": "lights by time of day",
+      "default": {},
       "label": "Lights",
       "help": "",
       "section": "stairs",
@@ -13523,33 +13523,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
-     },
-     {
-      "key": "evening_pct",
-      "kind": "percent",
-      "default": "house.brightness.evening",
-      "label": "Evening · night",
-      "help": "",
-      "section": "stairs",
-      "optional": false,
-      "placeholder": null,
-      "pair": "night_pct",
-      "least": null,
-      "options": []
-     },
-     {
-      "key": "night_pct",
-      "kind": "percent",
-      "default": "house.brightness.night",
-      "label": "",
-      "help": "",
-      "section": "stairs",
-      "optional": false,
-      "placeholder": null,
-      "pair": null,
-      "least": null,
-      "options": []
+      "options": [],
+      "per_light": true
      },
      {
       "key": "off_after_s",
@@ -13562,7 +13537,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "one_end_s",
@@ -13575,12 +13551,13 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "down_lights",
-      "kind": "lights",
-      "default": [],
+      "kind": "lights by time of day",
+      "default": {},
       "label": "Lights",
       "help": "Not picked. The stairs work without it: going down just lights the stairs.",
       "section": "down",
@@ -13588,33 +13565,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
-     },
-     {
-      "key": "down_evening_pct",
-      "kind": "percent",
-      "default": 60,
-      "label": "Evening · night",
-      "help": "",
-      "section": "down",
-      "optional": false,
-      "placeholder": null,
-      "pair": "down_night_pct",
-      "least": null,
-      "options": []
-     },
-     {
-      "key": "down_night_pct",
-      "kind": "percent",
-      "default": 40,
-      "label": "",
-      "help": "",
-      "section": "down",
-      "optional": false,
-      "placeholder": null,
-      "pair": null,
-      "least": null,
-      "options": []
+      "options": [],
+      "per_light": true
      },
      {
       "key": "down_for_s",
@@ -13627,7 +13579,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "keep_on_while",
@@ -13640,7 +13593,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      }
     ],
     "steps": [
@@ -13668,20 +13622,13 @@ window.RW_FIXTURE = {
      {
       "id": "stairs.if",
       "if": {
-       "period": [
-        "evening",
-        "night"
-       ]
+       "period": "$lights|periods:evening,night"
       }
      },
      {
       "id": "stairs.then",
       "then": {
-       "light_on": "$lights",
-       "brightness": {
-        "evening": "$evening_pct",
-        "night": "$night_pct"
-       }
+       "light_on": "$lights"
       },
       "holds": true
      },
@@ -13697,10 +13644,7 @@ window.RW_FIXTURE = {
        "b_max_m": "$top_max_m",
        "window_s": "$window_s"
       },
-      "words_for": [
-       "evening",
-       "night"
-      ],
+      "words_for": "$lights|periods:evening,night",
       "branches": {
        "up": [
         {
@@ -13717,10 +13661,6 @@ window.RW_FIXTURE = {
          "id": "stairs.down",
          "then": {
           "light_on": "$down_lights",
-          "brightness": {
-           "evening": "$down_evening_pct",
-           "night": "$down_night_pct"
-          },
           "for": "$down_for_s",
           "keep_on_while": "$keep_on_while"
          },
@@ -13751,26 +13691,26 @@ window.RW_FIXTURE = {
     ],
     "makes": {},
     "words": {
-     "does": "Evening and night: {bottom|say:bottom|chip:sn} or {top|say:top|chip:sn} sensor sees someone → {lights|chips:lt} on[ · going down also {down_lights|chips:lt} for {down_for_s|minutes|chip:num}]",
-     "line": "Evening and night: stairs + handrail on[ · going down also *{down_lights|names}* for *{down_for_s|minutes}*]",
+     "does": "{lights|periods:evening,night|and|cap}: {bottom|say:bottom|chip:sn} or {top|say:top|chip:sn} sensor sees someone → {lights|lights_of|chips:lt} on[ · going down also {down_lights|lights_of|chips:lt} for {down_for_s|minutes|chip:num}]",
+     "line": "{lights|periods:evening,night|and|cap}: stairs + handrail on[ · going down also *{down_lights|lights_of|names}* for *{down_for_s|minutes}*]",
      "tile": "Evening and night: {bottom|ph:bottom sensor} or {top|ph:top sensor} → {lights|ph:stair lights} on · going down also {down_lights|ph:a light below} for {down_for_s|minutes|chip:num}",
      "outcomes": {
       "up": {
-       "did": "Stairs {pct@period} %",
+       "did": "Stairs {lights|level:@period} %",
        "say": {
-        "so": "{Period}, so the stairs and handrail went to {pct@period} % and off {off_after_s|minutes} after.",
+        "so": "{Period}, so the stairs and handrail went to {lights|level:@period} % and off {off_after_s|minutes} after.",
         "light": [
-         "Stairs {pct@period} %",
+         "Stairs {lights|level:@period} %",
          "off {off_after_s|minutes} after"
         ]
        }
       },
       "down": {
-       "did": "Stairs {pct@period} %[, {down_lights} {down_pct@period} % for {down_for_s|minutes}]",
+       "did": "Stairs {lights|level:@period} %[, {down_lights|lights_of} {down_lights|level:@period} % for {down_for_s|minutes}]",
        "say": {
-        "so": "It’s {period}, so the stairs and handrail went to {pct@period} %[ and the {down_lights} to {down_pct@period} % for {down_for_s|minutes}[, longer while {keep_on_while} sees someone].| and off {off_after_s|minutes} after.]",
+        "so": "It’s {period}, so the stairs and handrail went to {lights|level:@period} %[ and the {down_lights|lights_of} to {down_lights|level:@period} % for {down_for_s|minutes}[, longer while {keep_on_while} sees someone].| and off {off_after_s|minutes} after.]",
         "light": [
-         "[{down_lights} {down_pct@period} %|Stairs {pct@period} %]",
+         "[{down_lights|lights_of} {down_lights|level:@period} %|Stairs {lights|level:@period} %]",
          "[for {down_for_s|minutes}{down_lights|hide}|off {off_after_s|minutes} after]"
         ]
        }
@@ -13780,35 +13720,41 @@ window.RW_FIXTURE = {
        "say": {
         "so": "It’s {period}, so the stairs go off {one_end_s|minutes} later.",
         "light": [
-         "Stairs {pct@period} %",
+         "Stairs {lights|level:@period} %",
          "off {one_end_s|minutes} after"
         ]
        }
       }
      }
+    },
+    "upgrade": {
+     "2": {
+      "lights": "$lights|by_period:evening=evening_pct,night=night_pct",
+      "down_lights": "$down_lights|by_period:evening=down_evening_pct,night=down_night_pct"
+     }
     }
    },
    "words": {
-    "does": "Evening and night: {bottom|say:bottom|chip:sn} or {top|say:top|chip:sn} sensor sees someone → {lights|chips:lt} on[ · going down also {down_lights|chips:lt} for {down_for_s|minutes|chip:num}]",
-    "line": "Evening and night: stairs + handrail on[ · going down also *{down_lights|names}* for *{down_for_s|minutes}*]",
+    "does": "{lights|periods:evening,night|and|cap}: {bottom|say:bottom|chip:sn} or {top|say:top|chip:sn} sensor sees someone → {lights|lights_of|chips:lt} on[ · going down also {down_lights|lights_of|chips:lt} for {down_for_s|minutes|chip:num}]",
+    "line": "{lights|periods:evening,night|and|cap}: stairs + handrail on[ · going down also *{down_lights|lights_of|names}* for *{down_for_s|minutes}*]",
     "tile": "Evening and night: {bottom|ph:bottom sensor} or {top|ph:top sensor} → {lights|ph:stair lights} on · going down also {down_lights|ph:a light below} for {down_for_s|minutes|chip:num}",
     "outcomes": {
      "up": {
-      "did": "Stairs {pct@period} %",
+      "did": "Stairs {lights|level:@period} %",
       "say": {
-       "so": "{Period}, so the stairs and handrail went to {pct@period} % and off {off_after_s|minutes} after.",
+       "so": "{Period}, so the stairs and handrail went to {lights|level:@period} % and off {off_after_s|minutes} after.",
        "light": [
-        "Stairs {pct@period} %",
+        "Stairs {lights|level:@period} %",
         "off {off_after_s|minutes} after"
        ]
       }
      },
      "down": {
-      "did": "Stairs {pct@period} %[, {down_lights} {down_pct@period} % for {down_for_s|minutes}]",
+      "did": "Stairs {lights|level:@period} %[, {down_lights|lights_of} {down_lights|level:@period} % for {down_for_s|minutes}]",
       "say": {
-       "so": "It’s {period}, so the stairs and handrail went to {pct@period} %[ and the {down_lights} to {down_pct@period} % for {down_for_s|minutes}[, longer while {keep_on_while} sees someone].| and off {off_after_s|minutes} after.]",
+       "so": "It’s {period}, so the stairs and handrail went to {lights|level:@period} %[ and the {down_lights|lights_of} to {down_lights|level:@period} % for {down_for_s|minutes}[, longer while {keep_on_while} sees someone].| and off {off_after_s|minutes} after.]",
        "light": [
-        "[{down_lights} {down_pct@period} %|Stairs {pct@period} %]",
+        "[{down_lights|lights_of} {down_lights|level:@period} %|Stairs {lights|level:@period} %]",
         "[for {down_for_s|minutes}{down_lights|hide}|off {off_after_s|minutes} after]"
        ]
       }
@@ -13818,7 +13764,7 @@ window.RW_FIXTURE = {
       "say": {
        "so": "It’s {period}, so the stairs go off {one_end_s|minutes} later.",
        "light": [
-        "Stairs {pct@period} %",
+        "Stairs {lights|level:@period} %",
         "off {one_end_s|minutes} after"
        ]
       }
@@ -13940,7 +13886,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "humidity",
@@ -13953,7 +13900,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "light",
@@ -13966,7 +13914,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "by_hand",
@@ -13979,7 +13928,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "auto_rise_by",
@@ -13992,7 +13942,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": "auto_within_s",
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "auto_within_s",
@@ -14005,7 +13956,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "auto_level",
@@ -14018,7 +13970,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "margin",
@@ -14031,7 +13984,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "after_s",
@@ -14044,7 +13998,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": 1,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "max_s",
@@ -14057,7 +14012,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": 1,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "handover_by",
@@ -14070,7 +14026,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": "handover_within_s",
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "handover_within_s",
@@ -14083,7 +14040,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "start_event",
@@ -14096,7 +14054,8 @@ window.RW_FIXTURE = {
      "placeholder": null,
      "pair": null,
      "least": null,
-     "options": []
+     "options": [],
+     "per_light": false
     },
     {
      "key": "on_light_back",
@@ -14112,7 +14071,8 @@ window.RW_FIXTURE = {
      "options": [
       "cancel",
       "restart"
-     ]
+     ],
+     "per_light": false
     }
    ],
    "template_steps": [
@@ -14562,7 +14522,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "humidity",
@@ -14575,7 +14536,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "light",
@@ -14588,7 +14550,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "by_hand",
@@ -14601,7 +14564,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "auto_rise_by",
@@ -14614,7 +14578,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": "auto_within_s",
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "auto_within_s",
@@ -14627,7 +14592,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "auto_level",
@@ -14640,7 +14606,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "margin",
@@ -14653,7 +14620,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "after_s",
@@ -14666,7 +14634,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": 1,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "max_s",
@@ -14679,7 +14648,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": 1,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "handover_by",
@@ -14692,7 +14662,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": "handover_within_s",
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "handover_within_s",
@@ -14705,7 +14676,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "start_event",
@@ -14718,7 +14690,8 @@ window.RW_FIXTURE = {
       "placeholder": null,
       "pair": null,
       "least": null,
-      "options": []
+      "options": [],
+      "per_light": false
      },
      {
       "key": "on_light_back",
@@ -14734,7 +14707,8 @@ window.RW_FIXTURE = {
       "options": [
        "cancel",
        "restart"
-      ]
+      ],
+      "per_light": false
      }
     ],
     "steps": [
@@ -14852,7 +14826,8 @@ window.RW_FIXTURE = {
      "does": "{humidity|fan_start} {fan|chip:fn} {humidity|fan_off} · at most {max_s|minutes|chip:num}",
      "line": "{humidity|fan_line}",
      "tile": "By hand, or when {humidity|ph:humidity} rises {auto_rise_by} within {auto_within_s|minutes|chip:num} → {fan|ph:fan} on · off at {margin|plus|chip:num} above before, or {after_s|minutes|chip:num} after {light|ph:the light} goes off"
-    }
+    },
+    "upgrade": {}
    },
    "words": {
     "does": "{humidity|fan_start} {fan|chip:fn} {humidity|fan_off} · at most {max_s|minutes|chip:num}",
@@ -16061,7 +16036,8 @@ window.RW_FIXTURE = {
      ],
      "weekdays": [],
      "weekends": [],
-     "rest": false
+     "rest": false,
+     "id": "z1"
     },
     {
      "name": "Day",
@@ -16069,7 +16045,8 @@ window.RW_FIXTURE = {
      "every_day": [],
      "weekdays": [],
      "weekends": [],
-     "rest": true
+     "rest": true,
+     "id": "z2"
     }
    ],
    "meters": [

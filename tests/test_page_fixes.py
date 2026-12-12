@@ -126,7 +126,8 @@ def test_library_rows_say_what_adding_does():
     assert ">Add to My recipes</button>" in screen and ">Added</button>" in screen
     assert '<div class="quiet-line">Recipes are templates. An automation is made from one with New automation.</div>' in screen
     assert 'data-v="#new/${esc(encodeURIComponent(copy))}">Make an automation from it</button>' in screen
-    assert "this._rec.fresh[libraryId] = res.id;" in _body(src, "  async _addRecipe(libraryId) {")
+    # 0.3: the copy comes from the server (`r.copy`), not from this page's session
+    assert "const copy = r.copy;" in screen and "fresh" not in _body(src, "  async _addRecipe(libraryId) {")
 
 
 def test_new_recipe_panel_is_one_panel_and_starts_from_is_explained():
@@ -139,3 +140,15 @@ def test_new_recipe_panel_is_one_panel_and_starts_from_is_explained():
     assert "own.length\n      ? " in form
     assert "To start from an automation’s own steps, make one with Your own steps first." in form
     assert "From scratch: an empty recipe. From an automation: a copy of its steps, which you can turn into settings." in form
+
+
+def test_page_reads_copy_not_session():
+    """0.3: "Make an automation from it" comes from the server's `copy`, so a reload keeps it."""
+    js = PAGE.read_text()
+    assert "rc.fresh" not in js and "r.copy" in js and "fresh: {}" not in js
+
+
+def test_zone_editor_sends_the_zone_id_back():
+    js = PAGE.read_text()
+    save = js[js.index("async _zoneSave(remove)"):js.index("/** The tariff with a change")]
+    assert "{ id, name:" in save and "`z${next}`" in save and "tf.zones[z.i].id" in save

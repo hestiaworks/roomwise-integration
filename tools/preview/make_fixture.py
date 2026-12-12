@@ -67,6 +67,13 @@ NAMES = {
     "sensor.washer_plug_power": "Washing Machine Plug Power", "sensor.washer_plug_energy": "Washing Machine Plug Energy",
     **{f"sensor.room_{i}_temperature": f"Room {i} Temp Sensor" for i in range(1, 6)},
 }
+# the Staircase (0.3): its lights by time of day, evening and night, the stairs at the house's
+# brightness, the kitchen light going down at 60 % and 40 %
+_NONE = {"regular": [], "dimmable": []}
+STAIR_LIGHTS = {"day": _NONE, **{p: {"regular": [], "dimmable": ["light.staircase_led", "light.fixture_rail_led"]}
+                                for p in ("evening", "night")}}
+DOWN_LIGHTS = {"day": _NONE, **{p: {"regular": [], "dimmable": ["light.kitchen_led"], "levels": {"light.kitchen_led": pct}}
+                               for p, pct in (("evening", 60), ("night", 40))}}
 AREAS = {"staircase": "Staircase", "bathroom": "Bathroom", "toilet": "Toilet", "hallway": "Hallway",
          "wardrobe": "Wardrobe", "living_room": "Living Room", "pantry": "Pantry"}
 
@@ -109,8 +116,8 @@ def presence(name, sensor, light, area, dimmable=True, **form):
 def automations():
     stairs = made("staircase", "Staircase lights", {
         "bottom": "binary_sensor.stairs_bottom", "top": "binary_sensor.stairs_top",
-        "bottom_distance": "sensor.stairs_bottom_distance", "lights": ["light.staircase_led", "light.fixture_rail_led"],
-        "down_lights": ["light.kitchen_led"], "keep_on_while": "binary_sensor.entryway"}, "staircase")
+        "bottom_distance": "sensor.stairs_bottom_distance", "lights": STAIR_LIGHTS,
+        "down_lights": DOWN_LIGHTS, "keep_on_while": "binary_sensor.entryway"}, "staircase")
     switch = made("wall_switch", "Staircase Down Switch", {
         "devices": [{"device_id": "dev1", "topic": "zigbee2mqtt/Staircase Down Switch/action"}],
         "buttons": {
@@ -333,7 +340,9 @@ def recipe_book() -> dict:
     # 0.2.1: one added from the Library and not used yet, so its row can be removed
     spare = next(rid for rid in sorted(LIBRARY) if rid not in users)
     mine.append({"id": spare, "name": LIBRARY[spare].name, "sub": "not used yet", "update": False, "used_by": []})
-    library = [{"id": rid, "name": r.name, "sub": " ".join(p.text for p in words.tile(r)), "added": rid in users or rid == spare}
+    # 0.3: `copy` is the My copy no automation uses yet (the spare): its row offers to make one
+    library = [{"id": rid, "name": r.name, "sub": " ".join(p.text for p in words.tile(r)), "added": rid in users or rid == spare,
+                "copy": spare if rid == spare else None}
                for rid, r in LIBRARY.items()]
     by_name = lambda x: x["name"].lower()  # noqa: E731
     return {"mine": sorted(mine, key=by_name), "library": sorted(library, key=by_name)}
@@ -439,7 +448,7 @@ BUTTONS = {dev: {"topic": f"zigbee2mqtt/{name}/action", "buttons": [
 
 
 # Settings › Electricity tariff: two zones, two meters, replacing the old Tariff automation.
-TARIFF = Tariff(True, (Zone("Night", 4.32, every_day=(("23:00", "07:00"),)), Zone("Day", 7.20, rest=True)),
+TARIFF = Tariff(True, (Zone("Night", 4.32, every_day=(("23:00", "07:00"),), id="z1"), Zone("Day", 7.20, rest=True, id="z2")),
                 ("select.washing_machine_monthly", "select.drying_machine_monthly"), "UAH",
                 (Replaced("automation", "automation.electricity_tariff", "Electricity Tariff"),))
 METER_NAMES = {"select.washing_machine_monthly": "Washing Machine Monthly", "select.drying_machine_monthly": "Drying Machine Monthly"}

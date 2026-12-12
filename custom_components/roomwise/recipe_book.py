@@ -209,7 +209,7 @@ class RecipeBook:
             self.folder_error = str(err.strerror or err)
             return {}
         self.folder_error = None
-        changed = [rid for rid, t in now.items() if self._mtimes.get(rid) != t]
+        changed = [rid for rid, t in now.items() if self._mtimes.get(rid) != t]  # a retry has no mtime
         gone = [rid for rid in {*self._mtimes, *self.mine} if rid not in now]
         return self._read([*changed, *gone])
 
@@ -287,8 +287,8 @@ class RecipeBook:
             except Exception as err:  # noqa: BLE001 - one file never stops the others
                 _LOGGER.exception("Roomwise: %s%s can't be taken", rid, SUFFIX)
                 self.incoming.pop(rid, None)
-                self._fallback(rid, [FileProblem(1, f"{CANT_READ}: {type(err).__name__}: {err}.")])
-            if mtime is not None:
+                self._fallback(rid, [FileProblem(1, f"{CANT_READ}: {type(err).__name__}: {err}.", retry=True)])
+            if mtime is not None and not self.waits(rid):
                 self._mtimes[rid] = mtime
             else:
                 self._mtimes.pop(rid, None)
@@ -309,7 +309,7 @@ class RecipeBook:
         self.texts[rid] = text
         if error is not None:
             self.incoming.pop(rid, None)
-            self._fallback(rid, [FileProblem(1, f"{CANT_READ}: {error}.")])
+            self._fallback(rid, [FileProblem(1, f"{CANT_READ}: {error}.", retry=True)])
             return False
         r, problems = self.check(text, rid)
         if r is None:
@@ -327,6 +327,28 @@ class RecipeBook:
             cache[rid] = text
             return True
         return False
+
+    def waits(self, rid: str) -> bool:
+        """The file failed for a reason outside its text (it couldn't be opened, a block it uses isn't
+        loaded yet, checking it raised): every error it has is a `retry` one. Its mtime is not kept,
+        so the next check reads it again, until it loads."""
+        errors = [p for p in self.problems.get(rid, ()) if p.severity == "error"]
+        return bool(errors) and all(p.retry for p in errors)
+
+    async def recheck_waiting(self) -> bool:
+        """Every file that waits (`waits`) read again now — called when My blocks change, so a recipe
+        that waited for its block loads at once. True when anything changed (as `async_check`)."""
+        async with self._lock:
+            ids = [rid for rid in self.problems if self.waits(rid)]
+            if not ids:
+                return False
+            found = await self.hass.async_add_executor_job(self._read, ids)
+            before, problems = dict(self.mine), {k: list(v) for k, v in self.problems.items()}
+            incoming = dict(self.incoming)
+            if self._take(found):
+                await self.config.async_save()
+            self.use()
+            return self.mine != before or self.problems != problems or self.incoming != incoming
 
     def adopt(self, recipe_id: str) -> RecipeFile:
         """The new version waiting in `incoming` taken: it runs, and it is the last good text now
@@ -400,7 +422,8 @@ class RecipeBook:
     def _free_id(self, base: str, *, library: bool = True) -> str:
         """`base`, or `base_2`, `_3`… — never a My recipe's id, nor (`library`) a Library recipe's:
         a new recipe called "Motion light" must not stand in for the Library's motion light."""
-        taken = {*self.mine, *self._mtimes, *(recipes.LIBRARY if library else ())}
+        # a file that waits (no mtime kept) or doesn't read is still a file: never written over
+        taken = {*self.mine, *self._mtimes, *self.texts, *self.problems, *(recipes.LIBRARY if library else ())}
         rid, n = base, 2
         while rid in taken:
             rid, n = f"{base}_{n}", n + 1

@@ -109,6 +109,7 @@ class FileProblem:
     text: str
     suggestion: str | None = None
     severity: Literal["error", "warning"] = "error"
+    retry: bool = False  # not the text's fault (it couldn't be read, its block isn't there yet): read it again
 
 
 @dataclass(frozen=True)
@@ -199,8 +200,8 @@ class _Check:
         self.step_ids: set[str] = set()
 
     def add(self, path: tuple, text: str, suggestion: str | None = None, *, key: bool = False,
-            severity: Literal["error", "warning"] = "error") -> None:
-        self.problems.append(FileProblem(self.lines.at(path, key), text, suggestion, severity))
+            severity: Literal["error", "warning"] = "error", retry: bool = False) -> None:
+        self.problems.append(FileProblem(self.lines.at(path, key), text, suggestion, severity, retry))
 
     def unknown(self, path: tuple, word: str, what: str, options) -> None:
         sug = _close(word, options)
@@ -398,7 +399,8 @@ class _Check:
         block = blocks.REGISTRY.get(kind) if isinstance(kind, str) else None
         if block is None:
             sug = _close(kind, blocks.REGISTRY)
-            self.add((*path, "block"), f"There is no “{kind}” block.{_mean(sug)}", sug)
+            # a block of My blocks may come later (its file read after this one): read this again then
+            self.add((*path, "block"), f"There is no “{kind}” block.{_mean(sug)}", sug, retry=True)
             return
         if step.get("with") is not None and not isinstance(step["with"], Mapping):
             self.add((*path, "with"), "with: is the block’s settings, key: value.")
@@ -584,7 +586,7 @@ def parse(text: str, file_id: str | None = None) -> tuple[RecipeFile | None, lis
     try:
         return _parse(text, file_id)
     except Exception as err:  # noqa: BLE001 - a file, however odd, is a problem, never a crash
-        return None, [FileProblem(1, f"{CANT_READ}: {type(err).__name__}: {err}.")]
+        return None, [FileProblem(1, f"{CANT_READ}: {type(err).__name__}: {err}.", retry=True)]
 
 
 def _parse(text: str, file_id: str | None) -> tuple[RecipeFile | None, list[FileProblem]]:

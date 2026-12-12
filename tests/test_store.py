@@ -18,7 +18,7 @@ async def test_first_load_writes_defaults_at_once(hass, hass_storage):
     assert hass_storage["roomwise"]["data"]["house"] == HouseSettings().to_dict()
     assert hass_storage["roomwise.runtime"]["data"]["runs"] == {}
     assert hass_storage["roomwise.history"]["data"] == {"activity": [], "trips": {}}
-    assert (hass_storage["roomwise"]["version"], hass_storage["roomwise"]["minor_version"]) == (1, 2)  # 0.2
+    assert (hass_storage["roomwise"]["version"], hass_storage["roomwise"]["minor_version"]) == (1, 3)  # 0.3
     assert hass_storage["roomwise.runtime"]["minor_version"] == hass_storage["roomwise.history"]["minor_version"] == 1
 
 

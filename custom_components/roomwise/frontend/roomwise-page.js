@@ -1253,7 +1253,7 @@ class RoomwisePage extends HTMLElement {
     // Import: which list, what came back, the ticked ones, the rows whose preview is open
     this._imp = { show: "new", data: null, sel: new Set(), open: new Set(), busy: false };
     // Recipes: the update panel open (its recipe id and what recipe/get said), "+ New recipe"'s form
-    this._rec = { upd: null, update: null, add: null, rm: null, fresh: {} };
+    this._rec = { upd: null, update: null, add: null, rm: null };
     // The recipe on show (#r/<id>/<tab>): what recipe/get said, the model its tabs edit, the text it dumps to
     this._rc = null;
     this._cand = {};
@@ -3151,7 +3151,10 @@ class RoomwisePage extends HTMLElement {
     const z = this._zed, tf = this._hs.tariff.tariff;
     const spans = (txt) => String(txt || "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => x.split(/\s*[–-]\s*/).slice(0, 2));
     const raw = String(z.price ?? "").trim().replace(",", ".");
-    const zone = { name: String(z.name || "").trim(), price: z.from === "sensor" ? z.sensor : raw === "" ? null : Number(raw),
+    // a zone keeps its id through a rename and a reorder; a new one takes the next (z1, z2…)
+    const next = Math.max(0, ...(tf.zones || []).map((x) => Number(/^z(\d+)$/.exec(x.id || "")?.[1] || 0))) + 1;
+    const id = z.i >= 0 ? (tf.zones[z.i].id || "") : `z${next}`;
+    const zone = { id, name: String(z.name || "").trim(), price: z.from === "sensor" ? z.sensor : raw === "" ? null : Number(raw),
       every_day: z.split ? [] : spans(z.every_day), weekdays: z.split ? spans(z.weekdays) : [], weekends: z.split ? spans(z.weekends) : [], rest: z.rest };
     if (!remove) {
       // refused here in words, before the server would read a half span or no price
@@ -3408,7 +3411,8 @@ class RoomwisePage extends HTMLElement {
       return `<div class="lib"><b>${esc(r.name)}</b><div class="say ro"><span class="w">${esc(sub)}</span></div><div class="acts">${upd}<button type="button" class="btn sm" data-act="go" data-v="#r/${esc(encodeURIComponent(r.id))}/settings">Edit</button>${remove}</div></div>${open ? this._updatePanel(r) : ""}${asked ? this._removeRow(r) : ""}`;
     }).join("");
     const lib = b.library.map((r) => {
-      const copy = rc.fresh[r.id];
+      // the server names the copy no automation uses yet, so the offer stays after a reload
+      const copy = r.copy;
       const make = r.added && copy ? `<button type="button" class="btn sm" data-act="go" data-v="#new/${esc(encodeURIComponent(copy))}">Make an automation from it</button>` : "";
       return `<div class="lib"><b>${esc(r.name)}</b><div class="say ro"><span class="w">${esc(r.sub)}</span></div><div class="acts">${r.added
         ? `<button type="button" class="btn sm" disabled>Added</button>${make}`
@@ -3424,8 +3428,7 @@ class RoomwisePage extends HTMLElement {
   async _addRecipe(libraryId) {
     const res = await this._ws({ type: "roomwise/recipe/add", recipe_id: libraryId });
     if (!res) return;
-    this._rec.fresh[libraryId] = res.id;  // the row offers "Make an automation from it"
-    await this._loadRecipes(true);
+    await this._loadRecipes(true);  // the row offers "Make an automation from it" (its `copy`)
   }
 
   /** "Remove" on a My recipes row: the server's question first (`{confirm, used}`); one an
@@ -3449,7 +3452,6 @@ class RoomwisePage extends HTMLElement {
     const res = await this._ws({ type: "roomwise/recipe/remove", recipe_id: id, confirm: true });
     this._rec.rm = null;
     if (res && this._rc && this._rc.rid === id) this._rc = null;
-    for (const [lib, copy] of Object.entries(this._rec.fresh)) if (copy === id) delete this._rec.fresh[lib];
     await this._loadRecipes(true);
   }
 

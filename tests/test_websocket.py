@@ -952,3 +952,87 @@ async def test_quick_sets_the_level_of_every_stair_light_that_night(hass, rw_sta
     assert r["result"] == {"ok": True}
     lights = rw_stairs.config.automations[STAIRS.id].recipe.form["lights"]
     assert lights["night"]["levels"] == {"light.a": 15} and "levels" not in lights["evening"]
+
+
+# --- 0.3: "Make an automation from it" survives a reload; zones renamed by id ---------------------
+
+async def _recipes(ws) -> dict:
+    r = await ask(ws, {"type": "roomwise/recipes"})
+    return {x["id"]: x for x in r["result"]["library"]}
+
+
+async def test_library_row_offers_make_after_reload(hass, rw, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    assert (await _recipes(ws))["watchdog"]["copy"] is None
+    assert (await ask(ws, {"type": "roomwise/recipe/add", "recipe_id": "watchdog"}))["result"]["id"] == "watchdog"
+    assert (await _recipes(ws))["watchdog"]["copy"] == "watchdog"  # a new page reads it from the server
+    r = await ask(ws, {"type": "roomwise/automation/create", "recipe": "watchdog", "area_id": None,
+                       "form": {"entities": ["binary_sensor.fixture_door"]}, "name": "Door watch"})
+    assert r["success"], r
+    assert (await _recipes(ws))["watchdog"]["copy"] is None  # its copy is used now
+
+
+async def test_the_newest_unused_copy_is_offered(hass, rw, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    for _ in range(2):
+        await ask(ws, {"type": "roomwise/recipe/add", "recipe_id": "watchdog"})
+    assert (await _recipes(ws))["watchdog"]["copy"] == "watchdog_2"
+
+
+def _zones_tariff(*zones):
+    from custom_components.roomwise.tariff_zones import Tariff
+    return Tariff(True, zones, ("select.fixture_washer_monthly",))
+
+
+@pytest.fixture
+async def rw_two_zones(hass, hass_storage, freezer):
+    """An enabled tariff of two zones (with ids) and an appliance that makes a monthly sensor per zone,
+    so a rename takes helpers out and asks first."""
+    from custom_components.roomwise.tariff_zones import Zone
+
+    night = Zone("Night", 4.32, every_day=(("23:00", "07:00"),), id="z1")
+    day = Zone("Day", 7.20, rest=True, id="z2")
+    form = {"power": "sensor.fixture_plug_power", "energy": "sensor.fixture_plug_energy",
+            "appliance_name": "Dryer", "monthly": True}
+    config_storage(hass_storage, Automation("dryer", "Dryer", enabled=True, recipe=RecipeLink("appliance", 2, form)))
+    hass_storage["roomwise"]["data"]["tariff"] = _zones_tariff(night, day).to_dict()
+    hass.states.async_set("sensor.fixture_plug_power", "3")
+    hass.states.async_set("sensor.fixture_plug_energy", "10.0")
+    freezer.move_to(T0)
+    rt = await start(hass)
+    assert hass.states.get("sensor.dryer_monthly_night") is not None
+    return rt, night.to_dict(), day.to_dict()
+
+
+async def test_rename_and_reorder_never_asks_delete(hass, hass_ws_client, hass_admin_user, rw_two_zones):
+    rt, night, day = rw_two_zones
+    t = {**rt.config.tariff.to_dict(), "zones": [{**night, "name": "Cheap"}, {**day, "name": "Peak"}][::-1]}
+    ws = await ws_now(hass, hass_ws_client, hass_admin_user)
+    r = (await ask(ws, {"type": "roomwise/tariff/save", "tariff": t}))["result"]
+    assert "Delete" not in r.get("confirm", "") and r.get("confirm", "").startswith("Rename the")
+    assert "Rename the Night zone to Cheap?" in r["confirm"] and "Rename the Day zone to Peak?" in r["confirm"]
+
+
+def test_renamed_zones_by_id_and_by_0_2_rule_without_ids():
+    from custom_components.roomwise.tariff_zones import Zone
+    from custom_components.roomwise.websocket import _renamed_zones
+
+    a, b = Zone("Night", 4.0, every_day=(("23:00", "07:00"),), id="z1"), Zone("Day", 7.0, rest=True, id="z2")
+    assert _renamed_zones((a, b), (replace(b, name="Peak"), replace(a, name="Cheap"))) == {"Night": "Cheap", "Day": "Peak"}
+    assert _renamed_zones((a, b), (replace(b, name="Night"), replace(a, name="Day"))) == {"Night": "Day", "Day": "Night"}
+    # a zone given a new id is a new zone, never the old one renamed
+    assert _renamed_zones((a, b), (replace(a, name="Cheap", id="z3"), b)) == {}
+    # no ids (0.2's page): the same place in a list of the same length, or the same hours
+    a0, b0 = replace(a, id=""), replace(b, id="")
+    assert _renamed_zones((a0, b0), (replace(a0, name="Cheap"), b0)) == {"Night": "Cheap"}
+
+
+def test_zones_sent_without_ids_keep_the_ids_they_had():
+    from custom_components.roomwise.tariff_zones import Zone
+    from custom_components.roomwise.websocket import _renamed_zones, _zone_ids
+
+    a, b = Zone("Night", 4.0, every_day=(("23:00", "07:00"),), id="z1"), Zone("Day", 7.0, rest=True, id="z2")
+    after = (replace(a, name="Cheap", id=""), replace(b, id=""), Zone("Peak", 9.0, every_day=(("08:00", "09:00"),)))
+    renamed = _renamed_zones((a, b), after)
+    assert renamed == {"Night": "Cheap"}
+    assert [z.id for z in _zone_ids((a, b), after, renamed)] == ["z1", "z2", "z3"]

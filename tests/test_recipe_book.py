@@ -237,3 +237,124 @@ def test_importing_reads_no_files():
             "assert not r.LIBRARY and not r.RECIPES; r.ensure_library(); assert r.RECIPES['staircase'].file is r.LIBRARY['staircase']")
     root = Path(__file__).parent.parent
     assert subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True).returncode == 0
+
+
+# ---- files that failed for a reason outside their text are read again (0.3) ---------------------
+
+BROKEN_TEXT = "recipe: staircase\ninputs: [oops"
+
+
+@pytest.fixture
+def trial_raises_once(monkeypatch):
+    real, calls = recipe_book.apply.trial, []
+
+    def trial(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("not ready yet")
+        return real(*args, **kwargs)
+    monkeypatch.setattr(recipe_book.apply, "trial", trial)
+
+
+def count_reads(book):
+    """How many files the book reads from now on."""
+    seen, real = [], book._read
+
+    def counting(ids):
+        ids = list(ids)
+        seen.extend(ids)
+        return real(ids)
+    book._read = counting
+    return lambda: len(seen)
+
+
+async def test_file_that_failed_once_is_read_again(hass, rw_book, trial_raises_once):
+    write(rw_book.path("staircase"), EDITED_TEXT)
+    await rw_book.async_check()
+    assert rw_book.problems["staircase"][0].retry
+    await rw_book.async_check()  # same mtime: read again all the same
+    assert "staircase" not in rw_book.problems
+
+
+async def test_text_problem_waits_for_a_change(hass, rw_book):
+    write(rw_book.path("staircase"), BROKEN_TEXT)
+    await rw_book.async_check()
+    assert not rw_book.problems["staircase"][0].retry
+    reads = count_reads(rw_book)
+    await rw_book.async_check()
+    assert reads() == 0
+
+
+class _StubBlock:
+    outcomes = ("done",)
+
+    def __init__(self, kind: str) -> None:
+        self.kind = kind
+
+    def watches(self, settings):
+        return frozenset()
+
+    def step(self, settings, memory, inp, ctx):
+        from custom_components.roomwise.blocks.base import Result
+        return Result(memory=memory)
+
+    def live(self, settings, memory, ctx):
+        return {"live": "", "live_sub": ""}
+
+
+class StubBlockBook:
+    """A stand-in for My blocks (Task 12 brings the real one): a file in the blocks folder is a
+    block of that id; a check registers the new ones and tells whoever listens."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.changed: list = []  # async callables, awaited after a check that changed something
+        self.kinds: set[str] = set()
+
+    def path(self, block_id: str) -> Path:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        return self.folder / f"{block_id}.yaml"
+
+    async def async_check(self) -> bool:
+        from custom_components.roomwise import blocks
+        found = {p.stem for p in self.folder.glob("*.yaml")} if self.folder.is_dir() else set()
+        new = found - self.kinds
+        for kind in new:
+            blocks.register(_StubBlock(kind))
+        self.kinds |= new
+        if new:
+            for cb in self.changed:
+                await cb()
+        return bool(new)
+
+
+@pytest.fixture
+async def rw_books(hass, rw_book):
+    from custom_components.roomwise import blocks
+    stub = StubBlockBook(Path(hass.config.path("roomwise", "blocks")))
+    stub.changed.append(rw_book.recheck_waiting)
+    yield SimpleNamespace(recipes=rw_book, blocks=stub)
+    for kind in stub.kinds:
+        blocks.REGISTRY.pop(kind, None)
+
+
+USES_MY_BLOCK = ("recipe: hall\nname: Hall\ninputs:\n  sensor: {type: sensors, default: [], label: Sensor}\n"
+                 "steps:\n  - {id: hall.when, when: [{sensor: $sensor, to: \"on\"}]}\n"
+                 "  - {id: hall.block, block: my_block}\n")
+MY_BLOCK = "block: my_block\n"
+
+
+def test_an_unknown_block_is_a_problem_that_waits():
+    r, problems = parse(USES_MY_BLOCK, "hall")
+    assert r is None
+    assert [(p.text.startswith("There is no “my_block” block"), p.retry) for p in problems if p.severity == "error"] \
+        == [(True, True)]
+
+
+async def test_recipe_waiting_for_its_block_loads_when_it_does(hass, rw_books):
+    write(rw_books.recipes.path("hall"), USES_MY_BLOCK)
+    await rw_books.recipes.async_check()
+    assert rw_books.recipes.problems["hall"][0].retry
+    write(rw_books.blocks.path("my_block"), MY_BLOCK)
+    await rw_books.blocks.async_check()
+    assert "hall" not in rw_books.recipes.problems and "hall" in rw_books.recipes.mine

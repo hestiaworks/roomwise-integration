@@ -58,7 +58,7 @@ async def test_store_of_every_release_loads(hass, hass_storage, freezer, release
     rw = await start(hass)
     assert set(rw.config.automations) == FIXTURE_AUTOMATION_IDS[release]
     assert rw.runtime.holds.holders("light.fixture_kitchen_led") == ("fixture_stairs", "fixture_kitchen_motion")
-    assert hass_storage["roomwise"]["minor_version"] == 2
+    assert hass_storage["roomwise"]["minor_version"] == 3
     assert rw.config.recipes_added is True
     assert rw.runtime.runs["fixture_boiler_recovery"].memory["recovery.block"]["in_progress"] is True
     if release == "0_2":
@@ -73,6 +73,7 @@ def _carries_0_2(rw) -> None:
     assert c.automations["fixture_kitchen_motion"].recipe.form["only_when"] is None
     # the electricity tariff (two zones), on, and the 0.1 Tariff automation it replaced still off
     assert [z.name for z in c.tariff.zones] == ["Night", "Day"] and c.tariff.enabled
+    assert [z.id for z in c.tariff.zones] == ["z1", "z2"]  # 0.3 gives 0.2's zones ids by their place
     assert c.tariff.meters == ("select.fixture_washer_tariff",) and not c.automations["fixture_tariff"].enabled
     # Settings › Roomwise
     e = rw.coordinator.engine_settings
@@ -141,7 +142,7 @@ async def test_0_1_store_loads(hass, hass_storage, freezer):
     load_fixture(hass_storage, "0_1")
     freezer.move_to(saved_at("0_1") + timedelta(minutes=1))
     rw = await start(hass)
-    assert hass_storage["roomwise"]["minor_version"] == 2
+    assert hass_storage["roomwise"]["minor_version"] == 3
     assert hass_storage["roomwise.runtime"]["minor_version"] == 1
     assert rw.runtime.runs["fixture_boiler_recovery"].memory["recovery.block"]["in_progress"] is True
 
@@ -227,3 +228,23 @@ async def test_upgrade_tries_the_top_distance_once(hass, hass_storage, freezer):
     assert stairs.recipe.form.get("top_distance") is None and stairs.recipe.version == 3
     rw = await reload(hass)
     assert rw.config.automations["fixture_stairs"].recipe.version == 3
+
+
+# --- 0.3: `roomwise` 1.2 → 1.3 ------------------------------------------------------------------
+
+DAY_0_2 = {"name": "Day", "price": 7.2, "every_day": [], "weekdays": [], "weekends": [], "rest": True}
+NIGHT_0_2 = {"name": "Night", "price": 4.32, "every_day": [["23:00", "07:00"]], "weekdays": [], "weekends": [], "rest": False}
+
+
+def test_zone_ids_given_to_0_2_zones():
+    from custom_components.roomwise.store import migrate_1_2
+    assert [z["id"] for z in migrate_1_2({"tariff": {"zones": [DAY_0_2, NIGHT_0_2]}})["tariff"]["zones"]] == ["z1", "z2"]
+
+
+def test_migrate_1_2_adds_the_block_keys_and_loses_nothing():
+    from custom_components.roomwise.store import migrate_1_2
+    data = {"tariff": {"zones": [{**NIGHT_0_2, "id": "z4"}, DAY_0_2]}, "recipes_cache": {"x": "text"}}
+    out = migrate_1_2(data)
+    assert out["blocks_cache"] == {} and out["dismissed_block_updates"] == {} and out["recipes_cache"] == {"x": "text"}
+    assert [z["id"] for z in out["tariff"]["zones"]] == ["z4", "z5"] and "id" not in data["tariff"]["zones"][1]
+    assert migrate_1_2({})["blocks_cache"] == {}

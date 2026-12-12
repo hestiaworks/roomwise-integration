@@ -141,3 +141,18 @@ def test_an_edge_in_the_repeated_hour_flips_each_time_the_clock_reads_it():
         chain.append((at, zone_at(at, HALF_PAST_TWO, BERLIN).name))
     assert chain == [(_utc(2027, 10, 31, 0, 30), "Night"), (_utc(2027, 10, 31, 1, 0), "Day"),
                      (_utc(2027, 10, 31, 1, 30), "Night"), (_utc(2027, 10, 31, 6, 0), "Day")]
+
+
+# --- 0.3: a zone keeps an id, so a rename is a rename whatever its place ----------------------------
+
+def test_a_zone_id_goes_through_the_store_and_is_left_out_when_empty():
+    z = Zone("Night", 4.0, every_day=(("23:00", "07:00"),), id="z2")
+    assert Zone.from_dict(z.to_dict()) == z and z.to_dict()["id"] == "z2"
+    assert "id" not in Zone("Day", 7.0, rest=True).to_dict()
+
+
+def test_zones_without_ids_are_given_the_next_ones():
+    from custom_components.roomwise.tariff_zones import with_ids
+    zones = (Zone("A", 1.0, id="z3"), Zone("B", 2.0), Zone("C", 3.0, rest=True))
+    assert [z.id for z in with_ids(zones)] == ["z3", "z4", "z5"]
+    assert [z.id for z in with_ids(zones[1:], taken=("z1", "z7"))] == ["z8", "z9"]

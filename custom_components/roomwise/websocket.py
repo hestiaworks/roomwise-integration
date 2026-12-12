@@ -61,7 +61,7 @@ from .recipes.compile import build_rows, template_rows
 from .recipes import apply, edit
 from .recipes.fileformat import Input, complete, dump, form_sections, keep_comments, parse
 from .recipes.kinds import KINDS
-from .tariff_zones import Tariff
+from .tariff_zones import Tariff, with_ids
 from .tariff_zones import check as check_zones
 
 ERR_NOT_LOADED = "not_loaded"
@@ -551,22 +551,46 @@ def ws_tariff_get(hass, connection, msg, co) -> None:
 
 
 def _renamed_zones(before, after) -> dict[str, str]:
-    """Zones the save renames, old name → new: a zone whose name is gone where a zone with a new
-    name stands in its place (the same position in a list of the same length), or has its hours."""
-    names_before, names_after = {z.name for z in before}, {z.name for z in after}
-    gone = [(i, z) for i, z in enumerate(before) if z.name not in names_after]
-    new = [(i, z) for i, z in enumerate(after) if z.name not in names_before]
+    """Zones the save renames, old name → new. A zone with an id is the zone of that id after the
+    save, wherever it stands (a rename and a reorder in one save are still renames); a zone given an
+    id no zone had is a new zone. Zones sent without an id (a page before 0.3) follow 0.2's rule
+    against the zones no id matched: a zone whose name is gone where a zone with a new name stands
+    in its place (the same position in a list of the same length), or has its hours."""
     out: dict[str, str] = {}
+    by_id = {z.id: z for z in after if z.id}
+    for z in before:
+        if z.id and (n := by_id.get(z.id)) is not None and n.name != z.name:
+            out[z.name] = n.name
+    old = [z for z in before if not z.id or z.id not in by_id]
+    fresh = [z for z in after if not z.id]
+    names_before, names_after = {z.name for z in before}, {z.name for z in after}
+    gone = [(i, z) for i, z in enumerate(old) if z.name not in names_after]
+    new = [(i, z) for i, z in enumerate(fresh) if z.name not in names_before]
 
     def hours(z):
         return (z.every_day, z.weekdays, z.weekends, z.rest)
 
     for i, z in gone:
-        same_place = next((n for j, n in new if j == i), None) if len(before) == len(after) else None
+        same_place = next((n for j, n in new if j == i), None) if len(old) == len(fresh) else None
         match = same_place or next((n for _j, n in new if hours(n) == hours(z)), None)
         if match is not None and match.name not in out.values():
             out[z.name] = match.name
     return out
+
+
+def _zone_ids(before, after, renamed: Mapping[str, str]) -> tuple:
+    """The saved zones, each with an id: its own; else the id of the zone it renames or of the zone
+    of its name no id matched (a page before 0.3 sends none); else the next one free (`with_ids`)."""
+    sent = {z.id for z in after if z.id}
+    free = {z.name: z.id for z in before if z.id and z.id not in sent}
+    by_new = {b: free.get(a) for a, b in renamed.items()}
+    out = []
+    for z in after:
+        if not z.id and (i := by_new.get(z.name) or free.get(z.name)) and i not in sent:
+            sent.add(i)
+            z = replace(z, id=i)
+        out.append(z)
+    return with_ids(out, taken=[z.id for z in before])
 
 
 @_command({"type": "tariff/save", vol.Required("tariff"): dict, vol.Optional("confirm", default=False): bool})
@@ -591,7 +615,10 @@ async def ws_tariff_save(hass, connection, msg, co) -> None:
         co.config.tariff = held
     gone = co.helpers.removed_by(before, after)
     renamed = _renamed_zones(co.config.tariff.zones, t.zones)
-    dropped = [z.name for z in co.config.tariff.zones if z.name not in {n.name for n in t.zones} and z.name not in renamed]
+    t = replace(t, zones=_zone_ids(co.config.tariff.zones, t.zones, renamed))
+    kept = {z.id for z in t.zones if z.id}
+    dropped = [z.name for z in co.config.tariff.zones
+               if not (z.id and z.id in kept) and z.name not in {n.name for n in t.zones} and z.name not in renamed]
     plain = dropped[0] if len(dropped) == 1 else ", ".join(dropped[:-1]) + " and " + dropped[-1] if dropped else ""
     question = (f"Delete the {plain} zone{'s' if len(dropped) > 1 else ''}?" if dropped
                 else " ".join(f"Rename the {a} zone to {b}?" for a, b in renamed.items()) if renamed
@@ -835,15 +862,26 @@ def _problem(p) -> dict:
 
 @_command({"type": "recipes"}, is_async=False)
 def ws_recipes(hass, connection, msg, co) -> None:
-    """My recipes, the Library (`added`: a My copy of it exists), and the New automation tiles: My
-    recipes, then the Library's not added yet (choosing one copies it to My recipes)."""
+    """My recipes, the Library (`added`: a My copy of it exists; `copy`: the newest My copy of it that
+    no automation links to yet, which the row offers to make an automation from), and the New
+    automation tiles: My recipes, then the Library's not added yet (choosing one copies it to My
+    recipes)."""
     book = co.book
     updates = book.updates()
     mine = [{"id": rid, "name": r.name, "sub": _used_words(len(_used_by(co, rid))), "update": rid in updates,
              "used_by": _used_by(co, rid)}
             for rid, r in sorted(book.mine.items(), key=lambda x: x[1].name.lower())]
     added = {r.from_[0] for r in book.mine.values() if r.from_ is not None} | set(book.mine)
-    library = [{"id": rid, "name": r.name, "sub": " ".join(p.text for p in words.tile(r)), "added": rid in added}
+    used = {a.recipe.id for a in co.config.automations.values() if a.recipe is not None}
+    copies: dict[str, list[str]] = {}
+    for mid, m in book.mine.items():
+        if m.from_ is not None and mid not in used:
+            copies.setdefault(m.from_[0], []).append(mid)
+
+    def newest(ids: list[str]) -> str | None:  # watchdog, watchdog_2, watchdog_10: the last added
+        return max(ids, key=lambda i: (int(i.rsplit("_", 1)[1]) if i.rsplit("_", 1)[-1].isdigit() else 1, i), default=None)
+    library = [{"id": rid, "name": r.name, "sub": " ".join(p.text for p in words.tile(r)), "added": rid in added,
+                "copy": newest(copies.get(rid, []))}
                for rid, r in sorted(recipes.LIBRARY.items(), key=lambda x: x[1].name.lower())]
     connection.send_result(msg["id"], {"mine": mine, "library": library,
                                        "tiles": [_tile(r) for r in recipes.RECIPES.values()]})

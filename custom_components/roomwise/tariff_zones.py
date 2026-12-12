@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from typing import Any
 
@@ -39,18 +39,40 @@ class Zone:
     weekdays: tuple[Span, ...] = ()
     weekends: tuple[Span, ...] = ()
     rest: bool = False                # "the rest of the time"
+    id: str = ""                      # "z1", "z2"…: kept through a rename and a reorder ("" before 0.3)
 
     def to_dict(self) -> dict[str, Any]:
-        return {"name": self.name, "price": self.price, "every_day": [list(s) for s in self.every_day],
-                "weekdays": [list(s) for s in self.weekdays], "weekends": [list(s) for s in self.weekends],
-                "rest": self.rest}
+        out = {"name": self.name, "price": self.price, "every_day": [list(s) for s in self.every_day],
+               "weekdays": [list(s) for s in self.weekdays], "weekends": [list(s) for s in self.weekends],
+               "rest": self.rest}
+        if self.id:
+            out["id"] = self.id
+        return out
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> Zone:
         def spans(key: str) -> tuple[Span, ...]:
             return tuple((str(s[0]), str(s[1])) for s in d.get(key) or ())
         return cls(str(d.get("name") or ""), d.get("price"), spans("every_day"), spans("weekdays"),
-                   spans("weekends"), bool(d.get("rest", False)))
+                   spans("weekends"), bool(d.get("rest", False)), str(d.get("id") or ""))
+
+
+_ZONE_ID = re.compile(r"z(\d+)")
+
+
+def with_ids(zones: Iterable[Zone], taken: Iterable[str] = ()) -> tuple[Zone, ...]:
+    """The zones, each without an id given the next one free: `z<max+1>` past every id there and
+    every id in `taken` (a zone deleted keeps its id from being given to a new one in one save)."""
+    zones = tuple(zones)
+    nums = [int(m.group(1)) for i in (*taken, *(z.id for z in zones)) if (m := _ZONE_ID.fullmatch(i or ""))]
+    n = max(nums, default=0)
+    out = []
+    for z in zones:
+        if not z.id:
+            n += 1
+            z = replace(z, id=f"z{n}")
+        out.append(z)
+    return tuple(out)
 
 
 @dataclass(frozen=True)
