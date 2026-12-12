@@ -99,3 +99,24 @@ async def test_make_it_a_setting_keeps_the_files_comments(hass, hass_ws_client, 
     assert r["ok"] is True
     after = book.path("staircase").read_text(encoding="utf-8")
     assert "$bottom_to" in after and "# each sensor counts" in after
+
+
+def test_a_comment_above_a_step_that_changes_from_flow_to_block_stays_above_it():
+    """Re-review: the Library's wall_switch.yaml writes its step as one flow line; the dump writes
+    it as block lines, and the comment above it was lost."""
+    text = (Path(__file__).parents[1] / "custom_components/roomwise/recipes/library/wall_switch.yaml").read_text(encoding="utf-8")
+    r, _ = parse(text, "wall_switch")
+    out = keep_comments(text, dump(r))
+    assert _same(out, dump(r))
+    comment = next(line.strip() for line in text.splitlines() if line.strip().startswith("#"))
+    assert comment in out and out.index(comment) < out.index("id: switch.buttons")
+
+
+def test_a_trailing_comment_after_an_apostrophe_stays():
+    """Re-review: `name: Owner's stairs  # note` lost its note (the ' read as a quote)."""
+    text = TEXT.replace("name: Stairs   # what the list shows", "name: Owner's stairs  # renamed by me")
+    r, problems = parse(text, "stairs")
+    assert r is not None and not problems and r.name == "Owner's stairs"
+    out = keep_comments(text, dump(r))
+    assert _same(out, dump(r)) and "# renamed by me" in out
+    assert "it's a note" in keep_comments(TEXT.replace("# what the list shows", "# it's a note"), dump(parse(TEXT, "stairs")[0]))

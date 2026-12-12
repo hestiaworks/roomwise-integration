@@ -853,14 +853,21 @@ def _lines_of(text: str) -> list[tuple[str, str, str | None]]:
 def _split_comment(line: str) -> tuple[str, str | None]:
     """`key: value  # note` → ("key: value", "# note"): a # outside quotes after a space."""
     quote: str | None = None
-    for i, ch in enumerate(line):
+    i = 0
+    while i < len(line):
+        ch = line[i]
         if quote:
-            if ch == quote:
+            if ch == "\\" and quote == '"':
+                i += 1                                   # "\"" inside double quotes
+            elif ch == quote and quote == "'" and line[i + 1:i + 2] == "'":
+                i += 1                                   # '' inside single quotes
+            elif ch == quote:
                 quote = None
-        elif ch in "\"'":
-            quote = ch
+        elif ch in "\"'" and (not line[:i].strip() or line[:i].rstrip()[-1] in ":-[{,?"):
+            quote = ch                                   # a quote opens only where a value starts
         elif ch == "#" and i > 0 and line[i - 1] in " \t":
             return line[:i].rstrip(), line[i:]
+        i += 1
     return line, None
 
 
@@ -871,6 +878,10 @@ def _key(line: str) -> str:
 def _head(line: str) -> str:
     """What a line is about: `- id: stairs.1` and `bottom: {...}` keep it when their values change."""
     s = line.strip()
+    if s.startswith("- {"):
+        s = "- " + s[3:]                                 # a flow step and its block form read alike
+    if re.match(r"^(- )?id:", s):
+        return re.split(r"[,}]", s, maxsplit=1)[0].strip()  # "- id: switch.buttons": the step itself
     return s.split(":", 1)[0] if ":" in s else s
 
 
