@@ -43,7 +43,7 @@ from .blocks.base import Link
 from .const import DOMAIN
 from .gentle.mover import cover_unique_id
 from .model import Automation, Replaced
-from .recipes import recovery
+from .blocks import recovery
 
 if TYPE_CHECKING:
     from .coordinator import RoomwiseCoordinator

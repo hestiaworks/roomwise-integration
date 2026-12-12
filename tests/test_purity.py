@@ -37,7 +37,8 @@ def ha_imports(src: str) -> list[str]:
 
 
 def test_pure_list_is_not_empty():
-    assert len(const.PURE_MODULES) >= 40
+    # 0.2: the ten Python recipe modules became Library files (38 modules left)
+    assert len(const.PURE_MODULES) >= 35
 
 
 def test_the_check_finds_every_kind_of_import():

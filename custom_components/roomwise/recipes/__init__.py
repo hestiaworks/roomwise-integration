@@ -6,9 +6,8 @@ every load (`rows_of`), with fixed template row ids so block memory and timers s
 A form value `None` means "use the house default" ("Same as Settings").
 
 Recipes are files (`fileformat.RecipeFile`) compiled into `RecipeDef`s (`compile.to_def`).
-`LIBRARY` is read from `library/*.yaml` at import and `RECIPES` is built from it (a Library file
-takes the place of a Python recipe of the same id); `use(files)` rebuilds `RECIPES` from the
-files given (My recipes, at start).
+`LIBRARY` is read from `library/*.yaml` at import and `RECIPES` is built from it; `use(files)`
+rebuilds `RECIPES` from the files given (My recipes, at start).
 """
 
 from __future__ import annotations
@@ -52,11 +51,6 @@ class RecipeDef:
 
 
 RECIPES: dict[str, RecipeDef] = {}
-
-
-def register(recipe: RecipeDef) -> RecipeDef:
-    RECIPES[recipe.id] = recipe
-    return recipe
 
 
 def rows_of(a: Automation, house: HouseSettings) -> tuple[Row, ...]:
@@ -135,10 +129,7 @@ def recipe_note(recipe_id: str) -> str:
             "the recipe and other automations made from it don’t change.")
 
 
-# The recipes register themselves on import (after RECIPES and register exist).
-from . import appliance, ha_start, recovery, tariff, watchdog  # noqa: E402,F401
-
-# The Library: recipe files shipped with Roomwise (after the Python recipes, which they replace).
+# The Library: the recipe files shipped with Roomwise.
 from .compile import to_def  # noqa: E402
 from .fileformat import parse  # noqa: E402
 

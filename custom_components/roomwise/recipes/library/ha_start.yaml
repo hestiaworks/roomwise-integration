@@ -1,0 +1,18 @@
+recipe: ha_start
+name: After Home Assistant starts
+version: 1
+sections:
+  start: {title: After Home Assistant starts}
+inputs:
+  wait_min: {type: minutes, default: 5, label: Wait, section: start}
+  action:   {type: action, label: Then, section: start}
+steps:
+  # only Home Assistant's own start counts, never a Roomwise reload
+  - id: ha_start.when
+    when:
+      - {ha_start: true, wait_min: "$wait_min|or_none"}
+  - {id: ha_start.do, then: $action}
+words:
+  does: "Home Assistant starts → wait {wait_min} → {action|action_words|chip:lt}"
+  line: "Home Assistant starts → wait *{wait_min}* → {action|action_words|or:nothing yet}"
+  tile: "Home Assistant starts → wait {wait_min} → {action|ph:do something}"

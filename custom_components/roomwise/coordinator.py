@@ -838,10 +838,10 @@ class RoomwiseCoordinator:
         longer was left on by its failure path, and does not hold the watch back."""
         if not any((k := moving.KINDS.get(r.kind)) is not None and k.is_on(self.hass, r) for r in a.replaces):
             return False
-        helper = recipes.recovery.old_helper(a)
+        helper = blocks.recovery.old_helper(a)
         st = self.hass.states.get(helper) if helper is not None else None
         return (st is not None and st.state == "on"
-                and now - st.last_changed <= recipes.recovery.old_cycle_longest(a))
+                and now - st.last_changed <= blocks.recovery.old_cycle_longest(a))
 
     async def _plug_on(self, a: Automation, spec, now: datetime) -> None:
         did: list[LogLine] = []

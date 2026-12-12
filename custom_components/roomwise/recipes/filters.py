@@ -129,6 +129,11 @@ def chips(value: Any, form: Mapping, names: Mapping[str, str], arg: str = "") ->
     return [C(names.get(e) or e, arg) for e in ents] or None
 
 
+def num_(value: Any, form: Mapping, names: Mapping[str, str]) -> Part:
+    """The value as it is in a number-style chip, an empty one too (a tariff's option)."""
+    return C("" if value is None else str(value), "num")
+
+
 def plural(value: Any, form: Mapping, names: Mapping[str, str], arg: str = "") -> str:
     """`{max_attempts|plural:attempt}` → "3 attempts", "1 attempt"."""
     n = int(value or 0)
@@ -338,6 +343,7 @@ FILTERS: dict[str, Callable[..., Any]] = {
     "either": either,
     "chip": chip,
     "chips": chips,
+    "num": num_,
     "plural": plural,
     "duration": duration,
     "plus": plus,

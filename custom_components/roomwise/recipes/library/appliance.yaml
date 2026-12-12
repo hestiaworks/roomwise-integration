@@ -1,0 +1,28 @@
+recipe: appliance
+name: Appliance finished
+version: 1
+sections:
+  appliance: {title: Appliance}
+  tell:      {title: Tell}
+inputs:
+  cycle_sensor:   {type: sensor, label: Its cycle sensor, help: "Its Appliance Cycle sensor: idle, running, finished.", section: appliance}
+  appliance_name: {type: text, default: "", label: Its name in the message, section: appliance}
+  emoji:          {type: text, default: "🧺", label: Emoji, section: appliance}
+  currency:       {type: text, default: UAH, label: Currency, section: appliance}
+  notify_targets: {type: notify targets, default: [], label: Tell, section: tell}
+  notify_start:   {type: on/off, default: true, label: When it starts, section: tell}
+  notify_finish:  {type: on/off, default: true, label: When it finishes, help: "How long it ran, energy and cost.", section: tell}
+steps:
+  # the cycle sensor goes idle or finished → running, or running → finished; the block sends the notice
+  - id: appliance.when
+    when:
+      - {sensor: $cycle_sensor, from: [idle, finished], to: running}
+      - {sensor: $cycle_sensor, from: running, to: finished}
+  - id: appliance.cycle
+    block: appliance_cycle
+    with: {sensor: $cycle_sensor, name: "$appliance_name|or:automation_name", emoji: $emoji, currency: $currency,
+           targets: $notify_targets, notify_start: $notify_start, notify_finish: $notify_finish}
+words:
+  does: "{cycle_sensor|appliance|chip:sn} {notify_start|appliance_when} → tell {notify_targets|chip:lt} {notify_finish|either:time, energy and cost/the time}"
+  line: "{appliance_name|or:The appliance} {notify_start|appliance_when} → tell {notify_targets|names|or:someone} {notify_finish|either:time, energy and cost/the time}"
+  tile: "{cycle_sensor|ph:An appliance} finishes → tell {notify_targets|ph:someone} time, energy and cost"

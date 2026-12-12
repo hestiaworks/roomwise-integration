@@ -1,0 +1,42 @@
+recipe: recovery
+name: Power-cycle recovery
+version: 1
+sections:
+  device: {title: Device}
+  stuck:  {title: Stuck, sub: "the plug is on, the power this low and the voltage normal"}
+  cycle:  {title: Power-cycle}
+  tell:   {title: Tell}
+inputs:
+  device_name:        {type: text, default: "", label: Its name in the message, section: device}
+  plug_switch:        {type: plug, label: Its plug, section: device}
+  power_sensor:       {type: sensor, label: Power, section: device}
+  voltage_sensor:     {type: sensor, label: Voltage, optional: true, section: device}
+  protection_power:   {type: watts, default: 0, label: Power at most, help: "0 W: never counts as stuck.", section: stuck}
+  confirm_min:        {type: minutes, default: 5, label: For, section: stuck}
+  min_voltage:        {type: number, default: 207, label: Voltage from, section: stuck}
+  max_voltage:        {type: number, default: 253, label: Voltage up to, section: stuck}
+  auto_recovery:      {type: on/off, default: false, label: Power-cycle it by itself, help: "Off: it is only written down.", section: cycle}
+  off_s:              {type: number, default: 15, label: Off for, section: cycle}
+  settle_min:         {type: minutes, default: 3, label: Then check after, section: cycle}
+  max_attempts:       {type: number, default: 3, label: At most, section: cycle}
+  reset_after_h:      {type: hours, default: 24, label: Count again after normal for, section: cycle}
+  notify_targets:     {type: notify targets, default: [], label: Tell, section: tell}
+  notify_recovered:   {type: on/off, default: false, label: When it’s back, section: tell}
+  in_progress_entity: {type: entity, label: The old automation’s in-progress helper, optional: true, section: device,
+                       help: "Kept from an imported automation, so it is not switched on mid-cycle."}
+steps:
+  # the power sensor changes; the block watches the plug and voltage too and switches the plug itself
+  - id: recovery.when
+    when:
+      - {sensor: $power_sensor}
+  - id: recovery.block
+    block: power_cycle
+    with: {device_name: "$device_name|or:automation_name", plug_switch: $plug_switch, power_sensor: $power_sensor,
+           voltage_sensor: $voltage_sensor, protection_power: $protection_power, confirm_min: $confirm_min,
+           min_voltage: $min_voltage, max_voltage: $max_voltage, auto_recovery: $auto_recovery, off_s: $off_s,
+           settle_min: $settle_min, max_attempts: $max_attempts, reset_after_h: $reset_after_h,
+           notify_targets: $notify_targets, notify_recovered: $notify_recovered, in_progress_entity: $in_progress_entity}
+words:
+  does: "{device_name|or_name:power_sensor|or:The device|chip:sn} looks stuck → power-cycle {plug_switch|chip:lt} at most {max_attempts|plural:attempt|chip:num}"
+  line: "{device_name|or:The device} looks stuck → power-cycle {plug_switch|names|or:its plug}, at most {max_attempts|plural:attempt}"
+  tile: "{device_name|ph:A device} looks stuck → power-cycle {plug_switch|ph:its plug} at most {max_attempts|plural:attempt|chip:num}"

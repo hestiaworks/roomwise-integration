@@ -1,0 +1,28 @@
+recipe: watchdog
+name: Sensor watchdog
+version: 1
+sections:
+  sensors: {title: Sensors}
+  tell:    {title: Tell}
+inputs:
+  entities:       {type: sensors, default: [], label: Sensors, section: sensors}
+  when:           {type: choice, default: unavailable, options: [unavailable, silent], label: Counts when it is, section: sensors}
+  for_min:        {type: minutes, default: 120, least: 1, label: For, section: sensors}
+  title:          {type: text, default: Zigbee sensor stopped reporting, label: Title, section: tell}
+  message:        {type: text, default: "{name} has been silent since {since}. Press the button on the device.", label: Message,
+                   help: "{name} and {since} are filled in.", section: tell}
+  phone_message:  {type: text, default: Check the disconnected sensors, label: On a phone, section: tell}
+  notify_targets: {type: notify targets, default: [persistent], label: Tell, section: tell}
+steps:
+  # each sensor becomes unavailable (silent: changes at all); the block sends the notices itself
+  - id: watchdog.when
+    when:
+      - {sensor: $entities, to: "$when|unless:silent"}
+  - id: watchdog.block
+    block: watchdog
+    with: {entities: $entities, when: $when, for_min: $for_min, title: $title, message: $message,
+           phone_message: $phone_message, notify_targets: $notify_targets}
+words:
+  does: "{entities|name_or_count:sensor|chip:sn} {when|text} for {for_min|duration|chip:num} → tell {notify_targets|who|chip:lt}"
+  line: "{entities|name_or_count:sensor|or:0 sensors} {when|text} for *{for_min|duration}* → tell {notify_targets|who}"
+  tile: "{entities|ph:A sensor} unavailable for {for_min|duration|chip:num} → tell {notify_targets|ph:someone}"

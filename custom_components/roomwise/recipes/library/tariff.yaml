@@ -1,0 +1,30 @@
+recipe: tariff
+name: Tariff sync
+version: 1
+sections:
+  tariff: {title: Tariff}
+inputs:
+  source:     {type: sensor, label: Tariff from, section: tariff}
+  selects:    {type: entities, default: [], label: Selects to set, section: tariff}
+  on_option:  {type: text, default: night, label: While it’s on, section: tariff}
+  off_option: {type: text, default: day, label: While it’s off, section: tariff}
+  at_start:   {type: on/off, default: true, label: Set them when Home Assistant starts, section: tariff}
+steps:
+  # one lane per value: the source turns on (or Home Assistant starts) → it is on → set the selects;
+  # a source without a value sets nothing
+  - id: tariff.on.when
+    when:
+      - {sensor: $source, to: "on"}
+      - {ha_start: true, only_if: $at_start}
+  - {id: tariff.on.if, if: {state: $source, is: "on"}}
+  - {id: tariff.on.set, then: {select: $selects, option: $on_option}}
+  - id: tariff.off.when
+    when:
+      - {sensor: $source, to: "off"}
+      - {ha_start: true, only_if: $at_start}
+  - {id: tariff.off.if, if: {state: $source, is: "off"}}
+  - {id: tariff.off.set, then: {select: $selects, option: $off_option}}
+words:
+  does: "{source|chip:sn} on → {on_option|num} off → {off_option|num} · {selects|chip:lt}"
+  line: "{source|names|or:The tariff} on → *{on_option|text}*, off → *{off_option|text}* · {selects|names|or:the selects}"
+  tile: "{source|ph:A tariff} on → {on_option|num} off → {off_option|num} · {selects|ph:selects}"

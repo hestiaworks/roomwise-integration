@@ -22,16 +22,20 @@ reset_after_h, notify_targets: [notify...], notify_recovered}`.
 Memory: `{"attempts": int, "in_progress": bool, "stuck_since": iso|null, "healthy_since":
 iso|null, "reported": bool, "phase": "watching"|"off"|"on"|"settle", "tries": int}`
 (`tries`: turn-ons sent in this power-on). Timers: `confirm`, `off`, `retry`, `settle`, `healthy`.
+
+Also here, for an automation made from the Power-cycle recovery recipe that replaced an old
+automation (`old_cycling`, `old_helper`, `old_cycle_longest`): the old one's in-progress helper,
+which the recipe's form keeps as `in_progress_entity`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from ..model import Action
+from ..model import Action, Automation
 from . import register
 from .base import Command, Ctx, Input, Link, LogLine, Result, Timer
 from .pause import hhmm, name_of
@@ -43,6 +47,7 @@ DEFAULTS: Mapping[str, Any] = {
 }
 TRIES, TRY_EVERY = 5, timedelta(seconds=30)
 PHASES = ("watching", "off", "on", "settle")
+RECIPE, BLOCK = "recovery", "recovery.block"  # the recipe and its block row (memory is seeded there)
 
 
 def _get(settings: Mapping, key: str) -> Any:
@@ -401,3 +406,28 @@ class Recovery:
 
 
 register(Recovery())
+
+
+# --- An imported recovery and the old automation it replaced ----------------------------------
+
+def old_helper(a: Automation) -> str | None:
+    """The old automation's in-progress helper an imported recovery keeps, if any."""
+    if a.recipe is None or a.recipe.id != RECIPE:
+        return None
+    helper = a.recipe.form.get("in_progress_entity")
+    return str(helper) if helper else None
+
+
+def old_cycling(a: Automation, state_of: Callable[[str], str | None]) -> bool:
+    """An imported recovery whose old automation's in-progress helper is on: the old one is
+    (or was, when it stopped) in the middle of a power-cycle."""
+    helper = old_helper(a)
+    return helper is not None and state_of(helper) == "on"
+
+
+def old_cycle_longest(a: Automation) -> timedelta:
+    """The longest one run of the old automation keeps its helper on: its off window, 5 turn-ons
+    30 s apart, a 2 min margin, and at least 10 min. A helper on for longer was left on by the
+    old one's failure path (it never clears it), not by a run still going."""
+    off_s = float(_get(a.recipe.form if a.recipe is not None else {}, "off_s"))
+    return max(timedelta(seconds=off_s) + TRIES * TRY_EVERY + timedelta(minutes=2), timedelta(minutes=10))

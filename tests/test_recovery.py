@@ -701,7 +701,7 @@ async def test_a_stale_old_helper_does_not_hold_the_watch_back(hass, hass_storag
 
 
 def test_the_old_cycles_longest_run():
-    from custom_components.roomwise.recipes.recovery import old_cycle_longest
+    from custom_components.roomwise.blocks.recovery import old_cycle_longest
 
     def rec(off_s):
         a = new_from_recipe("recovery", None, {**FORM, "off_s": off_s, "in_progress_entity": HELPER}, "B")
