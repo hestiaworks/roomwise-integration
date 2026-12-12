@@ -30,7 +30,6 @@ from .house import HouseSettings, diff
 from .model import Automation, Replaced
 from .periods import PERIODS, Start
 from .recipes import new_from_recipe
-from .recipes.gentle_curtains import NAME as GENTLE_NAME
 
 MOTION_BLUEPRINT = "motion_time_based_lights"
 SWITCH_BLUEPRINT = "mqtt_multi_button_switch"
@@ -39,6 +38,7 @@ RECOVERY_BLUEPRINT = "power_cycle_recovery"
 RECOVERY_ROW = "recovery.block"  # the recipe's block row: its memory is seeded from the old helpers
 STAIRCASE_ALIAS = "staircase down light"  # the old automation's name, compared ignoring case
 STAIRCASE_NAME = "Staircase lights"
+GENTLE_NAME = "Gentle curtains"  # an imported Gentle Cover room's automation
 _STAIRCASE_INPUTS = frozenset({"motion_entities", "distance_sensors", "occupancy_max_distance", "distance_ranges"})
 
 _MOTION_INPUTS = frozenset({

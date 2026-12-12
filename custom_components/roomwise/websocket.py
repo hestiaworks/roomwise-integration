@@ -37,7 +37,7 @@ from . import activity, moving, recipes, trips, view, zigbee
 from .const import DOMAIN
 from .house import HouseSettings, validate_house
 from .model import Automation, Replaced, row_from_dict, validate_rows
-from .recipes import wall_switch
+from .recipes import kinds_buttons
 
 ERR_NOT_LOADED = "not_loaded"
 ERR_CLOSED = "closed"
@@ -45,7 +45,7 @@ NO_NAME = "Give it a name."
 ACTIVITY_DAYS = 14
 
 # A form's own checks, by recipe (the others take what their pickers allow).
-_FORM_CHECKS: dict[str, Callable[[Mapping], dict[str, str]]] = {wall_switch.ID: wall_switch.validate}
+_FORM_CHECKS: dict[str, Callable[[Mapping], dict[str, str]]] = {"wall_switch": kinds_buttons.validate}
 
 # Picker role → (domains, device classes or None for any); "switch" lists Zigbee2MQTT switches.
 ROLES: dict[str, tuple[tuple[str, ...], tuple[str, ...] | None]] = {

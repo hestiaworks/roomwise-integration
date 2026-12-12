@@ -2,9 +2,14 @@
 
 `$key` is the input's value: the form's, else (`None` or missing) the house's for a house-linked
 input (`default: house.<key>[.<sub>]`), else the input's default. Numbers and lists go in whole.
-`only_if: $key` (or a list: all of them) keeps a step, trigger or branch item only while the
-value is filled (not `None`, `""`, `False` or empty). A trigger whose entity is a list becomes one
-trigger per entity. The `buttons` step kind is code (`kinds_buttons.expand`) and reads the form as
+`$automation_name` is the automation's name (None when it has none). `"$key|filter:arg"` passes
+the value through a value filter (`filters.VALUE_FILTERS`; `own` may leave a `with:` key out).
+`only_if: $key` (or a list: all of them; a list inside it: any of those) keeps a step, trigger or
+branch item only while the value is filled (`kinds.filled`: not `None`, `""`, `False`, 0 or
+empty). A trigger whose entity is a list becomes one trigger per entity. A state trigger's
+`within:` (with its `distance:`) sets the when row's `within_m` even when `only_if` leaves the
+trigger out (0.1's staircase). `then: $action` takes an `action` input (`kinds.action_of`); the
+row is left out while none is picked. The `buttons` step kind is code (`kinds_buttons.expand`) and reads the form as
 it is stored: a house-linked `None` stays `None` there (the coordinator resolves it per light).
 A block step's outcome words (`words.outcomes`, per period of `words_for:`) go into its settings:
 Direction's as 0.1's `did`/`say`, any other block's as `settings["words"][outcome][period]`.
@@ -19,8 +24,9 @@ from typing import Any
 from ..house import HouseSettings
 from ..model import ACTION_KINDS, Action, Condition, Row, Trigger, row_to_dict
 from . import Field, RecipeDef
-from .fileformat import CONDITION_KINDS, TRIGGER_KINDS, RecipeFile, house_key
-from .kinds import KINDS
+from .fileformat import CONDITION_KINDS, RESERVED, TRIGGER_KINDS, RecipeFile, house_key
+from .filters import OMIT, VALUE_FILTERS
+from .kinds import KINDS, action_of, filled  # noqa: F401 - `filled` is read from here too
 from .kinds_buttons import expand
 
 _TRIGGER_NAMES = {"from": "from_", "for": "for_s"}
@@ -28,15 +34,20 @@ _ACTION_NAMES = {"after": "after_s", "for": "for_s"}
 _ACTION_FIELDS = ("brightness", "after_s", "for_s", "keep_on_while")
 
 
-def filled(v: Any) -> bool:
-    return not (v is None or v is False or v == "" or (isinstance(v, (list, tuple, Mapping)) and not v))
+def _ref(v: Any) -> tuple[str, list[tuple[str, str]]] | None:
+    """"$lights|stored" → ("lights", [("stored", "")]); anything else → None."""
+    if not (isinstance(v, str) and v.startswith("$")):
+        return None
+    key, *filters = v[1:].split("|")
+    if not key.isidentifier():
+        return None
+    return key, [(f.partition(":")[0], f.partition(":")[2]) for f in filters]
 
 
 def _key(v: Any) -> str | None:
-    """"$lights" → "lights"; anything else → None."""
-    if isinstance(v, str) and v.startswith("$") and v[1:].isidentifier():
-        return v[1:]
-    return None
+    """"$lights" (or "$lights|stored") → "lights"; anything else → None."""
+    ref = _ref(v)
+    return ref[0] if ref else None
 
 
 def house_value(house: HouseSettings, key: str) -> Any:
@@ -49,18 +60,22 @@ def house_value(house: HouseSettings, key: str) -> Any:
 class Values:
     """How a recipe's `$key`s read for one form (`template`: they stay `"$key"`)."""
 
-    def __init__(self, r: RecipeFile, form: Mapping, house: HouseSettings, template: bool = False):
+    def __init__(self, r: RecipeFile, form: Mapping, house: HouseSettings, template: bool = False,
+                 name: str = ""):
         self.inputs = {i.key: i for i in r.inputs}
         self.form = form
         self.house = house
         self.template = template
+        self.name = name or None
 
     def get(self, key: str) -> Any:
         if self.template:
             return f"${key}"
+        if key in RESERVED and key not in self.inputs:
+            return self.name
         v = self.form.get(key)
         if v is not None:
-            return v
+            return copy.deepcopy(v)
         inp = self.inputs.get(key)
         if inp is None:
             return None
@@ -78,18 +93,29 @@ class Values:
 
     def sub(self, value: Any, raw: bool = False) -> Any:
         if isinstance(value, Mapping):
-            return {k: self.sub(v, raw) for k, v in value.items()}
+            out = {k: self.sub(v, raw) for k, v in value.items()}
+            return {k: v for k, v in out.items() if v is not OMIT}
         if isinstance(value, list):
-            return [self.sub(v, raw) for v in value]
-        key = _key(value)
-        if key is not None:
-            return self.raw(key) if raw else self.get(key)
-        return value
+            return [v for v in (self.sub(v, raw) for v in value) if v is not OMIT]
+        ref = _ref(value)
+        if ref is None:
+            return value
+        if self.template:
+            return value
+        key, filters = ref
+        v = self.raw(key) if raw else self.get(key)
+        for name, arg in filters:
+            v = VALUE_FILTERS[name](v, key, self, arg)
+        return v
 
     def keeps(self, only_if: Any) -> bool:
+        """All of them filled; a list inside the list: any of those."""
         if only_if is None or self.template:
             return True
-        return all(filled(self.sub(x)) for x in (only_if if isinstance(only_if, list) else [only_if]))
+
+        def one(x: Any) -> bool:
+            return any(filled(self.sub(y)) for y in x) if isinstance(x, list) else filled(self.sub(x))
+        return all(one(x) for x in (only_if if isinstance(only_if, list) else [only_if]))
 
 
 # --- Steps → rows --------------------------------------------------------------------------
@@ -101,21 +127,20 @@ def _first(spec: Mapping, kinds) -> str:
 def _triggers(specs: list, vals: Values, settings: dict) -> tuple[Trigger, ...]:
     out: list[Trigger] = []
     for t in specs:
-        if not vals.keeps(t.get("only_if")):
-            continue
         head = _first(t, TRIGGER_KINDS)
         kind = TRIGGER_KINDS[head]
+        if kind == "state" and "within" in t:
+            within = vals.sub(t["within"])
+            near = vals.sub(t["distance"]) if "distance" in t else True
+            if filled(within) and filled(near):
+                settings.setdefault("within_m", within)
+        if not vals.keeps(t.get("only_if")):
+            continue
         kw: dict[str, Any] = {}
         for k, v in t.items():
-            if k in ("only_if", "distance", head):
+            if k in ("only_if", "distance", head) or (k == "within" and kind == "state"):
                 continue
             if k == "within":
-                if kind == "state":
-                    within = vals.sub(v)
-                    near = vals.sub(t["distance"]) if "distance" in t else True
-                    if filled(within) and filled(near):
-                        settings.setdefault("within_m", within)
-                    continue
                 kw["within_s"] = vals.sub(v)
                 continue
             kw[_TRIGGER_NAMES.get(k, k)] = vals.sub(v)
@@ -191,6 +216,11 @@ class _Build:
         if "if" in step:
             return (Row(sid, "if", condition=_condition(step["if"], self.vals), settings=_settings(step, self.vals)),)
         if "then" in step:
+            if isinstance(step["then"], str):  # an `action` input
+                if self.vals.template:
+                    return (Row(sid, "then", settings={**_settings(step, self.vals), "action": step["then"]}),)
+                action = action_of(self.vals.sub(step["then"]))
+                return (Row(sid, "then", action=action, settings=_settings(step, self.vals)),) if action else ()
             return (Row(sid, "then", action=_action(step["then"], self.vals), settings=_settings(step, self.vals)),)
         if "buttons" in step:
             if self.vals.template:
@@ -234,7 +264,7 @@ class _Build:
 
 def build_rows(r: RecipeFile, form: Mapping, house: HouseSettings, name: str = "") -> tuple[Row, ...]:
     """The rows an automation made from this recipe runs, for its form."""
-    return tuple(_Build(r, Values(r, form, house), house).steps(r.steps))
+    return tuple(_Build(r, Values(r, form, house, name=name), house).steps(r.steps))
 
 
 def template_rows(r: RecipeFile) -> tuple[Row, ...]:

@@ -1,0 +1,39 @@
+recipe: motion_light
+name: Motion light
+version: 1
+sections:
+  sensors: {title: Sensors}
+  lights:  {title: Lights, sub: by time of day}
+  ranges:  {title: Distance ranges, sub: other lights by how far away someone is}
+  seen:    {title: When someone is seen}
+  by_hand: {title: A light turned off by hand}
+  silent:  {title: A sensor that stops talking}
+inputs:
+  sensors:          {type: sensors, default: [], label: Sees someone, section: sensors}
+  lights:           {type: lights by time of day, label: Lights, section: lights,
+                     default: {day: {regular: [], dimmable: []}, evening: {regular: [], dimmable: []}, night: {regular: [], dimmable: []}}}
+  distance_sensors: {type: sensors, default: [], label: Distance, optional: true, section: sensors}
+  max_distance_m:   {type: metres, label: Counts within, help: "Empty or 0 m: any distance.", optional: true, section: sensors}
+  ranges:           {type: distance ranges, default: [], label: Ranges, help: "None: the lights above, at any distance within the limit.",
+                     section: ranges}
+  pause_lights:     {type: lights, label: Lights that count, help: "Empty: its own lights.", optional: true, section: by_hand}
+  on_after_s:       {type: seconds, default: house.on_after_s, label: Turn on after they’ve been seen for, section: seen}
+  off_after_s:      {type: seconds, default: house.off_after_s, label: Turn off when nobody is seen for, section: seen}
+  brightness:       {type: brightness by time of day, default: house.brightness, label: Brightness, section: lights}
+steps:
+  # every motion sensor turning on and every distance reading is a trigger: the block lights only
+  # on one, and a reading coming within the limit is someone coming closer
+  - id: motion.when
+    when:
+      - {sensor: $sensors, to: "on"}
+      - {sensor: $distance_sensors}
+  # timings and brightness left "Same as Settings" stay out: the block reads the house's
+  - id: motion.presence
+    block: presence_light
+    with: {sensors: $sensors, lights: "$lights|stored", distance_sensors: $distance_sensors,
+           max_distance_m: $max_distance_m, ranges: $ranges, pause_lights: $pause_lights,
+           on_after_s: "$on_after_s|own", off_after_s: "$off_after_s|own", brightness: "$brightness|own"}
+words:
+  does: "While {sensors|chip:sn} sees someone → {lights|lights_of|chip:lt} {lights|how} · off after nobody for {off_after_s|seconds|chip:num}"
+  line: "Someone seen → {lights|lights_of|names|or:lights} {lights|how} · off after *{off_after_s|seconds}* empty"
+  tile: "While {sensors|ph:a sensor} sees someone → {lights|ph:lights} by time of day · off after nobody for {off_after_s|seconds|chip:num}"

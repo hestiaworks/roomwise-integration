@@ -10,8 +10,11 @@ motion sensor, …"), so their order here is the order a person reads.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
+
+from ..model import Action
 
 
 @dataclass(frozen=True)
@@ -106,3 +109,25 @@ def validate_value(kind: str, value: Any, least: float | None) -> str | None:
     if k.field_kind == "price" and value is not None and not _number(value):
         return "Has to be a number."
     return field_error(k.field_kind, value, least)
+
+
+def filled(v: Any) -> bool:
+    """Whether a value counts as set: not `None`, `""`, `False`, `0` or an empty list or map (0.1's
+    recipes read 0 as "off": a fan's rise of 0 %, a staircase's limit of 0 m)."""
+    if v is None or v is False or v == "":
+        return False
+    if isinstance(v, (int, float)):
+        return v != 0
+    return not (isinstance(v, (list, tuple, Mapping)) and not v)
+
+
+def action_of(spec: Any) -> Action | None:
+    """An `action` input's value (`{kind, targets, params}`) as a row's action: an add-on restart
+    names its add-on (`params.addon`) as the target. Nothing picked: None."""
+    if not isinstance(spec, Mapping) or not spec.get("kind"):
+        return None
+    params = dict(spec.get("params") or {})
+    if spec["kind"] == "addon_restart":
+        addon = params.pop("addon", None)
+        return Action("addon_restart", (str(addon),) if addon else (), params=params)
+    return Action(str(spec["kind"]), tuple(spec.get("targets") or ()), params=params)

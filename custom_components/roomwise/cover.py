@@ -31,17 +31,17 @@ from .gentle import block as gentle
 from .gentle.curve import OPEN
 from .gentle.mover import cover_unique_id, member_position
 from .model import Automation, Row
-from .recipes import gentle_curtains
 
 BASE_FEATURES = (CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
                  | CoverEntityFeature.SET_POSITION)
 TILT_FEATURES = (CoverEntityFeature.OPEN_TILT | CoverEntityFeature.CLOSE_TILT | CoverEntityFeature.STOP_TILT
                  | CoverEntityFeature.SET_TILT_POSITION)
 ASKED_TO_STOP = "Asked to stop"
+GENTLE_CURTAINS = "gentle_curtains"  # the recipe whose automations each have one gentle cover
 
 
 def _is_gentle(a: Automation) -> bool:
-    return a.recipe is not None and a.recipe.id == gentle_curtains.ID
+    return a.recipe is not None and a.recipe.id == GENTLE_CURTAINS
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:

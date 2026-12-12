@@ -4,9 +4,13 @@ Templates (`words.does`, `words.line`, `words.tile`, `words.outcomes`):
 - `{key}` — the input by its kind: an entity is its name chip (`lt` for a light, `fn` for a fan,
   else `sn`), numbers carry their unit ("8 %", "1.5 m"; seconds as minutes when whole minutes
   from 2 min: "3 min", "60 s"), an empty input is its "Pick …" chip;
-- `{key|filter}`, `{key|filter:arg}`, chained `{key|a|b}` — `filters.FILTERS`; text a filter gives
-  joins the words around it, Parts go in as they are;
-- `[ … ]` — shown only while every input inside is filled (a tile shows it, with its chips);
+- `{key|filter}`, `{key|filter:arg}`, chained `{key|a|b}` — `filters.FILTERS`, given the value
+  (a house-linked one read with the house's setting) and the form as it reads (defaults filled
+  in); text a filter gives (and a `W`) joins the words around it, chips go in as they are, `None`
+  leaves the input's empty words ("Pick …");
+- `[ … ]` — shown only while every input inside is set (a tile shows it, with its chips; a 0 is
+  set here, as 0.1 said "for 0 s");
+  `[ … | … ]` — the part after `|` instead while not (a tile shows the first);
 - `*…*` — the list row's keys (`line` keeps them; `does` drops them);
 - in outcomes, `{period}`, `{Period}` and `{name@period}` (`pct@period` → `evening_pct`,
   `down_pct@period` → `down_evening_pct`, a bare number: the words carry the unit); entities
@@ -25,12 +29,17 @@ from ..house import HouseSettings
 from ..model import Automation
 from ..sentence import C, P, Part, W, num
 from ..sentence import generic as _generic
-from .compile import Values, build_rows, filled
+from .compile import Values, build_rows
 from .fileformat import PERIODS, Input, RecipeFile, house_key, period_keys
 from .filters import FILTERS
 from .kinds import KINDS
 
 _DOMAIN_CLS = {"light": "lt", "fan": "fn"}
+
+
+def _set(v: Any) -> bool:
+    """Whether `[ … ]` may say a value: anything but `None`, `""`, `False` or an empty list or map."""
+    return not (v is None or v is False or v == "" or (isinstance(v, (list, tuple, Mapping)) and not v))
 
 
 # --- Templates -----------------------------------------------------------------------------
@@ -44,13 +53,26 @@ class _Hole:
 @dataclass(frozen=True)
 class _Opt:
     nodes: tuple
+    other: tuple | None = None  # `[ … | other ]`: said instead while `nodes` can't be
+
+
+def _opt(alts: list[list]) -> _Opt:
+    other = [x for alt in alts[1:] for x in alt] if len(alts) > 1 else None
+    return _Opt(tuple(alts[0]), None if other is None else tuple(other))
 
 
 def _parse(text: str) -> tuple:
-    """Literal text, holes and optional `[ … ]` groups (nested)."""
-    stack: list[list] = [[]]
+    """Literal text, holes and optional `[ … ]` / `[ … | … ]` groups (nested)."""
+    stack: list[list[list]] = [[[]]]  # each open group: its alternatives
     i = 0
     buf = ""
+
+    def flush() -> None:
+        nonlocal buf
+        if buf:
+            stack[-1][-1].append(buf)
+            buf = ""
+
     while i < len(text):
         ch = text[i]
         if ch == "{":
@@ -58,33 +80,29 @@ def _parse(text: str) -> tuple:
             if end < 0:
                 buf += text[i:]
                 break
-            if buf:
-                stack[-1].append(buf)
-                buf = ""
+            flush()
             name, *filters = [x.strip() for x in text[i + 1:end].split("|")]
-            stack[-1].append(_Hole(name, tuple(filters)))
+            stack[-1][-1].append(_Hole(name, tuple(filters)))
             i = end + 1
             continue
         if ch == "[":
-            if buf:
-                stack[-1].append(buf)
-                buf = ""
-            stack.append([])
+            flush()
+            stack.append([[]])
+        elif ch == "|" and len(stack) > 1:
+            flush()
+            stack[-1].append([])
         elif ch == "]" and len(stack) > 1:
-            if buf:
-                stack[-1].append(buf)
-                buf = ""
-            inner = stack.pop()
-            stack[-1].append(_Opt(tuple(inner)))
+            flush()
+            alts = stack.pop()
+            stack[-1][-1].append(_opt(alts))
         else:
             buf += ch
         i += 1
-    if buf:
-        stack[-1].append(buf)
+    flush()
     while len(stack) > 1:  # an unclosed `[` (the file check refuses it): read as if closed
-        inner = stack.pop()
-        stack[-1].append(_Opt(tuple(inner)))
-    return tuple(stack[0])
+        alts = stack.pop()
+        stack[-1][-1].append(_opt(alts))
+    return tuple(stack[0][0])
 
 
 def uses_period(template: Any) -> bool:
@@ -131,6 +149,13 @@ class _Render:
         self.house = house
         self.period = period
         self.tile = tile
+        self._as_read: dict | None = None
+
+    def as_read(self) -> dict:
+        """The form as it reads, for filters: every input's value, defaults filled in."""
+        if self._as_read is None:
+            self._as_read = {k: self.vals.get(k) for k in self.inputs}
+        return self._as_read
 
     # what a hole names
 
@@ -152,7 +177,7 @@ class _Render:
         for n in nodes:
             if isinstance(n, _Hole) and (key := self.key_of(n)) is not None:
                 inp = self.inputs[key]
-                if not (filled(self.value(key)) or (house_key(inp.default) and self.form.get(key) is None)):
+                if not (_set(self.value(key)) or (house_key(inp.default) and self.form.get(key) is None)):
                     return False
         return True
 
@@ -164,18 +189,22 @@ class _Render:
         key = self.key_of(h)
         if key is None:
             return [""]
-        v = self.value(key)
+        inp = self.inputs[key]
         if h.filters:
+            v = self.vals.get(key)
+            form = self.as_read()
             for f in h.filters:
                 fname, _, arg = f.partition(":")
                 fn = FILTERS[fname.strip()]
-                v = fn(v, self.form, self.names, arg.strip()) if arg else fn(v, self.form, self.names)
+                v = fn(v, form, self.names, arg.strip()) if arg else fn(v, form, self.names)
+            if v is None:
+                return self.plain(inp, None)
             if isinstance(v, Part):
-                return [v]
+                v = [v]
             if isinstance(v, list) and all(isinstance(x, Part) for x in v):
-                return list(v)
+                return [f" {x.text} " if x.cls == "w" else x for x in v]  # a filter's words join the words around
             return [str(v)]
-        inp = self.inputs[key]
+        v = self.value(key)
         if "@" in h.name:
             return [f"{v:g}" if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v)]
         return self.plain(inp, v)
@@ -216,6 +245,8 @@ class _Render:
                 out += self.hole(n)
             elif self.shown(n.nodes):
                 out += self.flat(n.nodes)
+            elif n.other is not None:
+                out += self.flat(n.other)
         return out
 
     def parts(self, nodes) -> list[Part]:

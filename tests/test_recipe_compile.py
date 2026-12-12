@@ -181,8 +181,10 @@ def test_to_def_is_a_recipe_def():
     assert d.line(FORM, {"light.hall_led": "Hall LED"}) == "Someone seen → Hall LED · off after *60 s*"
 
 
-def test_library_is_empty_until_the_files_come_and_use_swaps_recipes(tmp_path):
-    assert LIBRARY == {} and load_library(tmp_path) == {}
+def test_library_serves_recipes_and_use_swaps_them(tmp_path):
+    # the Library's files are the recipes (Tasks 5–6); an empty folder has none
+    assert LIBRARY and all(RECIPES[rid].file is LIBRARY[rid] for rid in LIBRARY)
+    assert load_library(tmp_path) == {}
     (tmp_path / "mini.yaml").write_text(MINI.text)
     assert load_library(tmp_path) == {"mini": MINI}
     (tmp_path / "bad.yaml").write_text("recipe: bad\nname: Bad\nsteps: []\n")
@@ -196,3 +198,76 @@ def test_library_is_empty_until_the_files_come_and_use_swaps_recipes(tmp_path):
     finally:
         RECIPES.clear()
         RECIPES.update(before)
+
+
+# --- What the Library's files need (Tasks 5–6) --------------------------------------------------
+
+LIB = recipe("""\
+recipe: lib
+name: Lib
+inputs:
+  fan:      {type: fan}
+  hum:      {type: sensor}
+  by:       {type: percent, default: 8}
+  level:    {type: percent, default: 75}
+  dist:     {type: sensor}
+  max_m:    {type: metres, default: 2.6}
+  bottom:   {type: motion sensor}
+  label:    {type: text, default: ""}
+  when:     {type: choice, default: unavailable, options: [unavailable, silent]}
+  wait_min: {type: minutes, default: 5}
+  action:   {type: action}
+  lights:   {type: lights by time of day, default: {day: {regular: [], dimmable: []}}}
+  off_s:    {type: seconds, default: house.off_after_s}
+steps:
+  - id: lib.when
+    when:
+      - {sensor: $bottom, within: $max_m, distance: $dist, only_if: $bottom}
+      - {rise: $hum, by: $by, only_if: [$hum, $by]}
+      - {sensor: $hum, to: "$when|unless:silent"}
+      - {ha_start: true, wait_min: "$wait_min|or_none"}
+  - {id: lib.then, then: {turn_on: $fan}, only_if: [$hum, [$by, $level]]}
+  - {id: lib.do, then: $action}
+  - id: lib.block
+    block: watchdog
+    with: {name: "$label|or:automation_name", own: $automation_name, lights: "$lights|stored", off_s: "$off_s|own"}
+""", "lib")
+
+
+def test_only_if_list_in_a_list_is_any_of_and_zero_is_empty():
+    rows = build_rows(LIB, {"hum": "sensor.h", "by": 0, "level": 0}, HouseSettings())
+    assert [r.id for r in rows] == ["lib.when", "lib.block"]
+    assert [t.kind for t in rows[0].triggers] == ["state", "ha_start"]           # no rise: by 0 is off
+    rows = build_rows(LIB, {"hum": "sensor.h", "by": 0}, HouseSettings())          # the level is on
+    assert [r.id for r in rows] == ["lib.when", "lib.then", "lib.block"]
+
+
+def test_distance_limit_kept_when_its_trigger_is_left_out():
+    # 0.1's staircase: the bottom's limit is set with a distance sensor even with no bottom sensor
+    rows = build_rows(LIB, {"dist": "sensor.d"}, HouseSettings())
+    assert rows[0].settings == {"within_m": 2.6}
+    assert build_rows(LIB, {"dist": "sensor.d", "max_m": 0}, HouseSettings())[0].settings == {}
+
+
+def test_value_filters_and_the_automation_name():
+    rows = build_rows(LIB, {"hum": "sensor.h", "when": "silent", "wait_min": 0}, HouseSettings(), name="Hall")
+    state, start = rows[0].triggers[-2:]
+    assert state.to is None and start.wait_min is None
+    assert rows[-1].settings == {"name": "Hall", "own": "Hall", "lights": {}}
+    rows = build_rows(LIB, {"hum": "sensor.h", "label": "Washer", "off_s": 30, "lights": {"day": {}}}, HouseSettings())
+    assert rows[0].triggers[-2].to == "unavailable" and rows[0].triggers[-1].wait_min == 5
+    assert rows[-1].settings == {"name": "Washer", "own": None, "lights": {"day": {}}, "off_s": 30}
+    assert blanks(LIB)["lib.block"]["settings/lights"] == "lights"
+
+
+def test_then_from_an_action_input():
+    rows = build_rows(LIB, {"action": {"kind": "addon_restart", "params": {"addon": "abcd1234_zigbee2mqtt"}}},
+                      HouseSettings())
+    assert rows[1] == Row("lib.do", "then", action=Action("addon_restart", ("abcd1234_zigbee2mqtt",)))
+    assert "lib.do" not in [r.id for r in build_rows(LIB, {"action": None}, HouseSettings())]
+    assert [r.id for r in template_rows(LIB)][2] == "lib.do"
+
+
+def test_unknown_value_filter_is_a_problem():
+    _, probs = parse(LIB.text.replace("|or_none", "|or_nothing"), "lib")
+    assert probs and "or_nothing" in probs[0].text

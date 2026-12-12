@@ -1,0 +1,52 @@
+recipe: fan
+name: Fan
+version: 1
+sections:
+  devices:  {title: Devices}
+  turn_on:  {title: Turn on, sub: "either way, or both"}
+  turn_off: {title: Turn off, sub: the rule depends on how it came on}
+inputs:
+  fan:               {type: fan, label: Fan, section: devices}
+  humidity:          {type: sensor, label: Humidity, optional: true, section: devices}
+  light:             {type: light, label: The room’s light, help: its going off starts the clear-the-air countdown, section: devices}
+  by_hand:           {type: on/off, default: true, label: By hand, section: turn_on,
+                      help: The wall switch or the fan itself. Roomwise then only decides when to turn it off.}
+  auto_rise_by:      {type: percent, default: 8, label: Rises by, pair: auto_within_s, section: turn_on,
+                      help: "A bath or shower. The humidity from before the rise is remembered."}
+  auto_within_s:     {type: seconds, default: 600, label: Within, section: turn_on}
+  auto_level:        {type: percent, default: 75, label: Or reaches, help: "Either can be off: set it to 0.", section: turn_on}
+  margin:            {type: percent, default: 5, label: "Back to before, plus", section: turn_off,
+                      help: "Off when the humidity is back to where it was before, plus a margin — it never gets quite back."}
+  after_s:           {type: seconds, default: 900, least: 1, label: After the light goes off, section: turn_off,
+                      help: "Light never on: counted from when the fan started. Light on again: the countdown waits."}
+  max_s:             {type: seconds, default: 3600, least: 1, label: "At most, whatever the rule", section: turn_off,
+                      help: So a light left on can’t run the fan for ever.}
+  handover_by:       {type: percent, label: Counts as a real rise from, pair: handover_within_s, optional: true, section: turn_off,
+                      help: "That hands over to the humidity rule. Smaller changes, like a person in a small room, are ignored. Same as the automatic-on rise unless changed."}
+  handover_within_s: {type: seconds, label: Within, optional: true, section: turn_off}
+  start_event:       {type: trigger, label: Count down from, help: "Empty: the light goes off.", optional: true, section: turn_off}
+  on_light_back:     {type: choice, default: cancel, options: [cancel, restart], label: The light on again, section: turn_off}
+steps:
+  # by hand: the fan turned on at the wall or itself; automatically: the humidity rises or reaches
+  # the level (either may be off: 0). A fan with no humidity sensor has no fan-on rows.
+  - id: fan.when
+    when:
+      - {sensor: $fan, to: "on", by_hand: true, only_if: $by_hand}
+      - {rise: $humidity, by: $auto_rise_by, within: $auto_within_s, only_if: [$humidity, $auto_rise_by]}
+      - {level: $humidity, above: $auto_level, only_if: [$humidity, $auto_level]}
+  - {id: fan.if_rose, if: {trigger: [rise, level]}, only_if: [$humidity, [$auto_rise_by, $auto_level]]}
+  - {id: fan.then, then: {turn_on: $fan}, holds: true, only_if: [$humidity, [$auto_rise_by, $auto_level]]}
+  - id: fan.rule
+    block: fan_rule
+    with: {fan: $fan, humidity: $humidity, light: $light, name: $automation_name, by_hand: $by_hand,
+           auto_rise_by: $auto_rise_by, auto_within_s: $auto_within_s, auto_level: $auto_level, margin: $margin,
+           after_s: $after_s, max_s: $max_s, handover_by: $handover_by, handover_within_s: $handover_within_s,
+           start_event: $start_event, on_light_back: $on_light_back}
+    branches:
+      rise:    [{id: fan.rise, then: {turn_off: $fan}, holds: true}]
+      by_hand: [{id: fan.by_hand, then: {turn_off: $fan}, holds: true}]
+      at_most: [{id: fan.at_most, then: {turn_off: $fan}, holds: true}]
+words:
+  does: "{humidity|fan_start} {fan|chip:fn} {humidity|fan_off} · at most {max_s|minutes|chip:num}"
+  line: "{humidity|fan_line}"
+  tile: "By hand, or when {humidity|ph:humidity} rises {auto_rise_by} within {auto_within_s|minutes|chip:num} → {fan|ph:fan} on · off at {margin|plus|chip:num} above before, or {after_s|minutes|chip:num} after {light|ph:the light} goes off"

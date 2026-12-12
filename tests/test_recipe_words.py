@@ -184,3 +184,36 @@ def test_branch_stopped_by_its_if_says_nothing():
                                                                     HouseSettings()))
     eff = handle(a, a.rows, RUN, EngineInput("state", entity="binary_sensor.a", old=off(), new=on()), ctx("night"))
     assert all("went on" not in x.sentence for x in eff.log)
+
+
+# --- What the Library's files need (Tasks 5–6) --------------------------------------------------
+
+ELSE = recipe("""\
+recipe: else
+name: Else
+inputs:
+  lights: {type: lights, default: []}
+  down:   {type: lights, default: []}
+  off_s:  {type: seconds, default: house.off_after_s}
+steps:
+  - {id: else.then, then: {light_on: $lights}}
+words:
+  does: "{lights|chip:lt} on[ · also {down|chips:lt}| · alone] · off after {off_s|seconds|chip:num}"
+  line: "[{down|names} too{lights|hide}|just the lights]"
+""", "else")
+
+
+def test_bracket_else_and_hide():
+    assert line(ELSE, {"lights": ["light.a"], "down": ["light.b"]}, NAMES) == "Porch Light too"
+    assert line(ELSE, {"lights": ["light.a"]}, NAMES) == "just the lights"
+    assert line(ELSE, {"down": ["light.b"]}, NAMES) == "just the lights"
+
+
+def test_filter_chips_and_a_house_linked_value_read_with_the_house_default():
+    got = [(p.text, p.cls) for p in does(ELSE, {"lights": ["light.a", "light.hall_led"]}, NAMES)]
+    assert got == [("Light A, Hall LED", "chip lt"), ("on · alone · off after", "w"), ("60 s", "chip num")]
+    got = [(p.text, p.cls) for p in does(ELSE, {"down": ["light.b", "light.a"]}, NAMES)]
+    # a filter with nothing to show leaves the input's "Pick …" chip
+    assert got[:4] == [("Pick a light", "chip ph"), ("on · also", "w"), ("Porch Light", "chip lt"), ("Light A", "chip lt")]
+    # the tile shows the first of `[ … | … ]`
+    assert [p.text for p in tile(ELSE)][1] == "on · also"

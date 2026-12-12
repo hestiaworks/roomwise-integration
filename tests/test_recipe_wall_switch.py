@@ -7,8 +7,7 @@ from custom_components.roomwise.blocks.steps import settings_for
 from custom_components.roomwise.house import HouseSettings
 from custom_components.roomwise.model import Action, Automation, Trigger
 from custom_components.roomwise.recipes import RECIPES, effective_form, new_from_recipe
-from custom_components.roomwise.recipes.wall_switch import map as switch_map
-from custom_components.roomwise.recipes.wall_switch import validate
+from custom_components.roomwise.recipes.kinds_buttons import validate, map as switch_map
 from custom_components.roomwise.sentence import C, P, W
 
 from .blocktest import T0, at, cmds, live, press_in, run, s

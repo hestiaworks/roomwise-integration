@@ -1,0 +1,33 @@
+recipe: gentle_curtains
+name: Gentle curtains
+version: 1
+sections:
+  curtains: {title: Curtains}
+  moves:    {title: How they move, sub: "a few short moves with pauses, along a curve"}
+inputs:
+  covers:      {type: covers, default: [], label: Which curtains, section: curtains}
+  open_min:    {type: minutes, default: 20, least: 1, label: Open over, pair: open_curve, section: moves}
+  open_curve:  {type: curve, default: slow_start, label: Opening curve, section: moves}
+  close_min:   {type: minutes, default: 10, least: 1, label: Close over, pair: close_curve, section: moves}
+  close_curve: {type: curve, default: even, label: Closing curve, section: moves}
+  every_s:     {type: number, default: 150, least: 1, label: A move every, section: moves}
+  min_step:    {type: number, default: 5, label: Smallest move, help: Smaller moves are joined into the next one., section: moves}
+  tilt_gentle: {type: on/off, default: true, label: Gently by tilt too, help: A tilt asked of the gentle cover goes there gently as well.,
+                section: moves}
+  scale:       {type: choice, default: open_is_100, options: [open_is_100, closed_is_100], label: Position, section: moves}
+steps:
+  # the gentle cover is asked to move; the block moves the curtains itself, the branches say which way
+  - id: gentle.when
+    when:
+      - {cover_asked: true}
+  - id: gentle.move
+    block: gentle_move
+    with: {covers: $covers, open_min: $open_min, open_curve: $open_curve, close_min: $close_min, close_curve: $close_curve,
+           every_s: $every_s, min_step: $min_step, tilt_gentle: $tilt_gentle, scale: $scale}
+    branches:
+      open:  [{id: gentle.open, then: null}]
+      close: [{id: gentle.close, then: null}]
+words:
+  does: "{covers|curtains|chip:lt} open over {open_min} in short moves, {open_curve|curve_how} · close over {close_min} {close_curve|curve_how}"
+  line: "Opens over *{open_min}*, {open_curve|curve} · closes over *{close_min}*{close_curve|curve_unless_even}"
+  tile: "{covers|ph:curtains} open over {open_min} in short moves, {open_curve|curve_how} · close over {close_min}"

@@ -29,7 +29,7 @@ from .blocks.presence import _all_lights
 from .house import HouseSettings, own_keys
 from .gentle.block import covers_of
 from .model import Automation, lanes, row_to_dict
-from .recipes import wall_switch
+from .recipes import kinds_buttons
 from .sentence import C, W
 
 _ARROW = {"up": "↑ Going up", "down": "↓ Going down", "near": "One end only"}
@@ -381,7 +381,7 @@ def _card(co, a: Automation, rows, run, ctx, now: datetime, entries=None) -> tup
             foot += f" · {today_n} {word[today_n != 1]} today"
         card["foot"] = foot
         if a.recipe is not None and a.recipe.id == "wall_switch":
-            card["map"] = [{"pos": p, "act": t} for p, t in wall_switch.map(form, names)]
+            card["map"] = [{"pos": p, "act": t} for p, t in kinds_buttons.map(form, names)]
     else:
         card["foot"] = (f"Off · the old automation “{old}” still runs until this is switched on" if old else "Off")
         if old:
@@ -479,7 +479,7 @@ def _lane(a: Automation, form: Mapping, names: Mapping[str, str], room: str, h: 
             block, sub = "Clear the air", f"{_g(form['after_s'] / 60)} min after the light goes off"
         outs = [_chip(n(form["fan"]), True)] if form.get("fan") else []
     elif r == "wall_switch":
-        srcs = [_node("button", wall_switch.switch_name(form, names),
+        srcs = [_node("button", kinds_buttons.switch_name(form, names),
                       f"{len(form.get('buttons') or {})} buttons · single, double")]
         block, sub = "Button", "toggle · off · brightness steps"
         seen = []

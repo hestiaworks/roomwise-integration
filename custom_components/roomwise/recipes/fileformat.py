@@ -15,7 +15,9 @@ condition), `then:` (one action), `block:` (with `with:`, `branches:`, `words_fo
 `buttons:` (a wall switch's buttons, expanded by code). A trigger is named by its first key:
 `sensor:`/`entity:` (a state change), `rise:`, `level:`, `button:`, `time:`, `ha_start:`,
 `cover_asked:`. A condition by `period:`, `state:`, `numeric:` or `trigger:`. An action by its
-0.1 kind (`light_on: $lights`); keys it doesn't know go to its params. `$key` is an input's value.
+0.1 kind (`light_on: $lights`); keys it doesn't know go to its params; or `then: $key`, an `action`
+input. `$key` is an input's value, `$automation_name` the automation's name; `"$key|filter"`
+passes it through a value filter (`filters.VALUE_FILTERS`).
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ import yaml
 from .. import blocks
 from ..house import HouseSettings
 from ..model import ACTION_KINDS
-from .filters import FILTERS
+from .filters import FILTERS, VALUE_FILTERS
 from .kinds import KINDS, validate_value
 
 PERIODS = ("day", "evening", "night")
@@ -47,7 +49,8 @@ TRIGGER_KEYS = ("to", "from", "for", "within", "distance", "by_hand", "by", "abo
 CONDITION_KINDS = ("period", "state", "numeric", "trigger")
 CONDITION_KEYS = ("is", "above", "below")
 WORDS_KEYS = ("does", "line", "tile", "outcomes")
-_DOLLAR = re.compile(r"\$([A-Za-z_]\w*)")
+_DOLLAR = re.compile(r"\$([A-Za-z_]\w*)((?:\|[^|$\s]+)*)")
+RESERVED = ("automation_name",)  # `$automation_name`: the automation's own name (None when it has none)
 _HOLE = re.compile(r"\{([^{}]*)\}")
 _HOUSE_FIELDS = {f.name: f for f in fields(HouseSettings)}
 
@@ -356,6 +359,8 @@ class _Check:
         ap = (*path, "then")
         if a is None:
             return
+        if isinstance(a, str) and _DOLLAR.fullmatch(a.strip()):
+            return  # an `action` input: what to do is a setting
         if not isinstance(a, Mapping):
             self.add(ap, "then: is one action, like {light_on: $lights}.")
             return
@@ -409,9 +414,15 @@ class _Check:
                 self.dollars(v, (*path, i))
         elif isinstance(value, str):
             for m in _DOLLAR.finditer(value):
-                if m.group(1) not in self.inputs:
+                if m.group(1) not in self.inputs and m.group(1) not in RESERVED:
                     sug = _close(m.group(1), self.inputs)
                     self.add(path, f"There’s no setting “{m.group(1)}”.{_mean(sug)}", sug)
+                for f in filter(None, m.group(2).split("|")):
+                    fname = f.partition(":")[0]
+                    if fname not in VALUE_FILTERS:
+                        sug = _close(fname, VALUE_FILTERS)
+                        self.add(path, f"There’s no value filter “{fname}”.{_mean(sug)} Filters: "
+                                 + ", ".join(VALUE_FILTERS) + ".", sug)
 
     # words
 

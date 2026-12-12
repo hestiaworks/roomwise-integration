@@ -136,7 +136,7 @@ def recipe_note(recipe_id: str) -> str:
 
 
 # The recipes register themselves on import (after RECIPES and register exist).
-from . import appliance, fan, gentle_curtains, ha_start, motion_light, recovery, staircase, tariff, wall_switch, watchdog  # noqa: E402,F401
+from . import appliance, ha_start, recovery, tariff, watchdog  # noqa: E402,F401
 
 # The Library: recipe files shipped with Roomwise (after the Python recipes, which they replace).
 from .compile import to_def  # noqa: E402
