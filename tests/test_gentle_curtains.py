@@ -349,6 +349,7 @@ async def test_cover_entity_shows_opening_while_moving_and_goes_on_by_the_curve(
 async def test_cover_entity_close_and_set_position(hass, hass_storage, freezer):
     await _start(hass, hass_storage, freezer, gentle_auto(), position=100)
     await hass.services.async_call("cover", "close_cover", {"entity_id": GENTLE}, blocking=True)
+    await hass.async_block_till_done()   # the first step is sent from a task; CI can be slower than the call
     assert positions(hass)[0] < 100 and hass.states.get(GENTLE).state == "closing"
     await hass.services.async_call("cover", "set_cover_position", {"entity_id": GENTLE, "position": 100}, blocking=True)
     await hass.async_block_till_done()
