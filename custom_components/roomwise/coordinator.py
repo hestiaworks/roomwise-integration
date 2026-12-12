@@ -71,7 +71,7 @@ from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 from homeassistant.util import dt as dt_util
 
-from . import blocks, catch_up, engine, importer, importing, moving, periods, recipes, view, zigbee
+from . import blocks, catch_up, engine, holds, importer, importing, moving, periods, recipes, view, zigbee
 from .recipes import apply
 from .recipes.compile import build_rows as compile_rows
 from .activity import Entry, entry_of
@@ -378,6 +378,7 @@ class RoomwiseCoordinator:
             await self._catch_up(LATE)
             for aid in list(self.config.automations):
                 await self.async_run(aid, EngineInput("start"))
+            self._left_again()
             # Home Assistant's own start (never a reload of Roomwise): now, when Roomwise's setup ran
             # late in it, else at its start event
             if self.hass.state is CoreState.starting:
@@ -1050,6 +1051,7 @@ class RoomwiseCoordinator:
             await self._catch_up(catch_up.PAUSED, only=paused)
             for aid in sorted(paused):
                 await self.async_run(aid, EngineInput("start"))
+            self._left_again(paused)
         self.runtime.save_soon()
         self._arm_gone()
         self._arm_timer()
@@ -1078,11 +1080,29 @@ class RoomwiseCoordinator:
             if a is None or run is None:
                 return
             what = catch_up.thing(a.name, run, key, self._name)
-            self.runtime.runs[aid], lights = catch_up.drop(run, key)
-            for light, owners in self.holds.to_dict().items():
-                if aid in owners and (lights is None or light in lights):
-                    self.holds.release(light, aid)
+            self._let_go(aid, run, key)
             self._say_lines(a, [catch_up.left_line(what, due, now, dt_util.get_default_time_zone(), a.name)])
+            self.runtime.save_soon()
+
+    def _let_go(self, aid: str, run: RunState, key: str) -> None:
+        """A timer or timed action dropped, and the holds it kept let go (without an off)."""
+        self.runtime.runs[aid], lights = catch_up.drop(run, key)
+        for light, owners in self.holds.to_dict().items():
+            if aid in owners and (lights is None or light in lights):
+                self.holds.release(light, aid)
+
+    def _left_again(self, only: set[str] | None = None) -> None:
+        """After `start`: a timer its block re-armed from memory (Direction, Countdown, Humidity…)
+        that catch-up had left as it was — due longer ago than the limit — is left again, silently:
+        armed, it would fire at once, not late, and the passage it ends would be acted on after all."""
+        now = dt_util.utcnow()
+        runs = {aid: run for aid, run in self.runtime.runs.items()
+                if aid in self.config.automations and (only is None or aid in only) and self.hears(aid)}
+        _fire, drop = catch_up.split(catch_up.overdue(runs, now), now,
+                                     timedelta(minutes=self.config.engine.catch_up_min))
+        for _due, aid, key in drop:
+            self._let_go(aid, self.runtime.runs[aid], key)
+        if drop:
             self.runtime.save_soon()
 
     # ---- the time of day --------------------------------------------------------------
@@ -1400,28 +1420,14 @@ class RoomwiseCoordinator:
             lines, said = self._ask_gentle(a, cmd, now)
             did += said
             return lines
-        targets = list(act.targets)
         lines: list[LogLine] = []
-        if act.kind in _OFF:
-            if cmd.holds:
-                send = []
-                for t in targets:
-                    self.holds.release(t, a.id)
-                    if left := self.holds.holders(t):
-                        lines.append(self._stays_on(a, t, left, cmd.why, now))
-                    else:
-                        send.append(t)
-                targets = send
+        targets: list[str] = []
+        for t in act.targets:  # the holds rule (`holds.apply`), one light at a time
+            one = replace(cmd, action=replace(act, targets=(t,)))
+            if holds.apply(self.holds, a.id, one, pressed, now=now, is_on=self._is_on) == "run":
+                targets.append(t)
             else:
-                for t in targets:
-                    self.holds.drop_all(t)
-        elif act.kind == "toggle":
-            for t in targets:
-                if (s := self.hass.states.get(t)) is not None and s.state == "on":
-                    self.holds.drop_all(t)  # a toggle to off, like any switch off
-        elif act.kind in _ON and cmd.holds:
-            for t in targets:
-                self.holds.hold(t, a.id, now)
+                lines.append(self._stays_on(a, t, self.holds.holders(t), cmd.why, now))
         if not targets:
             return lines
         act = replace(act, targets=tuple(targets))
@@ -1523,6 +1529,9 @@ class RoomwiseCoordinator:
             self.failed[t] = (now, what)
         return LogLine(now, what, str(err) or type(err).__name__, f"{what}: {err}.",
                        (Link("blk", a.name, "asked"), Link("light no", names, "failed")), key=True)
+
+    def _is_on(self, entity_id: str) -> bool:
+        return (s := self.hass.states.get(entity_id)) is not None and s.state == "on"
 
     def _stays_on(self, a: Automation, light: str, left: tuple[str, ...], why: str, now: datetime) -> LogLine:
         names = _and([self.config.automations[o].name if o in self.config.automations else o for o in left])
