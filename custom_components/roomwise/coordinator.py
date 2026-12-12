@@ -74,6 +74,7 @@ from homeassistant.util import dt as dt_util
 
 from . import blocks, catch_up, engine, holds, importer, importing, moving, periods, recipes, view, zigbee
 from .recipes import apply
+from .recipes.fileformat import FileProblem
 from .recipes.compile import build_rows as compile_rows
 from .activity import Entry, entry_of
 from .blocks import steps
@@ -611,25 +612,37 @@ class RoomwiseCoordinator:
         file on disk is the new one, the store's cache the old)."""
         changed = False
         for rid, new in list(self.book.incoming.items()):
-            old = self.book.mine.get(rid)
-            if old is None:
-                self.book.adopt(rid)
-                await self.config.async_save()
-                changed = True
-                continue
-            async with self._recipe_locks(rid):
-                if self.book.incoming.get(rid) is not new:
-                    continue  # saved from the page meanwhile
-                if why := self.recipe_blocked(old, new):
-                    if self._deferred.get(rid) != new.text:
-                        _LOGGER.info("Roomwise: %s.yaml changed; taken once this is over: %s", rid, why)
-                        self._deferred[rid] = new.text
-                    continue
+            try:
+                changed |= await self._take_one_incoming(rid, new)
+            except Exception as err:  # noqa: BLE001 - one file never stops the timer, the start or the others
+                # said once: the file is read again only when it changes, and the Problem names it
+                _LOGGER.exception("Roomwise: %s.yaml can't be taken; the last good version keeps running", rid)
+                if self.book.incoming.get(rid) is new:
+                    self.book.incoming.pop(rid, None)
                 self._deferred.pop(rid, None)
-                self.book.adopt(rid)
-                await self._apply_recipe(old, new)
-            changed = True
+                self.book.problems[rid] = [FileProblem(1, f"Roomwise can’t take this version ({type(err).__name__}: {err}). "
+                                                          "The last good version keeps running until the file is saved again.")]
+                changed = True
         return changed
+
+    async def _take_one_incoming(self, rid: str, new) -> bool:
+        old = self.book.mine.get(rid)
+        if old is None:
+            self.book.adopt(rid)
+            await self.config.async_save()
+            return True
+        async with self._recipe_locks(rid):
+            if self.book.incoming.get(rid) is not new:
+                return False  # saved from the page meanwhile
+            if why := self.recipe_blocked(old, new):
+                if self._deferred.get(rid) != new.text:
+                    _LOGGER.info("Roomwise: %s.yaml changed; taken once this is over: %s", rid, why)
+                    self._deferred[rid] = new.text
+                return False
+            self._deferred.pop(rid, None)
+            self.book.adopt(rid)
+            await self._apply_recipe(old, new)
+        return True
 
     @contextlib.asynccontextmanager
     async def _recipe_locks(self, recipe_id: str):

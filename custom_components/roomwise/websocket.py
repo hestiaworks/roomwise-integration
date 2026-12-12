@@ -53,6 +53,7 @@ from .const import DOMAIN
 from .coordinator import RecipeBusy
 from .house import EngineSettings, HouseSettings, resolve, validate_engine, validate_house
 from .model import Automation, Replaced, row_from_dict, row_to_dict, validate_rows
+from .helper_specs import unique_id
 from .recipe_book import FOLDER
 from .recipes import kinds_buttons, words
 from .recipes.compile import build_rows, template_rows
@@ -542,6 +543,25 @@ def ws_tariff_get(hass, connection, msg, co) -> None:
     connection.send_result(msg["id"], co.electricity.view())
 
 
+def _renamed_zones(before, after) -> dict[str, str]:
+    """Zones the save renames, old name → new: a zone whose name is gone where a zone with a new
+    name stands in its place (the same position in a list of the same length), or has its hours."""
+    names_before, names_after = {z.name for z in before}, {z.name for z in after}
+    gone = [(i, z) for i, z in enumerate(before) if z.name not in names_after]
+    new = [(i, z) for i, z in enumerate(after) if z.name not in names_before]
+    out: dict[str, str] = {}
+
+    def hours(z):
+        return (z.every_day, z.weekdays, z.weekends, z.rest)
+
+    for i, z in gone:
+        same_place = next((n for j, n in new if j == i), None) if len(before) == len(after) else None
+        match = same_place or next((n for _j, n in new if hours(n) == hours(z)), None)
+        if match is not None and match.name not in out.values():
+            out[z.name] = match.name
+    return out
+
+
 @_command({"type": "tariff/save", vol.Required("tariff"): dict, vol.Optional("confirm", default=False): bool})
 async def ws_tariff_save(hass, connection, msg, co) -> None:
     """Zones, meters and currency: `{errors: {zones: [words]}}` while the zones don't cover every
@@ -563,9 +583,11 @@ async def ws_tariff_save(hass, connection, msg, co) -> None:
     finally:
         co.config.tariff = held
     gone = co.helpers.removed_by(before, after)
-    dropped = [z.name for z in co.config.tariff.zones if z.name not in {n.name for n in t.zones}]
+    renamed = _renamed_zones(co.config.tariff.zones, t.zones)
+    dropped = [z.name for z in co.config.tariff.zones if z.name not in {n.name for n in t.zones} and z.name not in renamed]
     plain = dropped[0] if len(dropped) == 1 else ", ".join(dropped[:-1]) + " and " + dropped[-1] if dropped else ""
     question = (f"Delete the {plain} zone{'s' if len(dropped) > 1 else ''}?" if dropped
+                else " ".join(f"Rename the {a} zone to {b}?" for a, b in renamed.items()) if renamed
                 else "Save the tariff?")
     if dropped and not gone and not msg.get("confirm"):
         connection.send_result(msg["id"], {"confirm": f"{question} Its price and hours go with it.", "used": []})
@@ -669,8 +691,10 @@ async def ws_helper_remove(hass, connection, msg, co) -> None:
     if entry is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"{eid} is not a helper Roomwise no longer makes")
         return
-    er.async_get(hass).async_remove(eid)
-    co.notify()
+    # one that took an old entity's id gives it back first, as a confirmed removal on save does
+    key = next(([aid, k] for aid, keys in co.config.taken_ids.items() for k, rec in keys.items()
+                if entry.unique_id == unique_id(aid, k) or rec.get("old") == eid), [None, None])
+    await co.helpers.async_remove_entities([{"key": key, "domain": entry.domain, "unique_id": entry.unique_id}])
     connection.send_result(msg["id"], {"ok": True})
 
 
@@ -1080,7 +1104,9 @@ async def ws_make_setting(hass, connection, msg, co) -> None:
     i = msg["input"]
     new_input = Input(i["key"], i["kind"], None, i["label"], i["help"], i.get("section"))
     try:
-        r = apply.make_setting(co.book.mine[a.recipe.id], msg["row_id"], msg["path"], msg["value"], new_input)
+        # a hand edit waiting to be taken (`incoming`) is the file as it is: built on, never dropped
+        base = co.book.incoming.get(a.recipe.id) or co.book.mine[a.recipe.id]
+        r = apply.make_setting(base, msg["row_id"], msg["path"], msg["value"], new_input)
     except ValueError as err:
         connection.send_result(msg["id"], {"errors": {"input": str(err)}})
         return
