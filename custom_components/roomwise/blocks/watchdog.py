@@ -107,7 +107,10 @@ class Watchdog:
             return Result(mem)
         since = _last(inp.old) or inp.new.changed or ctx.now
         mem[e] = since.isoformat()
-        return Result(mem, timers=(Timer(e, ctx.now + _for(settings)),))
+        # counted from when it went out: a change held back while a sensor counts as gone
+        # (Settings › Roomwise, 10 min) arrives late
+        went = min(inp.new.changed or ctx.now, ctx.now)
+        return Result(mem, timers=(Timer(e, went + _for(settings)),))
 
     def switched_on(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Result:
         """Switched on: what it remembered from before is stale (its timers were dropped), so it

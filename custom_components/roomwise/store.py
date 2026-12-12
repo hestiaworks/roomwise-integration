@@ -5,7 +5,7 @@
 - `roomwise.runtime`: block memory, timers and pending actions per automation,
   holds, light steps, `last_seen`, `clean_stop`. Saved a second after a change;
   at once (awaited) when a long timer is set or Home Assistant stops.
-- `roomwise.history`: Activity (kept 14 days) and trips (kept 30 days). Saved
+- `roomwise.history`: Activity (kept 14 days, or Settings › Roomwise's days) and trips (kept 30 days). Saved
   ten seconds after a change; flushed on stop.
 
 All three are version 1 and are written on their first load, so they all exist after the
@@ -27,8 +27,9 @@ from homeassistant.util import dt as dt_util
 
 from .activity import Entry
 from .engine import RunState
+from .gone import GoneHold
 from .holds import HoldBook
-from .house import HouseSettings
+from .house import EngineSettings, HouseSettings
 from .model import Automation, automation_from_dict, automation_to_dict
 from .tariff_zones import Tariff
 
@@ -129,7 +130,7 @@ class ConfigStore:
         # automation id → {key: {"own": Roomwise's entity's own id, "old": the id it took over}}
         # (`takeover.py`); key "cover": a gentle cover's switch-over (0.1's `cover_ids`)
         self.taken_ids: dict[str, dict[str, dict[str, str]]] = {}
-        self.engine: dict = {}  # engine settings (typed later)
+        self.engine = EngineSettings()  # Settings › Roomwise (pause all, catch-up, gone after, …)
         self.tariff = Tariff()  # the electricity tariff (a house setting; off until switched on)
         self.recipes_cache: dict[str, str] = {}  # recipe id → the last text of its file that compiled
         self.recipes_added = False  # the first start of 0.2 copied the used recipes to My recipes
@@ -148,7 +149,7 @@ class ConfigStore:
         self.imported = set(data.get("imported") or ())
         self.gentle_rooms = dict(data.get("gentle_rooms") or {})
         self.taken_ids = {k: {kk: dict(vv) for kk, vv in v.items()} for k, v in (data.get("taken_ids") or {}).items()}
-        self.engine = deepcopy(dict(data.get("engine") or {}))
+        self.engine = EngineSettings.from_dict(data.get("engine") or {})
         self.tariff = Tariff.from_dict(data.get("tariff") or {})
         self.recipes_cache = dict(data.get("recipes_cache") or {})
         self.recipes_added = bool(data.get("recipes_added", False))
@@ -164,7 +165,7 @@ class ConfigStore:
             "imported": sorted(self.imported),
             "gentle_rooms": dict(self.gentle_rooms),
             "taken_ids": {k: {kk: dict(vv) for kk, vv in v.items()} for k, v in self.taken_ids.items() if v},
-            "engine": deepcopy(self.engine),
+            "engine": self.engine.to_dict(),
             "tariff": self.tariff.to_dict(),
             "recipes_cache": dict(self.recipes_cache),
             "recipes_added": self.recipes_added,
@@ -185,6 +186,7 @@ class RuntimeStore:
         self.lights: dict[str, dict] = {}
         self.last_seen: datetime | None = None
         self.clean_stop = False
+        self.gone = GoneHold(timedelta(minutes=EngineSettings().gone_after_min))  # sensors held while gone
 
     async def async_load(self) -> None:
         data = await self._store.async_load()
@@ -196,6 +198,7 @@ class RuntimeStore:
         self.lights = deepcopy(dict(data.get("lights") or {}))
         self.last_seen = _parse(data.get("last_seen"))
         self.clean_stop = bool(data.get("clean_stop", False))
+        self.gone = GoneHold.from_dict(data.get("gone") or {}, self.gone.after)
 
     def _data(self) -> dict[str, Any]:
         return {
@@ -204,6 +207,7 @@ class RuntimeStore:
             "lights": deepcopy(self.lights),
             "last_seen": self.last_seen.isoformat() if self.last_seen else None,
             "clean_stop": self.clean_stop,
+            "gone": self.gone.to_dict(),
         }
 
     def save_soon(self) -> None:
@@ -218,6 +222,7 @@ class HistoryStore:
         self._store = _RoomwiseStore(hass, HISTORY_KEY)
         self._activity: list[Entry] = []
         self._trips: dict[str, list[dict[str, Any]]] = {}
+        self.keep = ACTIVITY_KEEP  # Settings › Roomwise "keep Activity for"
 
     async def async_load(self) -> None:
         data = await self._store.async_load()
@@ -238,7 +243,24 @@ class HistoryStore:
 
     async def async_flush(self) -> None:
         """Write now; for shutdown."""
+        self._prune()
         await self._store.async_save(self._data())
+
+    def set_keep(self, days: int) -> None:
+        """Activity is kept this many days from now on (what is older goes now); trips stay 30 days."""
+        self.keep = timedelta(days=days)
+        if self._prune():
+            self._save_later()
+
+    def _prune(self) -> bool:
+        """Entries older than `keep` (counted from now, or from the newest entry if that is later)
+        dropped. True if any went."""
+        if not self._activity:
+            return False
+        cutoff = max(dt_util.utcnow(), self._activity[-1].at) - self.keep
+        kept = [e for e in self._activity if e.at >= cutoff]
+        gone, self._activity = len(kept) != len(self._activity), kept
+        return gone
 
     def add(self, entry: Entry) -> None:
         # Kept in time order: an entry may be dated back (a late timer's line).
@@ -246,8 +268,7 @@ class HistoryStore:
         while i and self._activity[i - 1].at > entry.at:
             i -= 1
         self._activity.insert(i, entry)
-        cutoff = self._activity[-1].at - ACTIVITY_KEEP
-        self._activity = [e for e in self._activity if e.at >= cutoff]
+        self._prune()
         self._save_later()
 
     def entries(self, start: datetime, end: datetime, automation_id: str | None = None) -> list[Entry]:

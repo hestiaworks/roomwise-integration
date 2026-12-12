@@ -404,12 +404,21 @@ def _covers(taken: Mapping[str, Mapping]) -> dict[str, Mapping]:
     return {aid: held["cover"] for aid, held in taken.items() if "cover" in held}
 
 
-def _problems(co, now: datetime, ctx, autos) -> list[dict]:
-    found = problems.evaluate(
+def problem_list(co, now: datetime, ctx=None, autos=None) -> list[problems.Problem]:
+    """Everything on the Problems list now (the page's, and the health sensor's)."""
+    ctx = ctx if ctx is not None else co.ctx(now)
+    autos = autos if autos is not None else list(co.config.automations.values())
+    engine = getattr(co.config, "engine", None)
+    return problems.evaluate(
         autos, co.rows_of, co.runtime.runs, ctx.states, now, ctx.names, co.buttons_heard is not False,
         co.known(), house=co.config.house, failed=co.failed, cover_ids=_covers(co.config.taken_ids),
         broken=getattr(co, "broken", None), recipe_files=_recipe_files(co),
-        extra=el.problems() if (el := getattr(co, "electricity", None)) is not None else ())
+        extra=el.problems() if (el := getattr(co, "electricity", None)) is not None else (),
+        paused=bool(getattr(engine, "paused", False)))
+
+
+def _problems(co, now: datetime, ctx, autos) -> list[dict]:
+    found = problem_list(co, now, ctx, autos)
     by_id = {a.id: a.name for a in autos}
     return [{"key": p.key, "severity": p.severity, "title": p.title, "detail": p.detail,
              "automation_id": p.automation_id, "automation": by_id.get(p.automation_id or "", ""),

@@ -72,7 +72,7 @@ from homeassistant.helpers.target import TargetSelection, async_extract_referenc
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml
 
-from . import blocks, engine, importer, moving, periods, recipes, view, zigbee
+from . import blocks, catch_up, engine, importer, moving, periods, recipes, view, zigbee
 from .recipes import apply
 from .recipes.compile import build_rows as compile_rows
 from .activity import Entry, entry_of
@@ -85,11 +85,12 @@ from .engine import EngineInput, RunState
 from .gentle import block as gentle
 from .gentle import mover
 from .gentle.room_moves import RoomMoves
+from .gone import DOMAINS as GONE_DOMAINS
 from .electricity import Electricity
 from .helpers import HelperHub
 from .holds import HoldBook
 from .importer import Imported
-from .house import HouseSettings, resolve
+from .house import EngineSettings, HouseSettings, resolve
 from .model import Action, Automation, Known, Row
 from .origin import OwnContexts, by_hand, classify
 from .periods import Start, Sun
@@ -123,12 +124,16 @@ def _reading(state: State | None) -> Reading | None:
 
 
 class _States(Mapping[str, Reading]):
-    """Home Assistant's states as Readings, read when asked."""
+    """Home Assistant's states as Readings, read when asked; a sensor gone for less than Settings'
+    "counts as gone after" shows its last good reading (`held`)."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
+    def __init__(self, hass: HomeAssistant, held: Callable[[str], Reading | None] = lambda _e: None) -> None:
         self._hass = hass
+        self._held = held
 
     def __getitem__(self, entity_id: str) -> Reading:
+        if (kept := self._held(entity_id)) is not None:
+            return kept
         reading = _reading(self._hass.states.get(entity_id))
         if reading is None:
             raise KeyError(entity_id)
@@ -166,10 +171,10 @@ def _and(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def _late(why: str) -> str:
-    if why.endswith(LATE):
+def _late(why: str, late: str = LATE) -> str:
+    if why.endswith(late):
         return why
-    return f"{why} · due {LATE}" if why else f"Due {LATE}"
+    return f"{why} · due {late}" if why else f"Due {late}"
 
 
 def _start_words(start: Start) -> str:
@@ -205,11 +210,11 @@ class RoomwiseCoordinator:
         self._data_stale = True
         self._data_failed: str | None = None
         self.broken: dict[str, str] = {}  # automation id → what can't run (it is skipped, a Problem says so)
-        self._rows: dict[str, tuple[Automation, HouseSettings, tuple[Row, ...]]] = {}
+        self._rows: dict[str, tuple[Automation, HouseSettings, EngineSettings, tuple[Row, ...]]] = {}
         self._page_listeners: list[Callable[[], None]] = []
         self._page_unsub: Callable[[], None] | None = None
         self.failed: dict[str, tuple[datetime, str]] = {}  # entity id → (when, what failed)
-        self._states = _States(hass)
+        self._states = _States(hass, self._held_reading)
         self._names = _Names(hass)
         self._locks: dict[str, asyncio.Lock] = {}
         self._moving_locks: dict[str, asyncio.Lock] = {}
@@ -228,6 +233,8 @@ class RoomwiseCoordinator:
         self._ha_start_unsub: Callable[[], None] | None = None
         self._time_unsub: Callable[[], None] | None = None
         self._time_at: datetime | None = None
+        self._gone_unsub: Callable[[], None] | None = None
+        self._gone_at: datetime | None = None
         self._old_unsub: Callable[[], None] | None = None
         self._sun: dict[date, Sun] = {}
         self._stopped = False
@@ -250,20 +257,43 @@ class RoomwiseCoordinator:
     def holds(self) -> HoldBook:
         return self.runtime.holds
 
+    @property
+    def engine_settings(self) -> EngineSettings:
+        """Settings › Roomwise: pause all, catch up, gone after, keep Activity, notify targets."""
+        return self.config.engine
+
+    def _held_reading(self, entity_id: str) -> Reading | None:
+        gone = self.runtime.gone
+        return gone.reading(entity_id) if gone.held(entity_id) else None
+
+    def hears(self, automation_id: str) -> bool:
+        """Whether inputs reach it now: always, unless Pause all is on — then only a Wall switch
+        automation (rows listening to a wall switch) and one mid power-cycle (its plug is off: its
+        timers bring it back on) still act."""
+        if not self.config.engine.paused:
+            return True
+        a = self.config.automations.get(automation_id)
+        if a is None:
+            return False
+        if _button_switches(self.rows_of(a)):
+            return True
+        run = self.runtime.runs.get(automation_id)
+        return run is not None and any(_cycling(mem) for mem in run.memory.values())
+
     def rows_of(self, a: Automation) -> tuple[Row, ...]:
         """The rows an automation runs (recipe-linked ones are built from their form), built once
         per change of it or of the house. A form that can't be built gives no rows: the automation
         is skipped and shown as a Problem, never stopping the others."""
-        house = self.config.house
+        house, eng = self.config.house, self.config.engine
         cached = self._rows.get(a.id)
-        if cached is not None and cached[0] is a and cached[1] is house:
-            return cached[2]
+        if cached is not None and cached[0] is a and cached[1] is house and cached[2] is eng:
+            return cached[3]
         try:
-            rows = recipes.rows_of(a, house)
+            rows = recipes.rows_of(a, house, eng)
         except Exception as err:  # noqa: BLE001 - one automation must never stop the others
             self._broke(a, err)
             rows = ()
-        self._rows[a.id] = (a, house, rows)
+        self._rows[a.id] = (a, house, eng, rows)
         return rows
 
     def _broke(self, a: Automation, err: Exception) -> None:
@@ -281,7 +311,7 @@ class RoomwiseCoordinator:
         as a new one switched on would be (nothing is sent). {row id, or "form": words} for what
         would fail."""
         try:
-            rows = recipes.rows_of(a, self.config.house)
+            rows = recipes.rows_of(a, self.config.house, self.config.engine)
         except Exception as err:  # noqa: BLE001 - any failure is the answer
             return {"form": f"These settings can't run ({err})."}
         now = dt_util.utcnow()
@@ -340,16 +370,12 @@ class RoomwiseCoordinator:
         # timer could fire on its own mid catch-up, not marked late. Before that, an automation
         # whose old one was turned on meanwhile is paused, so it never acts alongside it.
         self._catching_up = True
+        self._engine_applied()
+        self._gone_back()
         try:
             await moving.async_check_old(self.hass, self)
-            now = dt_util.utcnow()
-            overdue = sorted(
-                (due, aid, key)
-                for aid in self.config.automations
-                for key, due in _due(self.runtime.runs.get(aid, RunState.empty()), now)
-            )
-            for _due_at, aid, key in overdue:
-                await self.async_run(aid, EngineInput("timer", key=key, late=True))
+            # older than Settings' "catch up after a restart" (30 min): left as it was
+            await self._catch_up(LATE)
             for aid in list(self.config.automations):
                 await self.async_run(aid, EngineInput("start"))
             # Home Assistant's own start (never a reload of Roomwise): now, when Roomwise's setup ran
@@ -366,18 +392,19 @@ class RoomwiseCoordinator:
             if not a.enabled:
                 self._watch_plugs(a, tries=0)
         self._arm_timer()
+        self._arm_gone()
         self.runtime.last_seen = dt_util.utcnow()
         await self.runtime.async_save_now()
         self._notify()  # the page's first data
 
     def _unsubscribe(self) -> None:
         for name in ("_watch_unsub", "_timer_unsub", "_period_unsub", "_stop_unsub", "_old_unsub",
-                     "_ha_start_unsub", "_time_unsub", "_cover_unsub", "_page_unsub", "_recipes_unsub"):
+                     "_ha_start_unsub", "_time_unsub", "_cover_unsub", "_page_unsub", "_recipes_unsub", "_gone_unsub"):
             unsub = getattr(self, name)
             if unsub is not None:
                 unsub()
                 setattr(self, name, None)
-        self._watching, self._timer_at, self._time_at = frozenset(), None, None
+        self._watching, self._timer_at, self._time_at, self._gone_at = frozenset(), None, None, None
         self.electricity.stop()
 
     async def _on_ha_start(self, _event: Event) -> None:
@@ -899,12 +926,12 @@ class RoomwiseCoordinator:
             if old is not None and (run := self.runtime.runs.get(a.id)) is not None:
                 # a power-cycle whose plug is off can't lose its row: only its memory brings the
                 # plug back on (and tries again), so the save waits until the plug is on again
-                kept = {r.id for r in _walk(recipes.rows_of(a, self.config.house))}
+                kept = {r.id for r in _walk(recipes.rows_of(a, self.config.house, self.config.engine))}
                 if any(_cycling(m) and rid not in kept for rid, m in run.memory.items()):
                     raise HomeAssistantError(moving.MID_CYCLE)
             restart = False
             if old is not None and old.enabled and not self._stopped:
-                old_rows, new_rows = self.rows_of(old), recipes.rows_of(a, self.config.house)
+                old_rows, new_rows = self.rows_of(old), recipes.rows_of(a, self.config.house, self.config.engine)
                 gone = {r.id for r in _walk(old_rows)} - {r.id for r in _walk(new_rows)}
                 restart = old_rows != new_rows and (bool(gone) or self._mid_move(old))
             if restart:
@@ -1185,6 +1212,62 @@ class RoomwiseCoordinator:
         self._arm_period()
         self._notify()
 
+    # ---- Settings › Roomwise (the engine settings) -----------------------------------------
+
+    def _engine_applied(self) -> None:
+        self.runtime.gone.after = timedelta(minutes=self.config.engine.gone_after_min)
+        self.history.set_keep(self.config.engine.keep_days)
+
+    async def async_set_engine(self, e: EngineSettings) -> None:
+        """Saved and used from now on. Pause all ending: what came due while paused is caught up
+        (as after a restart, by Settings' limit), then each paused automation gets `start`."""
+        before = self.config.engine
+        paused = {aid for aid in self.config.automations if not self.hears(aid)}
+        self.config.engine = e
+        await self.config.async_save()
+        self._engine_applied()
+        if e.notify_targets != before.notify_targets:
+            self._rows.clear()
+            self._rewatch()
+        if before.paused and not e.paused and not self._stopped:
+            await self._catch_up(catch_up.PAUSED, only=paused)
+            for aid in sorted(paused):
+                await self.async_run(aid, EngineInput("start"))
+        self.runtime.save_soon()
+        self._arm_gone()
+        self._arm_timer()
+        self._notify()
+
+    async def _catch_up(self, late: str, only: set[str] | None = None) -> None:
+        """Timers and timed actions that came due meanwhile (`late`: "while Home Assistant was off",
+        or "while Roomwise was paused"): those due less than Settings' "catch up after a restart"
+        ago fire, late, in one due order across automations; older ones are left as they were."""
+        now = dt_util.utcnow()
+        runs = {aid: self.runtime.runs.get(aid, RunState.empty()) for aid in self.config.automations
+                if (only is None or aid in only) and self.hears(aid)}
+        fire, drop = catch_up.split(catch_up.overdue(runs, now), now,
+                                    timedelta(minutes=self.config.engine.catch_up_min))
+        for _due, aid, key in fire:
+            await self.async_run(aid, EngineInput("timer", key=key, late=True, data={"late": late}))
+        for due, aid, key in drop:
+            await self._leave(aid, key, due, now)
+
+    async def _leave(self, aid: str, key: str, due: datetime, now: datetime) -> None:
+        """A timer or timed action too old to catch up on: dropped, its holds let go without an
+        off, and a key line says so."""
+        async with self._lock(aid):
+            a = self.config.automations.get(aid)
+            run = self.runtime.runs.get(aid)
+            if a is None or run is None:
+                return
+            what = catch_up.thing(a.name, run, key, self._name)
+            self.runtime.runs[aid], lights = catch_up.drop(run, key)
+            for light, owners in self.holds.to_dict().items():
+                if aid in owners and (lights is None or light in lights):
+                    self.holds.release(light, aid)
+            self._say_lines(a, [catch_up.left_line(what, due, now, dt_util.get_default_time_zone(), a.name)])
+            self.runtime.save_soon()
+
     # ---- the time of day --------------------------------------------------------------
 
     def _sun_for(self, day: date) -> Sun:
@@ -1318,8 +1401,21 @@ class RoomwiseCoordinator:
         c = new.context
         hand = by_hand(classify(c.id, c.parent_id, c.user_id, self.own))
         r_old, r_new = _reading(old), _reading(new)
+        # gone (unavailable / unknown): held at its last good reading for Settings' "gone after"
+        if eid.split(".", 1)[0] in GONE_DOMAINS:
+            deliver, _ = self.runtime.gone.seen(eid, r_new, dt_util.utcnow(), old=r_old)
+            self._arm_gone()
+            if not deliver:
+                self.runtime.save_soon()
+                return
+            r_old = self.runtime.gone.old(eid) or r_old
+        self._deliver(eid, r_old, r_new, hand)
+
+    def _deliver(self, eid: str, r_old: Reading | None, r_new: Reading, hand: bool) -> None:
+        """A change of a watched entity, to every automation listening to it (a held light turned
+        off by hand first lets go of its holders, each told it was by hand)."""
         owners: tuple[str, ...] = ()
-        if hand and new.state == "off":
+        if hand and r_new.state == "off":
             owners = self.holds.drop_all(eid)
             if owners:
                 self.runtime.save_soon()
@@ -1330,11 +1426,42 @@ class RoomwiseCoordinator:
             if aid not in owners and eid in ids:
                 self._spawn(self.async_run(aid, EngineInput("state", entity=eid, old=r_old, new=r_new, by_hand=hand)))
 
+    def _arm_gone(self) -> None:
+        """One listener for the earliest end of a gone sensor's hold."""
+        at = None if self._stopped else self.runtime.gone.next_due()
+        if at == self._gone_at:
+            return
+        if self._gone_unsub is not None:
+            self._gone_unsub()
+            self._gone_unsub = None
+        self._gone_at = at
+        if at is not None:
+            self._gone_unsub = async_track_point_in_utc_time(self.hass, self._gone_fired, at)
+
+    @callback
+    def _gone_fired(self, _now: datetime) -> None:
+        self._gone_unsub, self._gone_at = None, None
+        gone = self.runtime.gone
+        for eid in gone.due(dt_util.utcnow()):
+            if (new := gone.reading(eid)) is not None:
+                self._deliver(eid, gone.old(eid), new, False)
+        self.runtime.save_soon()
+        self._arm_gone()
+
+    def _gone_back(self) -> None:
+        """At start: a sensor held when Roomwise stopped that is back is no longer held (the start
+        every automation gets reads it as it is)."""
+        gone, now = self.runtime.gone, dt_util.utcnow()
+        for eid in list(gone.overlay()):
+            reading = _reading(self.hass.states.get(eid))
+            if reading is not None and reading.state not in _GONE:
+                gone.seen(eid, reading, now)
+
     def _arm_timer(self) -> None:
         if self._stopped or self._catching_up:
             return
         dues = [engine.next_due(run) for aid, run in self.runtime.runs.items()
-                if (a := self.config.automations.get(aid)) is not None and a.enabled]
+                if (a := self.config.automations.get(aid)) is not None and a.enabled and self.hears(aid)]
         at = min((d for d in dues if d is not None), default=None)
         if at == self._timer_at:
             return
@@ -1388,6 +1515,8 @@ class RoomwiseCoordinator:
     async def _fire_due(self) -> None:
         now = dt_util.utcnow()
         for aid in list(self.runtime.runs):
+            if not self.hears(aid):
+                continue  # paused: due when Pause all ends (`async_set_engine`)
             for key in _due_keys(self.runtime.runs.get(aid, RunState.empty()), now):
                 await self.async_run(aid, EngineInput("timer", key=key))
         self._arm_timer()
@@ -1407,8 +1536,8 @@ class RoomwiseCoordinator:
         async with self._lock(automation_id):
             # read under the lock: switched off (or changed) while this run waited, it sees so
             a = self.config.automations.get(automation_id)
-            if self._stopped or a is None:
-                return
+            if self._stopped or a is None or not self.hears(automation_id):
+                return  # gone, or Pause all: nothing reaches it
             now = dt_util.utcnow()
             before = self.runtime.runs.get(automation_id, RunState.empty())
             try:
@@ -1433,7 +1562,7 @@ class RoomwiseCoordinator:
             area = self.area_name(a)
             for line in lines:
                 if inp.late:
-                    line = replace(line, why=_late(line.why), key=True)
+                    line = replace(line, why=_late(line.why, inp.data.get("late") or LATE), key=True)
                 self.history.add(entry_of(line, a, area))
             for trip in eff.trips:
                 self.history.add_trip(automation_id, trip)

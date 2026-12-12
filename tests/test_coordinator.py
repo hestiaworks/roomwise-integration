@@ -289,7 +289,8 @@ async def test_watchdog_tells_through_the_persistent_notification(hass, hass_sto
     hass.states.async_set(e, "21.5", {"friendly_name": "Bathroom Temp Sensor"})
     await start(hass)
     await set_state(hass, e, "unavailable", {"friendly_name": "Bathroom Temp Sensor"})
-    freezer.tick(120 * 60); await fire_time(hass)
+    freezer.tick(10 * 60); await fire_time(hass)            # 0.2: it counts as gone after 10 min
+    freezer.tick(110 * 60); await fire_time(hass)
     (told,) = calls(hass, "persistent_notification", "create")
     assert told["title"] == "Zigbee sensor stopped reporting"
     assert told["message"].startswith("Bathroom Temp Sensor has been silent since 11 Dec 01:00.")

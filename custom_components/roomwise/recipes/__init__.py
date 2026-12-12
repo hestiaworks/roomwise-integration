@@ -54,11 +54,14 @@ class RecipeDef:
 RECIPES: dict[str, RecipeDef] = {}
 
 
-def rows_of(a: Automation, house: HouseSettings) -> tuple[Row, ...]:
-    """The rows an automation runs: built from its form when linked to a recipe."""
+def rows_of(a: Automation, house: HouseSettings, engine=None) -> tuple[Row, ...]:
+    """The rows an automation runs: built from its form when linked to a recipe (`engine`: the
+    engine settings, for a `house.notify_targets` default)."""
     if a.recipe is None or a.recipe.id not in RECIPES:
         return a.rows
-    return RECIPES[a.recipe.id].build(a.recipe.form, resolve(house, a.overrides), name=a.name)
+    if engine is None:
+        return RECIPES[a.recipe.id].build(a.recipe.form, resolve(house, a.overrides), name=a.name)
+    return RECIPES[a.recipe.id].build(a.recipe.form, resolve(house, a.overrides), name=a.name, engine=engine)
 
 
 def effective_form(a: Automation, house: HouseSettings) -> dict:
@@ -71,6 +74,8 @@ def effective_form(a: Automation, house: HouseSettings) -> dict:
     for f in RECIPES[a.recipe.id].fields:
         if f.house_key is not None and form.get(f.key) is None:
             key, _, sub = f.house_key.partition(".")
+            if key not in resolved:  # an engine setting (default notify targets): shown as "Same as Settings"
+                continue
             form[f.key] = resolved[key][sub] if sub else resolved[key]
     return form
 

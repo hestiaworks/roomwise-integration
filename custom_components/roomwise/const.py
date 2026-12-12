@@ -19,5 +19,5 @@ PURE_MODULES: tuple[str, ...] = (
     "blocks.appliance", "blocks.cycle", "blocks.recovery", "blocks.watchdog", "blocks.basic",
     "gentle.curve", "gentle.planner", "gentle.room_moves", "gentle.options", "gentle.block",
     "recipes.fileformat", "recipes.kinds", "recipes.filters", "recipes.kinds_buttons", "recipes.compile",
-    "recipes.words", "recipes.apply", "helper_specs", "tariff_zones",
+    "recipes.words", "recipes.apply", "helper_specs", "tariff_zones", "gone", "catch_up",
 )

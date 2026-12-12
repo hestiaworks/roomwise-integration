@@ -120,6 +120,8 @@ def house_key(default: Any) -> str | None:
 
 
 def _house_error(key: str) -> str | None:
+    if key == "notify_targets":  # Settings › Roomwise's default notify targets
+        return None
     name, _, sub = key.partition(".")
     f = _HOUSE_FIELDS.get(name)
     if f is None:

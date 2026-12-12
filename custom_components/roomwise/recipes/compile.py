@@ -23,12 +23,12 @@ from collections.abc import Mapping
 from dataclasses import fields
 from typing import Any
 
-from ..house import HouseSettings
+from ..house import EngineSettings, HouseSettings
 from ..model import ACTION_KINDS, Action, Condition, Row, Trigger, row_to_dict
 from . import Field, RecipeDef
 from .fileformat import CONDITION_KINDS, RESERVED, TRIGGER_KINDS, RecipeFile, house_key
 from .filters import OMIT, VALUE_FILTERS
-from .kinds import KINDS, action_of, filled  # noqa: F401 - `filled` is read from here too
+from .kinds import ENGINE_KEYS, KINDS, action_of, filled, resolve_notify  # noqa: F401 - `filled` is read from here too
 from .kinds_buttons import expand
 
 _TRIGGER_NAMES = {"from": "from_", "for": "for_s"}
@@ -63,10 +63,11 @@ class Values:
     """How a recipe's `$key`s read for one form (`template`: they stay `"$key"`)."""
 
     def __init__(self, r: RecipeFile, form: Mapping, house: HouseSettings, template: bool = False,
-                 name: str = ""):
+                 name: str = "", engine: EngineSettings | None = None):
         self.inputs = {i.key: i for i in r.inputs}
         self.form = form
         self.house = house
+        self.engine = engine or EngineSettings()
         self.template = template
         self.name = name or None
 
@@ -82,6 +83,8 @@ class Values:
         if inp is None:
             return None
         hk = house_key(inp.default)
+        if hk in ENGINE_KEYS:  # `default: house.notify_targets`: Settings › Roomwise's targets
+            return list(resolve_notify(None, self.engine))
         return house_value(self.house, hk) if hk else copy.deepcopy(inp.default)
 
     def raw(self, key: str) -> Any:
@@ -337,9 +340,11 @@ def _with_makes(rows: list[Row], made: list[Row]) -> tuple[Row, ...]:
     return tuple(out)
 
 
-def build_rows(r: RecipeFile, form: Mapping, house: HouseSettings, name: str = "") -> tuple[Row, ...]:
-    """The rows an automation made from this recipe runs, for its form."""
-    vals = Values(r, form, house, name=name)
+def build_rows(r: RecipeFile, form: Mapping, house: HouseSettings, name: str = "",
+               engine: EngineSettings | None = None) -> tuple[Row, ...]:
+    """The rows an automation made from this recipe runs, for its form (`engine`: the engine
+    settings a `house.notify_targets` default reads)."""
+    vals = Values(r, form, house, name=name, engine=engine)
     return _with_makes(_Build(r, vals, house).steps(r.steps), makes_rows(r, vals))
 
 
@@ -406,7 +411,7 @@ def to_def(r: RecipeFile) -> RecipeDef:
 
     return RecipeDef(
         r.id, r.name, r.version, fields_of(r),
-        build=lambda form, house, name="": build_rows(r, form, house, name),
+        build=lambda form, house, name="", engine=None: build_rows(r, form, house, name, engine),
         describe=lambda form, names: words.does(r, form, names),
         line=lambda form, names: words.line(r, form, names),
         tile=lambda: words.tile(r),

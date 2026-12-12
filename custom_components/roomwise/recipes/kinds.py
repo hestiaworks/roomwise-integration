@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from ..house import EngineSettings
 from ..model import Action
 
 
@@ -131,3 +132,15 @@ def action_of(spec: Any) -> Action | None:
         addon = params.pop("addon", None)
         return Action("addon_restart", (str(addon),) if addon else (), params=params)
     return Action(str(spec["kind"]), tuple(spec.get("targets") or ()), params=params)
+
+
+# House-linked defaults read from the engine settings (Settings › Roomwise), not `HouseSettings`.
+ENGINE_KEYS = ("notify_targets",)
+
+
+def resolve_notify(value: Any, engine: EngineSettings | None = None) -> tuple[str, ...]:
+    """A `notify targets` value as it runs: `None` (never set: "Same as Settings") is the house's
+    default targets; a stored list, even an empty one ("nobody", as 0.1 kept it), is itself."""
+    if value is None:
+        return tuple((engine or EngineSettings()).notify_targets)
+    return tuple(str(x) for x in value)

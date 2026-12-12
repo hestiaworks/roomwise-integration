@@ -171,14 +171,15 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
              cover_ids: Mapping[str, Mapping[str, str]] | None = None,
              broken: Mapping[str, str] | None = None,
              recipe_files: Mapping[str, tuple[str, list]] | None = None,
-             extra: list[Problem] | tuple[Problem, ...] = ()) -> list[Problem]:
+             extra: list[Problem] | tuple[Problem, ...] = (), paused: bool = False) -> list[Problem]:
     """What is wrong now, critical first. `rows_of` gives an automation's rows as it runs them;
     `mqtt_ok` is `coordinator.buttons_heard is not False`; `failed` is `coordinator.failed`;
     `cover_ids` is the gentle covers' records in `ConfigStore.taken_ids` (automation id → `{own, old}`; a
     record is rightly there only while its automation is on);
     `broken` is `coordinator.broken` (automations skipped because they can't run as set up);
     `recipe_files` is {recipe id: (its name, the file's errors)} for My recipes files that can't be
-    used now (`RecipeBook.broken`); `extra` are the house settings' own (`tariff_problems`)."""
+    used now (`RecipeBook.broken`); `extra` are the house settings' own (`tariff_problems`); `paused`:
+    Settings › Roomwise "Pause all" is on (an info line)."""
     house = house or HouseSettings()
     out: list[Problem] = []
     owned: list[tuple[Automation, tuple[Row, ...]]] = []
@@ -199,6 +200,8 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
     for rid, (name, found) in (recipe_files or {}).items():
         out.append(recipe_file_problem(rid, name, found))
     out += list(extra)
+    if paused:
+        out.append(PAUSED_PROBLEM)
     if buttons and not mqtt_ok:
         out.append(Problem("mqtt", "warning", MQTT_TITLE,
                            "Presses on the wall switches are not seen until MQTT is connected.", None, None))
@@ -211,6 +214,11 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
                            f"{_name(names, entity)} works.", next((a.id for a in owners if a.enabled), None), at))
     return sorted(out, key=lambda p: _SEVERITY.index(p.severity))
 
+
+PAUSED_PROBLEM = Problem(
+    "paused", "info", "Roomwise is paused",
+    "Only Wall switch automations act; nothing else is turned on or off. Resume in Settings › Roomwise.",
+    None, None)
 
 TARIFF = "Electricity tariff"
 

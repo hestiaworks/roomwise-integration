@@ -164,3 +164,61 @@ def validate_house(d: Mapping) -> dict[str, str]:
         if key in _NAMES and (err := _check(key, value)):
             errors[key] = err
     return errors
+
+
+# --- Engine settings (Settings › Roomwise) -------------------------------------------------
+
+@dataclass(frozen=True)
+class EngineSettings:
+    """How Roomwise itself runs: `paused` (Pause all: only Wall switch automations still act),
+    catch up after a restart on what was missed up to `catch_up_min`, a sensor counts as gone after
+    `gone_after_min`, keep Activity for `keep_days`, and the default notify targets ("Same as
+    Settings" on an automation; `persistent` is drawn as "Home Assistant")."""
+
+    paused: bool = False
+    catch_up_min: int = 30
+    gone_after_min: int = 10
+    keep_days: int = 14
+    notify_targets: tuple[str, ...] = ("persistent",)
+
+    def to_dict(self) -> dict:
+        return {"paused": self.paused, "catch_up_min": self.catch_up_min, "gone_after_min": self.gone_after_min,
+                "keep_days": self.keep_days, "notify_targets": list(self.notify_targets)}
+
+    @classmethod
+    def from_dict(cls, d: Mapping | None) -> EngineSettings:
+        """Missing keys take the defaults; unknown keys are ignored."""
+        d = d or {}
+        kw: dict[str, Any] = {}
+        for f in fields(cls):
+            if d.get(f.name) is None:
+                continue
+            v = d[f.name]
+            kw[f.name] = tuple(str(x) for x in v) if f.name == "notify_targets" else v
+        return cls(**kw)
+
+
+_ENGINE_RANGES = {"catch_up_min": (0, 1440), "gone_after_min": (0, 120), "keep_days": (1, 90)}
+_ENGINE_NAMES = frozenset(f.name for f in fields(EngineSettings))
+
+
+def validate_engine(d: Mapping) -> dict[str, str]:
+    """Field → plain-word error, for the engine settings present in `d`."""
+    errors: dict[str, str] = {}
+    for key, v in d.items():
+        if key not in _ENGINE_NAMES:
+            continue
+        if key == "paused":
+            if not isinstance(v, bool):
+                errors[key] = "On or off."
+        elif key == "notify_targets":
+            if not isinstance(v, (list, tuple)) or not all(isinstance(x, str) and x for x in v):
+                errors[key] = "Pick them from the list."
+        else:
+            lo, hi = _ENGINE_RANGES[key]
+            unit = "days" if key == "keep_days" else "minutes"
+            if not _whole(v):
+                errors[key] = f"A whole number of {unit}."
+            elif not lo <= v <= hi:
+                errors[key] = f"From {lo} to {hi} {unit}."
+    return errors
