@@ -225,7 +225,16 @@ async def _give_back_cycle(hass: HomeAssistant, coordinator: RoomwiseCoordinator
     await _set_own_cycle(coordinator, a.id, False)
 
 
-async_give_back_cycle = _give_back_cycle  # the helper hub's, before it removes a cycle sensor
+async def async_give_back_cycle(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Automation) -> None:
+    """The helper hub's, before it removes a cycle sensor the owner confirmed removing: the id given
+    back, `own_cycle` off, and the Appliance Cycle entry the takeover disabled enabled again, so the
+    old sensor detects the cycle (the automation reads it)."""
+    await _give_back_cycle(hass, coordinator, a)
+    for r in a.replaces:
+        entry = hass.config_entries.async_get_entry(r.id) if r.kind == APPLIANCE_CYCLE else None
+        if entry is not None and entry.disabled_by is ConfigEntryDisabler.USER:
+            await hass.config_entries.async_set_disabled_by(r.id, None)
+            _LOGGER.info("%s: ‘%s’ is on again", a.name, r.name)
 
 
 def _acts(a: Automation, r: Replaced) -> bool:

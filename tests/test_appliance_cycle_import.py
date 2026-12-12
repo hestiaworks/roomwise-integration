@@ -267,3 +267,21 @@ async def test_its_own_cycle_and_monthly_energy_per_tariff_zone(hass, hass_stora
     assert (night.state, night.attributes["unit_of_measurement"]) == ("0.25", "kWh")
     assert night.attributes["last_reset"] == "2026-12-01T00:00:00+02:00"
     assert hass.states.get("sensor.dryer_monthly_day").state == "0.0"
+
+
+async def test_clearing_the_plug_gives_the_cycle_back_with_its_entry_on(hass, rw_washer_taken_over, washer_entry_running,
+                                                                       hass_ws_client, hass_admin_user):
+    """Re-review (engine M1): the cycle sensor removed on confirm gives its id back and enables the
+    Appliance Cycle entry the takeover disabled, so the cycle is detected again."""
+    from .test_websocket import ask, ws_now
+
+    a = rw_washer_taken_over.config.automations["washing_machine"]
+    ws = await ws_now(hass, hass_ws_client, hass_admin_user)
+    msg = {"type": "roomwise/automation/save", "automation_id": a.id, "form": {**dict(a.recipe.form), "power": None},
+           "confirm": True}
+    assert (await ask(ws, msg))["result"] == {"ok": True}
+    await hass.async_block_till_done()
+    assert er.async_get(hass).async_get("sensor.washing_machine_cycle").platform == "appliance_cycle"
+    assert hass.config_entries.async_get_entry(WASHER_ENTRY).disabled_by is None
+    after = rw_washer_taken_over.config.automations[a.id]
+    assert after.recipe.form["own_cycle"] is False and after.enabled and after.paused_reason is None  # it reads it
