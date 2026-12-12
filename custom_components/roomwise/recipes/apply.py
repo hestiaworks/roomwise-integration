@@ -156,6 +156,122 @@ def plan_change(old: RecipeFile, new: RecipeFile, automations: Mapping[str, Auto
                   tuple(reset), tuple(sorted(dropped)))
 
 
+# --- A block edit reaching its users ---------------------------------------------------------------
+
+@dataclass(frozen=True)
+class BlockChange:
+    recipes: tuple[str, ...]       # the recipes the changed automations are made from (first seen first)
+    automations: tuple[str, ...]   # the automations whose rows or state machine change
+    reset: tuple[tuple[str, str, str], ...]  # (automation id, its state that is gone, where it starts again)
+    dropped_rows: tuple[str, ...]  # row ids some automation no longer has
+
+
+def row_blocks(rows) -> set[str]:
+    """The kinds of the block rows (in branches too)."""
+    out: set[str] = set()
+    for r in rows:
+        if r.kind == "block" and r.block:
+            out.add(r.block)
+        for sub in r.branches.values():
+            out |= row_blocks(sub)
+    return out
+
+
+def _all_rows(rows):
+    for r in rows:
+        yield r
+        for sub in r.branches.values():
+            yield from _all_rows(sub)
+
+
+def rows_with_block(b: Any, r: RecipeFile | None, a: Automation, house: HouseSettings, engine=None):
+    """The rows the automation runs with this version of the block in place of the one in use (its
+    own steps, when it has no recipe)."""
+    from . import FILE_BLOCKS, blocks_as
+
+    if a.recipe is None or r is None:
+        return a.rows
+    with blocks_as({**FILE_BLOCKS, b.id: b}):
+        return build_rows(r, a.recipe.form, resolve(house, a.overrides), a.name, engine)
+
+
+def plan_block_change(old: Any, new: Any, recipes: Mapping[str, RecipeFile], automations: Mapping[str, Automation],
+                      runs: Mapping[str, RunState], house: HouseSettings) -> BlockChange:
+    """What saving the block's new version changes: the automations whose rows change (made from a
+    recipe that uses it, through other blocks too) or whose state machine is the block and changed
+    (their own steps too), the recipes they are made from, each one whose state is gone, and the
+    rows dropped. An automation that can't be built with the old version is passed over (it is
+    broken already)."""
+    from . import FILE_BLOCKS
+    from .expand import blocks_in
+
+    files_old, files_new = {**FILE_BLOCKS, old.id: old}, {**FILE_BLOCKS, new.id: new}
+    using = {rid for rid, r in recipes.items()
+             if old.id in blocks_in(r.steps, files_old) or new.id in blocks_in(r.steps, files_new)}
+    machine_changed = replace(old, text="") != replace(new, text="")
+    names: list[str] = []
+    changed: list[str] = []
+    reset: list[tuple[str, str, str]] = []
+    dropped: set[str] = set()
+    for aid, a in automations.items():
+        if a.recipe is not None:
+            if a.recipe.id not in using:
+                continue
+            try:
+                before = rows_with_block(old, recipes[a.recipe.id], a, house)
+            except Exception:  # noqa: BLE001 - broken before this edit: not this block's doing
+                continue
+            after = rows_with_block(new, recipes[a.recipe.id], a, house)
+        elif old.id in row_blocks(a.rows):
+            before = after = a.rows
+        else:
+            continue
+        machines = [row for row in _all_rows(after) if row.kind == "block" and row.block == new.id] \
+            if new.kind == "states" else []
+        if before == after and not (machines and machine_changed):
+            continue
+        changed.append(aid)
+        if a.recipe is not None and a.recipe.id not in names:
+            names.append(a.recipe.id)
+        dropped |= _ids(before) - _ids(after)
+        run = runs.get(aid)
+        for row in machines:
+            mem = run.memory.get(row.id) if run is not None else None
+            state = mem.get("state") if isinstance(mem, Mapping) else None
+            if isinstance(state, str) and state not in new.states:
+                reset.append((aid, state, str(new.start)))
+    return BlockChange(tuple(names), tuple(changed), tuple(reset), tuple(sorted(dropped)))
+
+
+def block_confirm_text(name: str, change: BlockChange, names: Mapping[str, str]) -> str:
+    """"Save Lights for a while? It changes 2 automations: Hall and Porch, through the recipe Hall
+    light. Each keeps its settings." and, for each automation whose state is gone, " Washer is in
+    “finished”, which is gone; it starts again at “idle”." `names`: automation id → name, and
+    "recipe:<id>" (else the id) → the recipe's name."""
+    n = len(change.automations)
+    who = _and([names.get(aid, aid) for aid in change.automations])
+    made = [names.get(f"recipe:{rid}", names.get(rid, rid)) for rid in change.recipes]
+    through = f", through the recipe{'s' if len(made) > 1 else ''} {_and(made)}" if made else ""
+    keeps = "It keeps its settings." if n == 1 else "Each keeps its settings."
+    out = f"Save {name}? It changes {n} automation{'' if n == 1 else 's'}: {who}{through}. {keeps}"
+    for aid, state, start in change.reset:
+        out += f" {names.get(aid, aid)} is in “{state}”, which is gone; it starts again at “{start}”."
+    return out
+
+
+def block_confirm_button(change: BlockChange) -> str:
+    n = len(change.automations)
+    return f"Save and update {n} automation{'' if n == 1 else 's'}"
+
+
+def block_remove_refusal(name: str, users: list[str]) -> str | None:
+    """Why the block can't be removed ("Used by Hall light — change those first."), None when
+    nothing uses it. `name`: the block's (the words name only its users)."""
+    if not users:
+        return None
+    return f"Used by {_and(list(users))} — change those first."
+
+
 # --- A trial build ------------------------------------------------------------------------------
 
 def _line_of(text: str, key: str) -> int:

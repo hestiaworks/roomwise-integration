@@ -30,7 +30,7 @@ import re
 from collections.abc import Iterable, Mapping
 
 from . import recipes
-from .filebook import SUFFIX, FileBook, Found, Update, copy_text_of, quoted
+from .filebook import SUFFIX, FileBook, Found, Update, copy_text_of, quoted  # noqa: F401 - Update: as 0.2 had it
 from .model import Row
 from .recipes import apply
 from .recipes.compile import makes_of, steps_of

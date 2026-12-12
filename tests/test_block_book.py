@@ -11,7 +11,7 @@ from custom_components.roomwise.problems import block_file_problem
 from custom_components.roomwise.recipes.fileformat import FileProblem, parse
 
 from .blockbooks import (  # noqa: F401 - fixtures
-    GOOD_TEXT, HALL_RECIPE, POWER, WASHER, put, problems_now, read, replace_line, rw_books, rw_books_running_washer,
+    GOOD_TEXT, HALL_RECIPE, POWER, WASHER, put, problems_now, read, rw_books, rw_books_running_washer,
     write)
 from .blocktest import T0
 from .conftest import config_storage, start

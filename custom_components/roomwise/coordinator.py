@@ -670,8 +670,124 @@ class RoomwiseCoordinator:
         return changed
 
     async def _take_one_incoming_block(self, bid: str, new) -> None:
-        self.block_book.adopt(bid)
+        old = self.block_book.mine.get(bid)
+        if old is None:
+            self.block_book.adopt(bid)
+            await self.config.async_save()
+            return
+        async with self._block_locks(bid):
+            if self.block_book.incoming.get(bid) is not new:
+                return  # saved from the page meanwhile
+            change = self.block_change(old, new)
+            if why := apply.blocked(change, self.runtime.runs, {aid: a.name for aid, a in self.config.automations.items()}):
+                key = f"block:{bid}"
+                if self._deferred.get(key) != new.text:
+                    _LOGGER.info("Roomwise: %s.yaml (a block) changed; taken once this is over: %s", bid, why)
+                    self._deferred[key] = new.text
+                return
+            self._deferred.pop(f"block:{bid}", None)
+            self.block_book.adopt(bid)
+            await self.config.async_save()
+            await self._apply_block(old, new, change)
+
+    # ---- My blocks: an edit reaching its users ------------------------------------------------
+
+    def block_change(self, old, new) -> apply.BlockChange:
+        """What a new version of the block changes (`apply.plan_block_change`) over the recipes in use."""
+        files = {rid: rd.file for rid, rd in recipes.RECIPES.items() if rd.file is not None}
+        return apply.plan_block_change(old, new, files, self.config.automations, self.runtime.runs, self.config.house)
+
+    def rows_with_block(self, a: Automation, b) -> tuple[Row, ...]:
+        """The rows the automation would run with this version of the block."""
+        rd = recipes.RECIPES.get(a.recipe.id) if a.recipe is not None else None
+        return apply.rows_with_block(b, rd.file if rd is not None else None, a, self.config.house, self.config.engine)
+
+    @contextlib.asynccontextmanager
+    async def _block_locks(self, block_id: str):
+        """Every lock of the automations that run the block, taken in one order (as `_recipe_locks`)."""
+        aids = sorted(set(self.block_book.automations_using(block_id)))
+        async with contextlib.AsyncExitStack() as stack:
+            for aid in aids:
+                await stack.enter_async_context(self._lock(aid))
+            yield
+
+    async def async_save_block(self, block_id: str, text: str) -> tuple[list, list[str]]:
+        """A block's text written (only if it reads and every recipe using it still builds; a failed
+        write raises and changes nothing) and its users moved to it: (the text's problems, the
+        automations changed). Raises `RecipeBusy` when a power-cycle a dropped row holds is mid-way —
+        checked under the automations' locks."""
+        changed: list[str] = []
+        async with self._block_locks(block_id):
+            old = recipes.FILE_BLOCKS.get(block_id)  # My copy, else the Library's in use
+            new, _p = self.block_book.check(text, block_id)
+            change = None
+            if old is not None and new is not None:
+                change = self.block_change(old, new)
+                if why := apply.blocked(change, self.runtime.runs, {aid: a.name for aid, a in self.config.automations.items()}):
+                    raise RecipeBusy(why)
+            problems = await self.block_book.async_save(block_id, text)
+            got = self.block_book.mine.get(block_id)
+            if change is not None and got is not None and got.text == text:
+                self._deferred.pop(f"block:{block_id}", None)
+                changed = list(change.automations)
+                await self._apply_block(old, got, change)
+        await self._blocks_changed()
+        return problems, changed
+
+    async def async_remove_block(self, block_id: str) -> None:
+        """One of My blocks removed (`block_book.async_remove`: raises `BlockInUse` while a recipe or
+        block uses it); the Library's of the same id, if any, is in use again."""
+        await self.block_book.async_remove(block_id)
+        self._deferred.pop(f"block:{block_id}", None)
+        await self._blocks_changed()
+
+    async def _apply_block(self, old, new, change: apply.BlockChange) -> None:
+        """Every automation the new version of the block changes follows it (the caller holds their
+        locks). A row it drops goes as a recipe's does (`_drop_rows`: nothing is turned off). A state
+        machine's memory is moved to the new version (`machine.migrate`: a state that is gone starts
+        again at `start`, said in Activity); its timers are cancelled and armed again from that
+        memory, as at a start — nothing fires from a way that is no longer there."""
+        from .blocks.machine import migrate
+
+        now = dt_util.utcnow()
+        for aid in change.automations:
+            a = self.config.automations.get(aid)
+            if a is None:
+                continue
+            try:
+                with recipes.blocks_as({**recipes.FILE_BLOCKS, old.id: old}):
+                    before = self.rows_with_block(a, old)
+            except Exception:  # noqa: BLE001 - it couldn't be built before: nothing of it to move
+                before = ()
+            after = self.rows_with_block(a, new)
+            gone = {r.id for r in _walk(before)} - {r.id for r in _walk(after)}
+            if before != after:
+                self._drop_rows(aid, before, after, gone)
+            self._rows.pop(aid, None)
+            if new.kind != "states":
+                continue
+            run = self.runtime.runs.get(aid, RunState.empty())
+            memory, timers, lines = dict(run.memory), dict(run.timers), []
+            block = blocks.REGISTRY.get(new.id)
+            for row in _walk(after):
+                if row.kind != "block" or row.block != new.id or row.id not in memory:
+                    continue
+                mem, line = migrate(memory[row.id], old if old.kind == "states" else None, new, now)
+                timers = {k: t for k, t in timers.items() if not k.startswith(f"{row.id}:")}
+                if a.enabled and not self._stopped and block is not None:
+                    res = block.switched_on(row.settings, mem, self.ctx(now, a))
+                    mem = dict(res.memory)
+                    timers.update({f"{row.id}:{t.name}": t.at for t in res.timers})
+                    lines += list(res.log)
+                memory[row.id] = mem
+                if line:
+                    lines.append(LogLine(now, f"{new.name}: starts again", "its block changed", line,
+                                         (Link("blk", new.name, str(new.start)),), key=True))
+            self.runtime.runs[aid] = replace(run, memory=memory, timers=timers)
+            self._say_lines(a, lines)
         await self.config.async_save()
+        await self.runtime.async_save_now()
+        self._arm_timer()
 
     async def _take_incoming(self) -> bool:
         """Each new version of a recipe that reads and builds (`book.incoming`) taken, and its

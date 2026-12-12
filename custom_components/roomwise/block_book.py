@@ -21,7 +21,6 @@ import difflib
 import logging
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping
-from typing import Any
 
 from homeassistant.core import HomeAssistant
 
@@ -29,7 +28,9 @@ from . import blocks, recipes
 from .filebook import FileBook, copy_text_of, quoted
 from .model import Row
 from .recipes import apply
+from .recipes.apply import row_blocks
 from .recipes.blockfile import BlockFile, dump_block, parse_block, parse_block_steps_first
+from .recipes.expand import blocks_in
 from .recipes.fileformat import CANT_READ, FileProblem, Input
 from .store import ConfigStore
 
@@ -93,31 +94,8 @@ def compare(mine: BlockFile, lib: BlockFile) -> tuple[tuple[str, ...], str, tupl
 
 # --- Who uses a block ----------------------------------------------------------------------------
 
-def blocks_in(steps: Iterable[Mapping], files: Mapping[str, Any], _seen: frozenset[str] = frozenset()) -> set[str]:
-    """The file blocks the steps use: named by a `block:` step (in branches too), and the ones those
-    use in turn (a block built from steps names its own)."""
-    out: set[str] = set()
-    for st in steps or ():
-        if not isinstance(st, Mapping):
-            continue
-        name = st.get("block")
-        if isinstance(name, str) and name in files and name not in _seen:
-            out.add(name)
-            out |= blocks_in(getattr(files[name], "steps", ()) or (), files, _seen | {name})
-        for sub in (st.get("branches") or {}).values() if isinstance(st.get("branches"), Mapping) else ():
-            if isinstance(sub, list):
-                out |= blocks_in(sub, files, _seen)
-    return out
-
-
 def _row_kinds(rows: Iterable[Row]) -> set[str]:
-    out: set[str] = set()
-    for r in rows:
-        if r.kind == "block" and r.block:
-            out.add(r.block)
-        for sub in r.branches.values():
-            out |= _row_kinds(sub)
-    return out
+    return row_blocks(rows)
 
 
 class BlockBook(FileBook):

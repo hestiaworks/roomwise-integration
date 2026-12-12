@@ -56,6 +56,7 @@ from .house import EngineSettings, HouseSettings, resolve, validate_engine, vali
 from .model import Automation, Replaced, row_from_dict, row_to_dict, validate_rows
 from .helper_specs import unique_id
 from .block_book import FOLDER as BLOCK_FOLDER
+from .block_book import BlockInUse
 from .recipe_book import FOLDER, RecipeInUse
 from .recipes import kinds_buttons, words
 from .recipes.compile import build_rows, template_rows
@@ -1322,6 +1323,128 @@ async def ws_block_new(hass, connection, msg, co) -> None:
     connection.send_result(msg["id"], {"id": bid})
 
 
+def _block_gone(co, old, new, change) -> list[dict]:
+    """The helpers a new version of the block takes out of Home Assistant, over the automations it
+    changes."""
+    before: dict = {}
+    after: dict = {}
+    for aid in change.automations:
+        a = co.config.automations.get(aid)
+        if a is None:
+            continue
+        try:
+            before.update(co.helpers.specs_of(a, co.rows_with_block(a, old)))
+            after.update(co.helpers.specs_of(a, co.rows_with_block(a, new)))
+        except Exception:  # noqa: BLE001 - one that can't be built has nothing to say
+            continue
+    return co.helpers.removed_by(before, after)
+
+
+def _block_names(co) -> dict[str, str]:
+    """Automation id → name, and "recipe:<id>" → the recipe's name (`apply.block_confirm_text`)."""
+    return {**{aid: a.name for aid, a in co.config.automations.items()},
+            **{f"recipe:{rid}": rd.name for rid, rd in recipes.RECIPES.items()}}
+
+
+async def _save_block(connection, msg, co, bid: str, text: str, confirm: bool) -> bool:
+    """The block's text saved and every recipe and automation using it updated (see `ws_block_save`)."""
+    new, problems = co.block_book.check(text, bid)
+    if new is None:
+        connection.send_result(msg["id"], {"problems": [_problem(p) for p in problems]})
+        return False
+    old = recipes.FILE_BLOCKS.get(bid)
+    gone: list[dict] = []
+    if old is not None:
+        names = {aid: a.name for aid, a in co.config.automations.items()}
+        change = co.block_change(old, new)
+        gone = _block_gone(co, old, new, change)
+        if (change.automations or gone) and not confirm:
+            words = apply.block_confirm_text(new.name, change, _block_names(co)) if change.automations else ""
+            used: list[str] = []
+            for h in gone:
+                used += await usage.async_where_used(co.hass, co, h["id"])
+            question = " ".join(w for w in (words, _gone_words(gone) if gone else "") if w)
+            if not change.automations:
+                question = f"Save {new.name}? {question}"
+            connection.send_result(msg["id"], {"confirm": question, "used": list(dict.fromkeys(used)),
+                                               "count": len(change.automations),
+                                               "button": apply.block_confirm_button(change)})
+            return False
+        if why := apply.blocked(change, co.runtime.runs, names):
+            connection.send_error(msg["id"], ERR_BUSY, why)
+            return False
+    try:
+        problems, changed = await co.async_save_block(bid, text)
+    except RecipeBusy as err:
+        connection.send_error(msg["id"], ERR_BUSY, str(err))
+        return False
+    except OSError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, f"The file can’t be written: {err}")
+        return False
+    if gone:
+        await co.helpers.async_remove_entities(gone)
+    connection.send_result(msg["id"], {"ok": True, "changed": changed, "problems": [_problem(p) for p in problems]})
+    return True
+
+
+@_command({"type": "block/save", vol.Required("block_id"): _BLOCK_ID, vol.Required("text"): str,
+           vol.Optional("confirm", default=False): bool})
+async def ws_block_save(hass, connection, msg, co) -> None:
+    """The block's text saved, and every recipe and automation that uses it updated. `{problems}`
+    when the text has an error or a recipe using it can't take it (nothing written); `{confirm,
+    used, count, button}` first when automations would change or helpers go and `confirm` is false
+    (a block nothing uses saves without asking); the error `busy` while a power-cycle a dropped row
+    holds is mid-way; else `{ok, changed, problems}` (`problems`: warnings)."""
+    await _save_block(connection, msg, co, msg["block_id"], msg["text"], msg["confirm"])
+
+
+@_command({"type": "block/remove", vol.Required("block_id"): _BLOCK_ID,
+           vol.Optional("confirm", default=False): bool})
+async def ws_block_remove(hass, connection, msg, co) -> None:
+    """One of My blocks removed: `{confirm, used, refusal}` first (`refusal`: "Used by Hall light —
+    change those first." while a recipe or block uses it, when the button is off); with `confirm:
+    true` its file is deleted and it is forgotten, `{ok}`, or the error `in_use` with the refusal."""
+    book, bid = co.block_book, msg["block_id"]
+    if not book.has(bid):
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"There is no block {bid} in My blocks")
+        return
+    b = book.mine.get(bid)
+    name = b.name if b is not None else bid
+    users = book.users(bid)
+    if not msg["confirm"]:
+        library = bid in recipes.BLOCK_LIBRARY or (b is not None and b.from_ is not None)
+        question = f"Remove ‘{name}’ from My blocks? Its file is deleted."
+        connection.send_result(msg["id"], {"confirm": question + (" A Library block can be added again." if library else ""),
+                                           "used": users, "refusal": apply.block_remove_refusal(name, users)})
+        return
+    try:
+        await co.async_remove_block(bid)
+    except BlockInUse as err:
+        connection.send_error(msg["id"], ERR_IN_USE, apply.block_remove_refusal(name, err.names) or str(err))
+        return
+    except OSError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, f"The file can’t be deleted: {err}")
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@_command({"type": "block/update", vol.Required("block_id"): _BLOCK_ID, vol.Required("take"): bool,
+           vol.Optional("confirm", default=False): bool})
+async def ws_block_update(hass, connection, msg, co) -> None:
+    """"Take it" (the Library's version written, the recipes and automations using it updated, with
+    `block/save`'s confirm) or "Keep mine" (this Library version passed over)."""
+    bid = msg["block_id"]
+    if bid not in co.block_book.updates():
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"{bid} has no update")
+        return
+    if not msg["take"]:
+        await co.block_book.async_keep_mine(bid)
+        connection.send_result(msg["id"], {"ok": True})
+        return
+    if await _save_block(connection, msg, co, bid, co.block_book.update_text(bid), msg["confirm"]):
+        await co.block_book.async_take_update_done(bid)
+
+
 _KEY = vol.Match(r"^[a-z][a-z0-9_]*$")
 
 
@@ -1497,7 +1620,7 @@ COMMANDS = (ws_subscribe, ws_get, ws_save, ws_quick, ws_create, ws_enable, ws_di
             ws_recipe_save, ws_recipe_update, ws_make_setting, ws_helper_rename, ws_helper_remove, ws_made, ws_unused,
             ws_tariff_get, ws_tariff_save, ws_tariff_enable, ws_tariff_disable, ws_engine_get, ws_engine_save,
             ws_import_list, ws_import_run, ws_blocks, ws_block_get, ws_block_check, ws_block_complete, ws_block_add,
-            ws_block_new)
+            ws_block_new, ws_block_save, ws_block_remove, ws_block_update)
 
 
 @callback

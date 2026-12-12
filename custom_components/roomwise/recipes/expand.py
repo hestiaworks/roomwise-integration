@@ -155,3 +155,22 @@ def block_makes(steps, blocks: Mapping[str, Any]) -> tuple[dict[str, dict], list
             out[str(key)] = spec
             owner[str(key)] = st["id"]
     return out, clashes
+
+
+def blocks_in(steps, files: Mapping[str, Any], _seen: frozenset[str] = frozenset()) -> set[str]:
+    """The file blocks the steps use: named by a `block:` step (in branches too), and the ones those
+    use in turn (a block built from steps names its own)."""
+    out: set[str] = set()
+    for st in steps or ():
+        if not isinstance(st, Mapping):
+            continue
+        name = st.get("block")
+        if isinstance(name, str) and name in files and name not in _seen:
+            out.add(name)
+            out |= blocks_in(getattr(files[name], "steps", ()) or (), files, _seen | {name})
+        branches = st.get("branches")
+        for sub in branches.values() if isinstance(branches, Mapping) else ():
+            if isinstance(sub, list):
+                out |= blocks_in(sub, files, _seen)
+    return out
+

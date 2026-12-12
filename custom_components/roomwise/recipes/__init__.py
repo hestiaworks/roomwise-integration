@@ -13,6 +13,7 @@ and `RECIPES` is built from it; `use(files)` rebuilds `RECIPES` from the files g
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import re
 from collections.abc import Callable, Mapping
@@ -201,6 +202,20 @@ def ensure_block_library() -> None:
     """The Blocks library read (once). Reads files: call it in the executor."""
     if not BLOCK_LIBRARY:
         BLOCK_LIBRARY.update(load_block_library())
+
+
+@contextlib.contextmanager
+def blocks_as(files: Mapping[str, Any]):
+    """For a build only (no state machine is registered): the recipes read these block files, and
+    the ones in use again afterwards. Never across an await."""
+    saved = dict(FILE_BLOCKS)
+    FILE_BLOCKS.clear()
+    FILE_BLOCKS.update(files)
+    try:
+        yield
+    finally:
+        FILE_BLOCKS.clear()
+        FILE_BLOCKS.update(saved)
 
 
 def ensure_library() -> None:
