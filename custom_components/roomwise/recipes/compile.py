@@ -26,7 +26,9 @@ from typing import Any
 from ..house import EngineSettings, HouseSettings
 from ..model import ACTION_KINDS, Action, Condition, Row, Trigger, row_to_dict
 from . import Field, RecipeDef
-from .fileformat import CONDITION_KINDS, PERIODS, RESERVED, TRIGGER_KINDS, RecipeFile, house_key
+from .expand import Linked, Lit, block_makes
+from .expand import expand as expand_blocks
+from .fileformat import CONDITION_KINDS, PERIODS, RESERVED, TRIGGER_KINDS, RecipeFile, file_blocks, house_key
 from .filters import OMIT, VALUE_FILTERS
 from .kinds import ENGINE_KEYS, KINDS, action_of, filled, resolve_notify  # noqa: F401 - `filled` is read from here too
 from .kinds_buttons import expand
@@ -83,9 +85,14 @@ class Values:
         if inp is None:
             return None
         hk = house_key(inp.default)
-        if hk in ENGINE_KEYS:  # `default: house.notify_targets`: Settings › Roomwise's targets
+        return self.linked(hk) if hk else copy.deepcopy(inp.default)
+
+    def linked(self, hk: str) -> Any:
+        """A house-linked value: the house setting (`default: house.notify_targets`: Settings ›
+        Roomwise's targets)."""
+        if hk in ENGINE_KEYS:
             return list(resolve_notify(None, self.engine))
-        return house_value(self.house, hk) if hk else copy.deepcopy(inp.default)
+        return house_value(self.house, hk)
 
     def raw(self, key: str) -> Any:
         """The form's value as stored: house-linked `None` stays `None`."""
@@ -97,6 +104,16 @@ class Values:
         return None if inp is None or house_key(inp.default) else copy.deepcopy(inp.default)
 
     def sub(self, value: Any, raw: bool = False) -> Any:
+        if isinstance(value, Linked):  # a block input left out of `with:`: its house default
+            return self.linked(value.key) if not (self.template and value.key in ENGINE_KEYS) else []
+        if isinstance(value, Lit):  # a value written into a block's `with:`, through the block's filters
+            v = self.sub(value.value, raw)
+            if self.template:
+                return v
+            for f in filter(None, value.filters.split("|")):
+                name, _, arg = f.partition(":")
+                v = VALUE_FILTERS[name](v, "", self, arg)
+            return v
         if isinstance(value, Mapping):
             out = {k: self.sub(v, raw) for k, v in value.items()}
             return {k: v for k, v in out.items() if v is not OMIT}
@@ -347,9 +364,14 @@ def _fill(text: Any, vals: Values, keep: tuple[str, ...] = ()) -> Any:
 
 def makes_rows(r: RecipeFile, vals: Values) -> list[Row]:
     """One MAKES row per `makes:` key: the helper as it will be in Home Assistant. `optional:` is
-    `true`/`false`, or `$key` (an on/off input: the helper is made only while it is on)."""
+    `true`/`false`, or `$key` (an on/off input: the helper is made only while it is on). The
+    blocks' `makes:` join the recipe's under their own keys (`expand.block_makes`); the recipe's
+    own entry of the same key wins, and of one key two steps give, the first."""
+    merged = dict(r.makes or {})
+    for key, spec in block_makes(r.steps, file_blocks())[0].items():
+        merged.setdefault(key, spec)
     out: list[Row] = []
-    for key, spec in (r.makes or {}).items():
+    for key, spec in merged.items():
         if not isinstance(spec, Mapping):
             continue
         optional = spec.get("optional", False)
@@ -392,13 +414,13 @@ def build_rows(r: RecipeFile, form: Mapping, house: HouseSettings, name: str = "
     """The rows an automation made from this recipe runs, for its form (`engine`: the engine
     settings a `house.notify_targets` default reads)."""
     vals = Values(r, form, house, name=name, engine=engine)
-    return _with_makes(_Build(r, vals, house).steps(r.steps), makes_rows(r, vals))
+    return _with_makes(_Build(r, vals, house).steps(expand_blocks(r.steps, file_blocks())), makes_rows(r, vals))
 
 
 def template_rows(r: RecipeFile) -> tuple[Row, ...]:
     """The rows with every blank left as `"$key"` and nothing left out (the recipe's Steps tab)."""
     vals = Values(r, {}, HouseSettings(), template=True)
-    return _with_makes(_Build(r, vals, HouseSettings()).steps(r.steps), makes_rows(r, vals))
+    return _with_makes(_Build(r, vals, HouseSettings()).steps(expand_blocks(r.steps, file_blocks())), makes_rows(r, vals))
 
 
 def _all_rows(rows):

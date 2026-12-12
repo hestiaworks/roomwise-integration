@@ -19,5 +19,5 @@ def test_library_is_the_ten_and_clean():
 
 def test_no_python_recipe_modules_left():
     assert sorted(p.name for p in (COMPONENT / "recipes").glob("*.py")) == [
-        "__init__.py", "apply.py", "blockfile.py", "compile.py", "edit.py", "fileformat.py", "filters.py", "kinds.py",
-        "kinds_buttons.py", "words.py"]
+        "__init__.py", "apply.py", "blockfile.py", "compile.py", "edit.py", "expand.py", "fileformat.py", "filters.py",
+        "kinds.py", "kinds_buttons.py", "words.py"]

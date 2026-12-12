@@ -445,12 +445,14 @@ class _Check:
             with_ = {}
         with_ = with_ or {}
         keys = [i.key for i in fb.inputs]
+        meant: set[str] = set()  # a misspelt key is the one missing problem, not two
         for k in with_:
             if k not in keys:
                 sug = _close(k, keys)
+                meant.add(sug or "")
                 self.add((*path, "with", str(k)), f"{fb.name} has no setting “{k}”.{_mean(sug)}", sug, key=True)
         for i in fb.inputs:
-            if i.default is None and not i.optional and i.key not in with_:
+            if i.default is None and not i.optional and i.key not in with_ and i.key not in meant:
                 self.add((*path, "block"), f"{fb.name} needs “{i.key}” (in with:).")
         branches = step.get("branches") or {}
         if not isinstance(branches, Mapping):
@@ -547,6 +549,16 @@ class _Check:
             eid = spec.get("id")
             if not isinstance(eid, str) or not eid.startswith(f"{domain}."):
                 self.add((*path, "id"), f"id: is the entity id it gets, like {domain}.{{name|slug}}_{key}.")
+
+    def block_helpers(self, makes: Mapping, steps) -> None:
+        """The same helper from two block steps, the recipe's own `makes:` naming neither."""
+        from .expand import block_makes
+
+        for key, first, second, i in block_makes(steps, self.file_blocks if self.file_blocks is not None
+                                                 else file_blocks())[1]:
+            if key not in makes:
+                self.add(("steps", i, "block"), f"“{key}” comes from two steps: {first} and {second}. "
+                         "Name one in the recipe’s makes:.")
 
     def words(self, raw: Any) -> Mapping:
         if raw is None:
@@ -731,6 +743,7 @@ def _parse(text: str, file_id: str | None, read_words: bool = True) -> tuple[Rec
         makes = {}
     c.dollars(makes, ("makes",))
     c.makes(makes, steps)
+    c.block_helpers(makes, steps)
     words = c.words(data.get("words")) if read_words else {}
     upgrade = c.upgrade(data.get("upgrade"), version)
     problems = sorted(c.problems, key=lambda p: p.line)
@@ -953,8 +966,10 @@ def complete(text: str, line: int, col: int) -> list[Suggestion]:
         sections = _lenient_sections(text, line)
         return [Suggestion(k, sections[k]) for k in _ranked(list(sections), m.group(1))]
     if m := re.search(r"\bblock:\s*(\w*)$", before):
-        return [Suggestion(k, "gives " + _either(b.outcomes) if b.outcomes else "no branches")
-                for k, b in ((k, blocks.REGISTRY[k]) for k in _ranked(list(blocks.REGISTRY), m.group(1)))]
+        gives = {k: tuple(b.outcomes) for k, b in blocks.REGISTRY.items()}
+        gives.update({k: tuple(f.outputs) for k, f in file_blocks().items()})  # My blocks and the Library's
+        return [Suggestion(k, "gives " + _either(gives[k]) if gives[k] else "no branches")
+                for k in _ranked(list(gives), m.group(1))]
     if (m := re.match(r"^\s*-\s*\{?\s*(\w*)$", before)) and _in_steps(lines, line):
         words = {"id": "the step’s name, never reused", "when": "what starts it", "if": "only when this holds",
                  "then": "what it does", "block": "a block and its branches", "buttons": "a switch’s buttons"}

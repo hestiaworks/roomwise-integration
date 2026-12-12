@@ -165,6 +165,13 @@ def use(files: Mapping[str, RecipeFile]) -> None:
     RECIPES.update({rid: to_def(f) for rid, f in files.items()})
 
 
+def use_blocks(files: Mapping[str, Any]) -> None:
+    """`FILE_BLOCKS` becomes these block files, and only these (the recipes are read against them
+    from now on)."""
+    FILE_BLOCKS.clear()
+    FILE_BLOCKS.update(files)
+
+
 def ensure_library() -> None:
     """The Library read (once) and, while nothing else is in use, serving `RECIPES`. Reads files:
     call it in the executor."""

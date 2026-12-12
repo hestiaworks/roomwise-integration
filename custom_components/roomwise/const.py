@@ -20,5 +20,5 @@ PURE_MODULES: tuple[str, ...] = (
     "gentle.curve", "gentle.planner", "gentle.room_moves", "gentle.options", "gentle.block",
     "recipes.fileformat", "recipes.kinds", "recipes.filters", "recipes.kinds_buttons", "recipes.compile",
     "recipes.words", "recipes.apply", "recipes.edit", "helper_specs", "copies_0_2", "tariff_zones", "gone", "catch_up",
-    "recipes.blockfile",
+    "recipes.blockfile", "recipes.expand",
 )
