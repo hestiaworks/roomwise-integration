@@ -43,7 +43,6 @@ def write(p: Path, text: str) -> None:
 
 def problems_now(hass) -> list:
     co = runtime_of(hass).coordinator
-    co._notify()
     return [SimpleNamespace(**p) for p in co.data["problems"]]
 
 

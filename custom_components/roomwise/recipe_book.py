@@ -167,15 +167,16 @@ class RecipeBook:
         self.use()
 
     async def async_check(self) -> bool:
-        """The files read again where they changed (mtime); True when any recipe changed."""
+        """The files read again where they changed (mtime); True when any recipe or any file's
+        problems changed."""
         found = await self.hass.async_add_executor_job(self._read_changed)
         if not found:
             return False
-        before = dict(self.mine)
+        before, problems = dict(self.mine), {k: list(v) for k, v in self.problems.items()}
         if self._take(found):
             await self.config.async_save()
         self.use()
-        return self.mine != before
+        return self.mine != before or self.problems != problems
 
     def _used(self) -> set[str]:
         return {a.recipe.id for a in self.config.automations.values() if a.recipe is not None}
