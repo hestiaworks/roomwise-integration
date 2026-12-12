@@ -21,4 +21,5 @@ PURE_MODULES: tuple[str, ...] = (
     "recipes.motion_light", "recipes.staircase", "recipes.fan", "recipes.wall_switch",
     "recipes.gentle_curtains", "recipes.appliance", "recipes.recovery", "recipes.watchdog",
     "recipes.ha_start", "recipes.tariff",
+    "recipes.fileformat", "recipes.kinds", "recipes.filters",
 )

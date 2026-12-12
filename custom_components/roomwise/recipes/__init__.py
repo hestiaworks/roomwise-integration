@@ -17,6 +17,7 @@ from typing import Any
 from ..house import HouseSettings, resolve, validate_house
 from ..model import Automation, RecipeLink, Row
 from ..sentence import Part
+from .kinds import field_error
 
 
 @dataclass(frozen=True)
@@ -69,33 +70,13 @@ def effective_form(a: Automation, house: HouseSettings) -> dict:
     return form
 
 
-_NUMBERS = ("seconds", "percent", "number", "metres")
-
-
-def _number(x: Any) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool)
-
-
 def _field_error(f: Field, v: Any) -> str | None:
     """A value a field can't take, in plain words (the kinds with their own editors are left to
     the dry run that builds and steps the rows)."""
     if v is None:
         return None if f.default is None or f.house_key is not None else "Pick a value."
-    if f.kind == "entity" and not isinstance(v, str):
-        return "Pick one from the list."
-    if f.kind == "entities" and not (isinstance(v, list) and all(isinstance(x, str) for x in v)):
-        return "Pick them from the list."
-    if f.kind in _NUMBERS:
-        if not _number(v):
-            return "Has to be a number."
-        if v < f.least:
-            return "Can't be less than zero." if f.least == 0 else f"Can't be less than {f.least:g}."
-        if f.kind == "percent" and v > 100:
-            return "From 0 to 100 %."
-    if f.kind == "bool" and not isinstance(v, bool):
-        return "On or off."
-    if f.kind in ("text", "choice") and not isinstance(v, str):
-        return "Has to be text."
+    if err := field_error(f.kind, v, f.least):
+        return err
     if f.house_key is not None and "." not in f.house_key:
         return validate_house({f.house_key: v}).get(f.house_key)
     return None

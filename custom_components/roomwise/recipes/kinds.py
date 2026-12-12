@@ -1,0 +1,108 @@
+"""Input kinds: what a recipe file's `type:` may name. Pure module.
+
+Each kind owns its 0.1 field kind (what the form, the page and `_field_error` know), the words for
+an empty value ("Pick a sensor", …), whether it is a number and the unit its words carry. Kinds are
+code, like blocks: a file names one, it cannot make one.
+
+The first six are listed in a problem's words ("Kinds: seconds, minutes, metres, percent, lights,
+motion sensor, …"), so their order here is the order a person reads.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass(frozen=True)
+class Kind:
+    name: str
+    field_kind: str
+    placeholder: str
+    number: bool = False
+    unit: str | None = None
+
+
+def _k(*args: Any, **kw: Any) -> tuple[str, Kind]:
+    k = Kind(*args, **kw)
+    return k.name, k
+
+
+KINDS: dict[str, Kind] = dict((
+    _k("seconds", "seconds", "Pick a time", number=True, unit="s"),
+    _k("minutes", "number", "Pick a time", number=True, unit="min"),
+    _k("metres", "metres", "Pick a distance", number=True, unit="m"),
+    _k("percent", "percent", "Pick a level", number=True, unit="%"),
+    _k("lights", "entities", "Pick a light"),
+    _k("motion sensor", "entity", "Pick a sensor"),
+    _k("hours", "number", "Pick a time", number=True, unit="h"),
+    _k("watts", "number", "Pick a value", number=True, unit="W"),
+    _k("number", "number", "Pick a value", number=True),
+    _k("on/off", "bool", "Pick one"),
+    _k("text", "text", "Pick one"),
+    _k("choice", "choice", "Pick one"),
+    _k("sensor", "entity", "Pick a sensor"),
+    _k("light", "entity", "Pick a light"),
+    _k("fan", "entity", "Pick a fan"),
+    _k("switch", "entity", "Pick a switch"),
+    _k("plug", "entity", "Pick a switch"),
+    _k("entity", "entity", "Pick one"),
+    _k("sensors", "entities", "Pick a sensor"),
+    _k("entities", "entities", "Pick one"),
+    _k("notify targets", "entities", "Pick who"),
+    _k("meters", "entities", "Pick one"),
+    _k("lights by time of day", "period_lights", "Pick a light"),
+    _k("distance ranges", "ranges", "Pick one"),
+    _k("switches", "switches", "Pick a switch"),
+    _k("buttons", "buttons", "Pick one"),
+    _k("brightness steps", "steps", "Pick one"),
+    _k("start low", "start_low", "Pick one"),
+    _k("light settings", "light_settings", "Pick one"),
+    _k("brightness by time of day", "brightness", "Pick one"),
+    _k("covers", "covers", "Pick curtains"),
+    _k("curve", "curve", "Pick one"),
+    _k("trigger", "trigger", "Pick one"),
+    _k("action", "action", "Pick one"),
+    _k("price", "price", "Pick one", number=True),
+))
+
+# 0.1 field kinds whose values are numbers.
+NUMBER_FIELDS = ("seconds", "percent", "number", "metres")
+
+
+def _number(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def field_error(field_kind: str, v: Any, least: float | None = 0) -> str | None:
+    """A value a 0.1 field kind can't take, in plain words (0.1's `_field_error` rules; the kinds with
+    their own editors are left to the dry run that builds and steps the rows). `None` is not checked."""
+    least = least or 0
+    if v is None:
+        return None
+    if field_kind == "entity" and not isinstance(v, str):
+        return "Pick one from the list."
+    if field_kind == "entities" and not (isinstance(v, list) and all(isinstance(x, str) for x in v)):
+        return "Pick them from the list."
+    if field_kind in NUMBER_FIELDS:
+        if not _number(v):
+            return "Has to be a number."
+        if v < least:
+            return "Can't be less than zero." if least == 0 else f"Can't be less than {least:g}."
+        if field_kind == "percent" and v > 100:
+            return "From 0 to 100 %."
+    if field_kind == "bool" and not isinstance(v, bool):
+        return "On or off."
+    if field_kind in ("text", "choice") and not isinstance(v, str):
+        return "Has to be text."
+    return None
+
+
+def validate_value(kind: str, value: Any, least: float | None) -> str | None:
+    """A value an input of this kind can't take, in 0.1's words; `None` when it fits (or is empty)."""
+    k = KINDS.get(kind)
+    if k is None:
+        return None
+    if k.field_kind == "price" and value is not None and not _number(value):
+        return "Has to be a number."
+    return field_error(k.field_kind, value, least)
