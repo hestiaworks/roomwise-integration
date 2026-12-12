@@ -9,7 +9,8 @@
     "persistent_notification",
     "hassio",
     "input_boolean",
-    "counter"
+    "counter",
+    "lovelace"
   ],
   "categories": [
     "lighting",
