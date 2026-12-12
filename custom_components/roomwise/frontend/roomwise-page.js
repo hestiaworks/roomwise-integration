@@ -2013,7 +2013,17 @@ class RoomwisePage extends HTMLElement {
     const form = (d.recipe_id && this._recipeForm(d.recipe_id, { detail: d })) || own();
     const helpers = (d.made_for_ha || []).some((h) => h.enabled)
       ? `<div class="replaces">Deleting this automation removes its sensors from Home Assistant; you’re asked first and shown where they’re used.</div>` : "";
-    return `<main>${this._nameSection({ room: true })}${form}${this._recipeFoot(d)}${helpers}${this._deleteSection(d)}</main>`;
+    return `<main>${this._askRow(`a:${d.id}`)}${this._nameSection({ room: true })}${form}${this._recipeFoot(d)}${helpers}${this._deleteSection(d)}</main>`;
+  }
+
+  /** A save the server asked about first (`{confirm, used}`: helpers it would take out of Home
+   *  Assistant, a zone it would delete): the question, where they're used, Cancel and go on. */
+  _askRow(where) {
+    const a = this._saveAsk;
+    if (!a || a.where !== where) return "";
+    const used = (a.used || []).length ? ` Used in ${esc(a.used.join(", "))}.` : "";
+    const button = a.button || (/^Delete /.test(a.confirm) ? "Delete" : "Save");
+    return `<div class="confirm-row" role="alertdialog" aria-label="${esc(button)}"><span class="grow">${esc(a.confirm).replace(/^(.+?\?)/, "<b>$1</b>")}${used}</span><button type="button" class="btn sm quiet" ${this._on(() => { this._saveAsk = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(async () => { this._saveAsk = null; await a.go(); this._render(); })}>${esc(button)}</button></div>`;
   }
 
   /** The foot of every automation's Settings: Delete, asked first in a confirm-row. */
@@ -3013,7 +3023,7 @@ class RoomwisePage extends HTMLElement {
       <div class="sl">Electricity tariff <span class="est">— a house setting, like Time of day</span></div>
       <div class="band">${hero}${bar}<div class="zones">${zones}</div>${zed && zed.i === -1 ? this._zoneEditor(zed, cur) : ""}${check}
         <div class="rwadd"><button type="button" class="btn sm" ${this._on(() => this._zoneOpen(-1))}>+ Add a zone</button><span class="small">e.g. a peak zone 08:00–11:00 and 20:00–22:00 · weekdays and weekends can differ · a price can come from a sensor</span></div>
-        ${onRow}${confirm}${problems}
+        ${onRow}${confirm}${this._zed ? "" : this._askRow("tariff")}${problems}
       </div>
     </section>
     <section>
@@ -3053,7 +3063,7 @@ class RoomwisePage extends HTMLElement {
     const times = z.split ? `${text("Weekdays", "weekdays", hint)}${text("Weekends", "weekends")}` : text("Times", "every_day", hint);
     const err = (z.err || []).map((w) => `<div class="errl"><span>${esc(w)}</span></div>`).join("");
     return `<div class="zed" style="border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="form">${text("Name", "name")}${this._field("Price", price)}${this._pickerFor("zed/price")}${this._field("Days", days)}${times}</div>
-      ${this._togRow("The rest of the time", "Any minute no other zone covers.", z.rest, () => { z.rest = !z.rest; this._render(); })}${err}
+      ${this._togRow("The rest of the time", "Any minute no other zone covers.", z.rest, () => { z.rest = !z.rest; this._render(); })}${err}${this._askRow("tariff")}
       <div class="rwadd">${z.i >= 0 ? `<button type="button" class="btn sm quiet" ${this._on(() => this._zoneSave(true))}>Delete zone</button>` : ""}<span style="flex:1"></span><button type="button" class="btn sm quiet" ${this._on(() => { this._zed = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(() => this._zoneSave(false))}>Save</button></div></div>`;
   }
 
@@ -3066,16 +3076,25 @@ class RoomwisePage extends HTMLElement {
     const zones = [...tf.zones];
     if (remove) zones.splice(z.i, 1); else if (z.i >= 0) zones[z.i] = zone; else zones.push(zone);
     const errors = await this._tariffSave({ zones });
-    if (errors) { z.err = errors; this._render(); return; }
+    if (errors) { if (errors !== "ask") z.err = errors; this._render(); return; }
     this._zed = null;
     this._render();
   }
 
-  /** The tariff with a change: `{errors}` gives the zones' problems back; else it is read again. */
-  async _tariffSave(change) {
-    const res = await this._ws({ type: "roomwise/tariff/save", tariff: { ...this._hs.tariff.tariff, ...change } });
+  /** The tariff with a change: `{errors}` gives the zones' problems back; `{confirm}` (a zone deleted,
+   *  helpers removed) is asked in a confirm-row first ("ask"); else it is read again. */
+  async _tariffSave(change, confirm = false) {
+    const res = await this._ws({ type: "roomwise/tariff/save", tariff: { ...this._hs.tariff.tariff, ...change }, ...(confirm ? { confirm: true } : {}) });
     if (!res) return null;
     if (res.errors) return res.errors.zones || [];
+    if (res.confirm) {
+      this._saveAsk = { where: "tariff", ...res, go: async () => {
+        const errors = await this._tariffSave(change, true);
+        if (errors && this._zed) this._zed.err = errors;
+        else if (!errors) this._zed = null;
+      } };
+      return "ask";
+    }
     await this._reloadTariff();
     return null;
   }
@@ -3347,13 +3366,14 @@ class RoomwisePage extends HTMLElement {
     const changes = (u.changes || []).map((c) => `<li>${esc(c)}</li>`).join("");
     const lost = (u.lost || []).length ? `<div class="sub" style="margin-top:6px">Would be lost: ${esc(u.lost.join(", "))}.</div>` : "";
     return `<div class="confirm-row" role="region" aria-label="The update for ${esc(r.name)}"><div class="grow"><b>${esc(r.name)}: the Library’s version ${esc(u.library)}, yours is from version ${esc(u.mine)}.</b>${changes ? `<ul style="margin:6px 0 0;padding-left:18px">${changes}</ul>` : ""}${lost}</div><button type="button" class="btn sm quiet" ${this._on(() => this._takeUpdate(r.id, false))}>Keep mine</button><button type="button" class="btn sm primary" ${this._on(() => this._takeUpdate(r.id, true))}>Take it</button></div>${
-      u.diff ? `<pre class="code" aria-label="What changes in the file">${esc(u.diff)}</pre>` : ""}`;
+      u.diff ? `<pre class="code" aria-label="What changes in the file">${esc(u.diff)}</pre>` : ""}${this._askRow(`update:${r.id}`)}`;
   }
 
-  async _takeUpdate(id, take) {
-    const res = await this._ws({ type: "roomwise/recipe/update", recipe_id: id, take });
+  async _takeUpdate(id, take, confirm = false) {
+    const res = await this._ws({ type: "roomwise/recipe/update", recipe_id: id, take, ...(confirm ? { confirm: true } : {}) });
     if (!res) return;
-    if (res.confirm || res.problems) { this._error = res.confirm || (res.problems[0] || {}).text || null; this._render(); return; }
+    if (res.confirm) { this._saveAsk = { where: `update:${id}`, ...res, button: "Take it", go: () => this._takeUpdate(id, take, true) }; this._render(); return; }
+    if (res.problems) { this._error = (res.problems[0] || {}).text || null; this._render(); return; }
     this._rec.upd = null;
     this._rec.update = null;
     await this._loadRecipes(true);
@@ -3520,13 +3540,16 @@ class RoomwisePage extends HTMLElement {
     this._go("#automations");
   }
 
-  async _saveAutomation(id) {
+  async _saveAutomation(id, confirm = false) {
     const d = this._draft;
+    if (!d) return;
     const hasForm = !!(this._details[id]?.fields || []).length;
     const moved = (d.area_id ?? null) !== (this._settings.area_id ?? null) ? { area_id: d.area_id ?? null } : {};
-    const res = await this._ws({ type: "roomwise/automation/save", automation_id: id, name: d.name, overrides: d.overrides, ...moved, ...(hasForm ? { form: d.form } : {}) });
+    const res = await this._ws({ type: "roomwise/automation/save", automation_id: id, name: d.name, overrides: d.overrides, ...moved, ...(hasForm ? { form: d.form } : {}), ...(confirm ? { confirm: true } : {}) });
     if (!res) return;
     if (res.errors) { this._showErrors(res.errors, (k) => this._formPath(k)); return; }
+    // helpers it would take out of Home Assistant: asked first, saved on the row's Save
+    if (res.confirm) { this._saveAsk = { where: `a:${id}`, ...res, go: () => this._saveAutomation(id, true) }; this._render(); window.scrollTo?.(0, 0); return; }
     if (!(await this._saveLights())) return;
     this._settings = clone(this._draft);
     this._savedAt = Date.now();
@@ -4098,7 +4121,7 @@ class RoomwisePage extends HTMLElement {
   _mkAskRow() {
     const a = this._mkAsk;
     if (!a || a.rid !== this._s.route.rid) return "";
-    return `<div class="confirm-row" role="alertdialog" aria-label="Save"><span class="grow">${esc(a.res.confirm).replace(/^(.+?\?)/, "<b>$1</b>")}</span><button type="button" class="btn sm quiet" ${this._on(() => { this._mkAsk = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(async () => {
+    return `<div class="confirm-row" role="alertdialog" aria-label="Save"><span class="grow">${esc(a.res.confirm).replace(/^(.+?\?)/, "<b>$1</b>")}${(a.res.used || []).length ? ` Used in ${esc(a.res.used.join(", "))}.` : ""}</span><button type="button" class="btn sm quiet" ${this._on(() => { this._mkAsk = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(async () => {
       const res = await this._ws({ ...a.msg, confirm: true });
       if (!res) return;
       this._mkAsk = null;
@@ -4222,7 +4245,7 @@ class RoomwisePage extends HTMLElement {
     if (rc.gone) return `<main><div class="quiet-line">There is no recipe ${esc(r.rid)}.</div></main>`;
     // "Save Staircase? 1 automation uses it: Staircase. …": the question and the names bold, as drawn
     const ask = rc.ask ? `<div class="confirm-row" role="alertdialog" aria-label="Save"><span class="grow">${esc(rc.ask.confirm)
-      .replace(/^(Save .+?\?)/, "<b>$1</b>").replace(/(uses? it: )(.+?)(\.(?: |$))/, "$1<b>$2</b>$3")}</span><button type="button" class="btn sm quiet" ${this._on(() => { rc.ask = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(() => this._recipeSave(true))}>${esc(rc.ask.button || "Save")}</button></div>` : "";
+      .replace(/^(Save .+?\?)/, "<b>$1</b>").replace(/(uses? it: )(.+?)(\.(?: |$))/, "$1<b>$2</b>$3")}${(rc.ask.used || []).length ? ` Used in ${esc(rc.ask.used.join(", "))}.` : ""}</span><button type="button" class="btn sm quiet" ${this._on(() => { rc.ask = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(() => this._recipeSave(true))}>${esc(rc.ask.button || "Save")}</button></div>` : "";
     const mkAsk = this._mkAskRow();
     if (rc.ed && r.tab !== "File" && rc.text === rc.ed.opened) { clearTimeout(rc.ed.checkT); rc.ed = null; }
     if (r.tab === "File" || !rc.model) return `<main>${mkAsk}${ask}${this._recipeFile()}</main>`;

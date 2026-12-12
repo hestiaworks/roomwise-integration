@@ -7,7 +7,10 @@ automations, or the Electricity tariff setting — and `usage.async_where_used` 
 using it (the replaced old automations themselves, switched off, and the Roomwise automations that
 replaced them don't count: those only remember it).
 
-Roomwise never deletes one. Each is listed with how Home Assistant deletes it, for the page to ask
+Roomwise's own helpers that no automation makes any more (a recipe file edited by hand dropped a
+`makes:` entry: nobody could be asked then) are listed too, deleted with `roomwise/helper/remove`.
+
+Roomwise never deletes one unasked. Each is listed with how Home Assistant deletes it, for the page to ask
 (one confirm each) and then send Home Assistant's own command: `<domain>/delete` for a helper made
 in the UI (`target_id`: its id there), `config_entries/delete` for one that is a config entry (a
 template or a times-of-day helper; `target_id`: the entry), none for one defined in YAML.
@@ -28,6 +31,7 @@ if TYPE_CHECKING:
 
 _DELETE = ("input_boolean", "counter", "input_number", "input_datetime", "timer")  # `<domain>/delete`
 YAML_WORDS = "defined in YAML — remove it there"
+ORPHAN_WORDS = "Made by Roomwise; its recipe no longer makes it"
 
 
 def _replacers(co: RoomwiseCoordinator, old: str) -> tuple[list[Automation], list[bool]]:
@@ -85,4 +89,10 @@ async def async_unused(hass: HomeAssistant, co: RoomwiseCoordinator) -> list[dic
             why = f"{why} · {YAML_WORDS}" if why else YAML_WORDS
         out.append({"id": eid, "name": usage.name_of(hass, eid), "why": why, "deletable": deletable,
                     "how": how, "target_id": target})
+    hub = getattr(co, "helpers", None)
+    for e in hub.orphans() if hub is not None else ():
+        if await usage.async_where_used(hass, co, e.entity_id):
+            continue  # one still used anywhere is never listed
+        out.append({"id": e.entity_id, "name": usage.name_of(hass, e.entity_id), "why": ORPHAN_WORDS, "deletable": True,
+                    "how": "roomwise/helper/remove", "target_id": e.entity_id})
     return out

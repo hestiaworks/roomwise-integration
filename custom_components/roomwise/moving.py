@@ -225,6 +225,9 @@ async def _give_back_cycle(hass: HomeAssistant, coordinator: RoomwiseCoordinator
     await _set_own_cycle(coordinator, a.id, False)
 
 
+async_give_back_cycle = _give_back_cycle  # the helper hub's, before it removes a cycle sensor
+
+
 def _acts(a: Automation, r: Replaced) -> bool:
     """Whether the automation does what this old one does (an Appliance automation that only reads
     the entry's sensor doesn't: the two never both act)."""

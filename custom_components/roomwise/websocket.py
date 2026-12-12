@@ -51,15 +51,16 @@ from homeassistant.util import dt as dt_util
 from . import activity, electricity, importing, moving, recipes, trips, unused, usage, view, zigbee
 from .const import DOMAIN
 from .coordinator import RecipeBusy
-from .house import EngineSettings, HouseSettings, validate_engine, validate_house
+from .house import EngineSettings, HouseSettings, resolve, validate_engine, validate_house
 from .model import Automation, Replaced, row_from_dict, row_to_dict, validate_rows
 from .recipe_book import FOLDER
 from .recipes import kinds_buttons, words
-from .recipes.compile import template_rows
+from .recipes.compile import build_rows, template_rows
 from .recipes import apply, edit
 from .recipes.fileformat import Input, complete, dump, form_sections, parse
 from .recipes.kinds import KINDS
 from .tariff_zones import Tariff
+from .tariff_zones import check as check_zones
 
 ERR_NOT_LOADED = "not_loaded"
 ERR_CLOSED = "closed"
@@ -257,26 +258,59 @@ def _replaces(hass: HomeAssistant, a: Automation, entity_ids: list[str]) -> tupl
     return (*kept, *out), {}
 
 
+def _gone_words(gone: list[dict]) -> str:
+    """"Its sensor Hall count (sensor.hall_count) is removed from Home Assistant." """
+    kinds = {h["sub"] for h in gone}
+    kind = kinds.pop() if len(kinds) == 1 else "helper"
+    items = [f"{h['name']} ({h['id']})" for h in gone]
+    listed = items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+    if len(gone) == 1:
+        return f"Its {kind} {listed} is removed from Home Assistant."
+    return f"Its {kind}s {listed} are removed from Home Assistant."
+
+
+async def _ask_removal(hass, connection, msg, co, gone: list[dict], question: str, extra: Mapping | None = None) -> bool:
+    """Helpers a save would take away, asked first with where each is used: `{confirm, used}`
+    (True: asked, nothing saved). With `confirm: true` the caller saves, then removes them."""
+    if not gone or msg.get("confirm"):
+        return False
+    used: list[str] = []
+    for h in gone:
+        used += await usage.async_where_used(hass, co, h["id"])
+    connection.send_result(msg["id"], {"confirm": f"{question} {_gone_words(gone)}", "used": list(dict.fromkeys(used)),
+                                       **(extra or {})})
+    return True
+
+
 async def _store(connection, msg, co, new: Automation, errors: dict[str, str]) -> bool:
     """A page save: refused with `{errors}` (nothing stored) if anything about it can't run — the
-    dry run builds, watches and steps it first. Stored under the automation's lock, its on/off and
-    pause as they are then (a switch-on in flight is never undone)."""
+    dry run builds, watches and steps it first. One that would take helpers out of Home Assistant
+    (an optional helper switched off, an appliance's plug cleared) asks first: `{confirm, used}`;
+    sent again with `confirm: true`, it is saved and they are removed. Stored under the automation's
+    lock, its on/off and pause as they are then (a switch-on in flight is never undone)."""
     if not errors:
         errors = co.check(new)
     if errors:
         connection.send_result(msg["id"], {"errors": errors})
+        return False
+    old = co.config.automations.get(new.id)
+    gone = co.helpers.removed_by(co.helpers.specs_of(old), co.helpers.specs_of(new)) if old is not None else []
+    if await _ask_removal(co.hass, connection, msg, co, gone, f"Save {new.name}?"):
         return False
     try:
         await co.async_put_automation(new, keep_switch=True)
     except HomeAssistantError as err:  # a power-cycle mid-way can't lose its row
         connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, str(err))
         return False
+    if gone:
+        await co.helpers.async_remove_entities(gone)
     return True
 
 
 @_command({"type": "automation/save", vol.Required("automation_id"): str, vol.Exclusive("form", "what"): dict,
            vol.Exclusive("rows", "what"): [dict], vol.Optional("name"): str, vol.Optional("overrides"): dict,
-           vol.Optional("area_id"): vol.Any(str, None), vol.Optional("replaces"): [str]})
+           vol.Optional("area_id"): vol.Any(str, None), vol.Optional("replaces"): [str],
+           vol.Optional("confirm", default=False): bool})
 async def ws_save(hass, connection, msg, co) -> None:
     if (a := _automation(connection, msg, co)) is None:
         return
@@ -344,7 +378,7 @@ def _quick_value(a: Automation, q: Mapping, field: str, value: float) -> tuple[A
 
 
 @_command({"type": "automation/quick", vol.Required("automation_id"): str, vol.Required("field"): str,
-           vol.Required("value"): vol.Any(int, float)})
+           vol.Required("value"): vol.Any(int, float), vol.Optional("confirm", default=False): bool})
 async def ws_quick(hass, connection, msg, co) -> None:
     """One stepper of the expanded row: `value` in the unit it shows (minutes for a field kept in seconds)."""
     if (a := _automation(connection, msg, co)) is None:
@@ -508,18 +542,41 @@ def ws_tariff_get(hass, connection, msg, co) -> None:
     connection.send_result(msg["id"], co.electricity.view())
 
 
-@_command({"type": "tariff/save", vol.Required("tariff"): dict})
+@_command({"type": "tariff/save", vol.Required("tariff"): dict, vol.Optional("confirm", default=False): bool})
 async def ws_tariff_save(hass, connection, msg, co) -> None:
     """Zones, meters and currency: `{errors: {zones: [words]}}` while the zones don't cover every
-    minute once, else `{ok}` (switched on or off as it was)."""
+    minute once; `{confirm, used}` first when a zone removed or renamed takes helpers out of Home
+    Assistant; else `{ok}` (switched on or off as it was)."""
     try:
         t = Tariff.from_dict(msg["tariff"])
-    except (KeyError, TypeError, ValueError) as err:
+    except (KeyError, TypeError, ValueError, IndexError) as err:
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"Not a tariff: {err}")
+        return
+    if errors := check_zones(t.zones):
+        connection.send_result(msg["id"], {"errors": {"zones": errors}})
+        return
+    before = co.helpers.specs()
+    held, co.config.tariff = co.config.tariff, replace(t, enabled=co.config.tariff.enabled,
+                                                        replaces=co.config.tariff.replaces)
+    try:
+        after = co.helpers.specs()
+    finally:
+        co.config.tariff = held
+    gone = co.helpers.removed_by(before, after)
+    dropped = [z.name for z in co.config.tariff.zones if z.name not in {n.name for n in t.zones}]
+    plain = dropped[0] if len(dropped) == 1 else ", ".join(dropped[:-1]) + " and " + dropped[-1] if dropped else ""
+    question = (f"Delete the {plain} zone{'s' if len(dropped) > 1 else ''}?" if dropped
+                else "Save the tariff?")
+    if dropped and not gone and not msg.get("confirm"):
+        connection.send_result(msg["id"], {"confirm": f"{question} Its price and hours go with it.", "used": []})
+        return
+    if await _ask_removal(hass, connection, msg, co, gone, question):
         return
     if errors := await co.electricity.async_save(t):
         connection.send_result(msg["id"], {"errors": {"zones": errors}})
         return
+    if gone := [h for h in gone if er.async_get(hass).async_get(h["id"]) is not None]:
+        await co.helpers.async_remove_entities(gone)
     connection.send_result(msg["id"], {"ok": True})
 
 
@@ -600,6 +657,21 @@ async def ws_unused(hass, connection, msg, co) -> None:
     """Settings' "No longer used": `[{id, name, why, deletable, how, target_id}]`. Roomwise deletes
     nothing: the page asks (one confirm each) and sends Home Assistant's own delete (`how`)."""
     connection.send_result(msg["id"], await unused.async_unused(hass, co))
+
+
+@_command({"type": "helper/remove", vol.Required("roomwise_id"): str})
+async def ws_helper_remove(hass, connection, msg, co) -> None:
+    """One of Roomwise's own helpers no automation makes any more ("No longer used" lists it, the
+    page asked): out of Home Assistant. `roomwise_id` is its entity id (the page's delete sends
+    `<domain>_id`)."""
+    eid = msg["roomwise_id"]
+    entry = next((e for e in co.helpers.orphans() if e.entity_id == eid), None)
+    if entry is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"{eid} is not a helper Roomwise no longer makes")
+        return
+    er.async_get(hass).async_remove(eid)
+    co.notify()
+    connection.send_result(msg["id"], {"ok": True})
 
 
 # --- Import from Home Assistant -------------------------------------------------------------
@@ -885,22 +957,49 @@ async def ws_recipe_save(hass, connection, msg, co) -> None:
     await _save_recipe(connection, msg, co, msg["recipe_id"], msg["text"], msg["confirm"])
 
 
+def _recipe_gone(co, old, new) -> list[dict]:
+    """The helpers a new version of the recipe takes out of Home Assistant, over its automations."""
+    before: dict = {}
+    after: dict = {}
+    h = co.config.house
+    for a in co.config.automations.values():
+        if a.recipe is None or a.recipe.id != new.id:
+            continue
+        a2 = apply.apply_change(old, new, a)
+        hh = resolve(h, a.overrides)
+        try:
+            before.update(co.helpers.specs_of(a, build_rows(old, a.recipe.form, hh, a.name, co.config.engine)))
+            after.update(co.helpers.specs_of(a2, build_rows(new, a2.recipe.form, hh, a.name, co.config.engine)))
+        except Exception:  # noqa: BLE001 - one that can't be built has nothing to say
+            continue
+    return co.helpers.removed_by(before, after)
+
+
 async def _save_recipe(connection, msg, co, rid: str, text: str, confirm: bool,
                        forms: Mapping[str, Mapping] | None = None, ask: set[str] | None = None) -> bool:
     """`ask`: only these automations' changes need the confirm, and only a change of their rows
-    (Make it a setting: the others get the value they had as the new setting's default)."""
+    (Make it a setting: the others get the value they had as the new setting's default). Helpers
+    the new version takes out of Home Assistant always need it, and the question names them and
+    says where they're used."""
     new, problems = co.book.check(text, rid)
     if new is None:
         connection.send_result(msg["id"], {"problems": [_problem(p) for p in problems]})
         return False
     old = co.book.mine.get(rid)
+    gone: list[dict] = []
     if old is not None:
         names = {aid: a.name for aid, a in co.config.automations.items()}
         change = apply.plan_change(old, new, co.config.automations, co.config.house)
         moved = [aid for aid in co.recipe_changes(old, new, forms, rows_only=ask is not None)
                  if ask is None or aid in ask]
-        if moved and not confirm:
-            connection.send_result(msg["id"], {"confirm": apply.confirm_text(new.name, change, new, names),
+        gone = _recipe_gone(co, old, new)
+        if (moved or gone) and not confirm:
+            words = apply.confirm_text(new.name, change, new, names)
+            used: list[str] = []
+            for h in gone:
+                used += await usage.async_where_used(co.hass, co, h["id"])
+            connection.send_result(msg["id"], {"confirm": f"{words} {_gone_words(gone)}" if gone else words,
+                                               "used": list(dict.fromkeys(used)),
                                                "count": len(change.automations),
                                                "button": apply.confirm_button(change)})
             return False
@@ -915,14 +1014,18 @@ async def _save_recipe(connection, msg, co, rid: str, text: str, confirm: bool,
     except OSError as err:
         connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, f"The file can’t be written: {err}")
         return False
+    if gone:
+        await co.helpers.async_remove_entities(gone)
     connection.send_result(msg["id"], {"ok": True, "changed": changed, "problems": [_problem(p) for p in problems]})
     return True
 
 
-@_command({"type": "recipe/update", vol.Required("recipe_id"): _RECIPE_ID, vol.Required("take"): bool})
+@_command({"type": "recipe/update", vol.Required("recipe_id"): _RECIPE_ID, vol.Required("take"): bool,
+           vol.Optional("confirm", default=False): bool})
 async def ws_recipe_update(hass, connection, msg, co) -> None:
     """"Take it" (the Library's version written, its automations updated; the page has shown what
-    changes and what would be lost) or "Keep mine" (this Library version passed over)."""
+    changes and what would be lost) or "Keep mine" (this Library version passed over). Taking one
+    that removes helpers asks first, as a save does (`{confirm, used}`)."""
     rid = msg["recipe_id"]
     if rid not in co.book.updates():
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"{rid} has no update")
@@ -932,7 +1035,12 @@ async def ws_recipe_update(hass, connection, msg, co) -> None:
         co.recipes_changed()
         connection.send_result(msg["id"], {"ok": True})
         return
-    if await _save_recipe(connection, msg, co, rid, co.book.update_text(rid), True):
+    text = co.book.update_text(rid)
+    new, _p = co.book.check(text, rid)
+    if new is not None and not msg["confirm"] and _recipe_gone(co, co.book.mine[rid], new):
+        await _save_recipe(connection, msg, co, rid, text, False)
+        return
+    if await _save_recipe(connection, msg, co, rid, text, True):
         await co.book.async_take_update_done(rid)
 
 
@@ -1106,7 +1214,7 @@ def ws_listen(hass, connection, msg, co) -> None:
 COMMANDS = (ws_subscribe, ws_get, ws_save, ws_quick, ws_create, ws_enable, ws_disable, ws_steps_view, ws_edit_steps,
             ws_delete, ws_house_get, ws_house_save, ws_light_save, ws_recipes, ws_activity, ws_trips, ws_candidates,
             ws_buttons, ws_listen, ws_recipe_get, ws_recipe_dump, ws_recipe_check, ws_recipe_complete, ws_recipe_add, ws_recipe_new,
-            ws_recipe_save, ws_recipe_update, ws_make_setting, ws_helper_rename, ws_made, ws_unused,
+            ws_recipe_save, ws_recipe_update, ws_make_setting, ws_helper_rename, ws_helper_remove, ws_made, ws_unused,
             ws_tariff_get, ws_tariff_save, ws_tariff_enable, ws_tariff_disable, ws_engine_get, ws_engine_save,
             ws_import_list, ws_import_run)
 
