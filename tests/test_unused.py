@@ -137,3 +137,31 @@ async def test_an_import_from_before_0_2_has_its_helpers_noted_too(hass, hass_st
     freezer.move_to(T0)
     rw = await start(hass)
     assert rw.config.helpers_seen == {LED: {"why": "named by the old automation “Kitchen switch”", "olds": [OLD]}}
+
+
+async def test_a_helper_the_replacer_itself_triggers_on_is_not_listed(hass, hass_storage, freezer, echo_block, led_helper):
+    """Engine I5: an own-steps import copies the old automation's triggers; the replacer that
+    triggers on the helper uses it, it doesn't just remember it."""
+    from .conftest import echo_automation
+
+    a = echo_automation("kitchen_switch", "Kitchen switch", sensor=LED)
+    a = Automation(a.id, a.name, enabled=True, rows=a.rows, replaces=(Replaced("automation", OLD, "Kitchen switch"),))
+    config_storage(hass_storage, a)
+    freezer.move_to(T0)
+    rt = await start(hass)
+    rt.config.helpers_seen[LED] = {"why": WHY, "olds": [OLD]}
+    assert await async_unused(hass, rt.coordinator) == []
+
+
+async def test_recovery_only_remembering_its_helper_still_lists_it(hass, hass_storage, freezer, led_helper):
+    """The one remember-only use: Recovery's `in_progress_entity` (Roomwise keeps that memory now)."""
+    from custom_components.roomwise.recipes import new_from_recipe
+
+    r = new_from_recipe("recovery", None, {"plug_switch": "switch.fixture_plug", "power_sensor": "sensor.fixture_power",
+                                            "in_progress_entity": LED}, "Plug recovery")
+    a = Automation(r.id, r.name, enabled=True, recipe=r.recipe, replaces=(Replaced("automation", OLD, "Plug recovery"),))
+    config_storage(hass_storage, a)
+    freezer.move_to(T0)
+    rt = await start(hass)
+    rt.config.helpers_seen[LED] = {"why": WHY, "olds": [OLD]}
+    assert [u["id"] for u in await async_unused(hass, rt.coordinator)] == [LED]

@@ -4,8 +4,9 @@ Every helper an imported automation named is kept in `ConfigStore.helpers_seen` 
 "olds": [the old automations' entity ids]}}`, written at import). One is listed once every old
 automation that named it has been replaced and whatever replaced it is switched on — Roomwise
 automations, or the Electricity tariff setting — and `usage.async_where_used` finds nothing else
-using it (the replaced old automations themselves, switched off, and the Roomwise automations that
-replaced them don't count: those only remember it).
+using it (the replaced old automations themselves, switched off, don't count, nor the Roomwise
+automations that replaced them where they only remember it — Recovery's power-cycle memory; one
+whose own steps use it does count).
 
 Roomwise's own helpers that no automation makes any more (a recipe file edited by hand dropped a
 `makes:` entry: nobody could be asked then) are listed too, deleted with `roomwise/helper/remove`.
@@ -80,7 +81,9 @@ async def async_unused(hass: HomeAssistant, co: RoomwiseCoordinator) -> list[dic
         if state is None and reg.async_get(eid) is None:
             continue  # gone from Home Assistant already
         remembered = {f"Home Assistant automation “{usage.name_of(hass, o)}”" for o in olds}
-        remembered |= {f"Roomwise automation “{a.name}”" for a in replaced_by}
+        # the replacers only remember it, unless their own steps use it (an own-steps import copies them)
+        remembered |= {f"Roomwise automation “{a.name}”" for a in replaced_by
+                       if not usage.uses(co, a, eid, skip=usage.REMEMBER_ONLY)}
         if [u for u in await usage.async_where_used(hass, co, eid) if u not in remembered]:
             continue
         deletable, how, target = _how(hass, eid)

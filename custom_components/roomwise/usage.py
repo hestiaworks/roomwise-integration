@@ -12,7 +12,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from homeassistant.core import HomeAssistant
 
@@ -51,19 +53,34 @@ def _ha_lookups(hass: HomeAssistant, entity_id: str) -> list[str]:
     return out
 
 
+# Values Roomwise only remembers an old helper by (it keeps that memory itself now): Recovery's
+# "power-cycle in progress" helper. A replacer naming a helper only there doesn't use it.
+REMEMBER_ONLY = ("in_progress_entity",)
+
+
+def _without(value: Any, keys: tuple[str, ...]) -> Any:
+    if isinstance(value, Mapping):
+        return {k: _without(v, keys) for k, v in value.items() if k not in keys}
+    if isinstance(value, (list, tuple)):
+        return [_without(v, keys) for v in value]
+    return value
+
+
+def uses(co, a, entity_id: str, skip: tuple[str, ...] = ()) -> bool:
+    """Whether the automation's rows or form name it (`skip`: keys left out). The automation that
+    makes it doesn't count."""
+    rows = co.rows_of(a)
+    own = {f"{s.domain}.{s.object_id}" for s in specs_of(a, rows, [z.name for z in co.config.tariff.zones])}
+    if entity_id in own or any(t == entity_id for t in _helper_ids(co, a)):
+        return False
+    text = json.dumps(_without([row_to_dict(r) for r in rows if r.kind != "makes"], skip), default=str)
+    if a.recipe is not None:
+        text += json.dumps(_without(dict(a.recipe.form), skip), default=str)
+    return entity_id in text
+
+
 def _roomwise(co, entity_id: str) -> list[str]:
-    out: list[str] = []
-    for a in co.config.automations.values():
-        rows = co.rows_of(a)
-        own = {f"{s.domain}.{s.object_id}" for s in specs_of(a, rows, [z.name for z in co.config.tariff.zones])}
-        if entity_id in own or any(t == entity_id for t in _helper_ids(co, a)):
-            continue  # the automation that makes it
-        text = json.dumps([row_to_dict(r) for r in rows if r.kind != "makes"], default=str)
-        if a.recipe is not None:
-            text += json.dumps(dict(a.recipe.form), default=str)
-        if entity_id in text:
-            out.append(f"Roomwise automation “{a.name}”")
-    return out
+    return [f"Roomwise automation “{a.name}”" for a in co.config.automations.values() if uses(co, a, entity_id)]
 
 
 def _helper_ids(co, a) -> list[str]:
