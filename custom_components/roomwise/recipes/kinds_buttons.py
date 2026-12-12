@@ -119,7 +119,7 @@ def _on_off(click: Mapping, names: Mapping[str, str]) -> str:
     return f"{who} {click['do']}"
 
 
-def _does(click: Mapping | None) -> bool:
+def does_something(click: Mapping | None) -> bool:
     click = click or {}
     if click.get("do") == "step":
         return bool(click.get("light"))
@@ -130,7 +130,7 @@ def _clicks(form: Mapping):
     """(label, click name, click) for every click that does something, in button order."""
     for key, clicks in (form.get("buttons") or {}).items():
         for c in CLICKS:
-            if _does((clicks or {}).get(c)):
+            if does_something((clicks or {}).get(c)):
                 yield split_key(key)[1], c, clicks[c]
 
 
@@ -167,7 +167,7 @@ def map(form: Mapping, names: Mapping[str, str]) -> list[tuple[str, str]]:  # no
         lit: list[str] = []
         for c in CLICKS:
             click = (clicks or {}).get(c)
-            if not _does(click):
+            if not does_something(click):
                 continue
             if click["do"] == "step":
                 what = "brightness" if click["light"] in lit else f"{names.get(click['light']) or click['light']} brightness"

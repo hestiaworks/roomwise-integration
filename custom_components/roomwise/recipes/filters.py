@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 import re
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
@@ -26,7 +27,7 @@ from ..blocks.watchdog import PERSISTENT, duration as _duration
 from ..periods import PERIODS
 from ..sentence import C, P, Part, W, num
 from . import kinds_buttons
-from .kinds import action_of, filled
+from .kinds import action_of, filled, kind_items
 
 
 def _list(value: Any) -> list:
@@ -69,8 +70,9 @@ def slug(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
 
 
 def count(value: Any, form: Mapping, names: Mapping[str, str], arg: str | None = None) -> str:
-    """How many: "3", or with a word "3 lights" (`{x|count:light}`, "1 light")."""
-    n = len(_list(value))
+    """How many: "3", or with a word "3 lights" (`{x|count:light}`, "1 light"); a map counts its
+    entries (a switch's buttons)."""
+    n = len(value) if isinstance(value, Mapping) else len(_list(value))
     if not arg:
         return str(n)
     return f"{n} {arg}" if n == 1 else f"{n} {arg}s"
@@ -181,6 +183,121 @@ def who(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
     """Notify targets: "Home Assistant, Phone" (a Home Assistant notification is `persistent`)."""
     targets = ["Home Assistant" if t == PERSISTENT else names.get(t) or t for t in _list(value)]
     return ", ".join(targets) or "no one"
+
+
+# --- Word filters: records, lists and words (0.3) ---------------------------------------------
+
+def items(value: Any, form: Mapping, names: Mapping[str, str]) -> list:
+    """The value's records (`kinds.kind_items`): the words pass the input's kind (buttons → a
+    record per click that does something, covers, lights by time of day, a trigger); a value
+    with no kind (a record's field) is a list."""
+    return kind_items("", value)
+
+
+def _word(v: Any) -> str:
+    """A value as `is:` and `where:` compare it: "true", "false", "" (none), "8" (8.0), else its text."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if v is None:
+        return ""
+    if isinstance(v, (int, float)):
+        return f"{v:g}"
+    return str(v)
+
+
+def _field_and_values(arg: str) -> tuple[str, set[str]]:
+    field_, _, values = arg.partition("=")
+    return field_.strip(), {x.strip() for x in values.split(",")}
+
+
+def where(value: Any, form: Mapping, names: Mapping[str, str], arg: str = "") -> list:
+    """The records whose field is one of these (`where:do=on,off`; `where:dimmable=true`)."""
+    field_, values = _field_and_values(arg)
+    return [r for r in _list(value) if isinstance(r, Mapping) and _word(r.get(field_)) in values]
+
+
+def pluck(value: Any, form: Mapping, names: Mapping[str, str], arg: str = "") -> list:
+    """One field of every record (`pluck:targets`), lists flattened, each once in first-seen order;
+    a record without it adds nothing."""
+    out: list = []
+    for r in _list(value):
+        v = r.get(arg.strip()) if isinstance(r, Mapping) else None
+        for x in v if isinstance(v, (list, tuple)) else [v]:
+            if x is not None and x not in out:
+                out.append(x)
+    return out
+
+
+def map_(value: Any, form: Mapping, names: Mapping[str, str], arg: str = "") -> Any:
+    """Words for values (`map:slow_start=slow at first/even=evenly/*=along its own curve`): a value
+    not named says the `*` words, else its own with `_` as a space ("hold then open"); no value
+    says nothing."""
+    table: dict[str, str] = {}
+    for pair in arg.split("/"):
+        k, eq, v = pair.partition("=")
+        if eq:
+            table[k.strip()] = v.strip()
+    if isinstance(value, (str, bool, int, float)) and _word(value) in table and _word(value) != "*":
+        return table[_word(value)]
+    if "*" in table:
+        return table["*"]
+    if value is None or value == "":
+        return None
+    return value.replace("_", " ") if isinstance(value, str) else str(value)
+
+
+def join(value: Any, form: Mapping, names: Mapping[str, str], arg: str = ", ") -> str:
+    """A list as one text, with this between (`join: + `; `, ` when none is given)."""
+    return arg.join(str(x) for x in _list(value))
+
+
+def area_names(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
+    """Lights by name ("Hall LED, Porch Light"); more than two lights all in one area are that
+    area's lights ("kitchen lights")."""
+    ents = [e for e in _list(value) if e]
+    area = kinds_buttons._area_lights(ents, names)
+    return f"{area} lights" if area else ", ".join(names.get(e) or str(e) for e in ents)
+
+
+def each(value: Any, form: Mapping, names: Mapping[str, str], arg: str = "") -> str:
+    """`{x|items|each:<part>[/<sep>[/once]]}`: the part under `words: parts:` said once per record,
+    its fields as `{.field}` holes, joined by `sep` (" · " when none is given); `once` says words
+    that repeat only the first time. The words render it (`words._Render.each`): a part needs the
+    words around it, so on its own this says nothing."""
+    return ""
+
+
+# --- Test filters: they say nothing; they decide whether a `[ … ]` shows ---------------------
+
+@dataclass(frozen=True)
+class Answer:
+    """A test filter's answer: a hole whose last filter is a test counts as set by `answer`."""
+
+    answer: bool
+
+
+def is_(value: Any, form: Mapping, names: Mapping[str, str], arg: str = "") -> Answer:
+    """`is:off`, `is:on,off`, `is:false`: the value is one of these (`true`/`false` for on/off)."""
+    return Answer(_word(value) in {x.strip() for x in arg.split(",")})
+
+
+def not_(value: Any, form: Mapping, names: Mapping[str, str]) -> Answer:
+    """The previous test turned round (`{x|is:single|not}`); after a value: the value is not set
+    (nothing, off, 0, an empty list)."""
+    return Answer(not value.answer) if isinstance(value, Answer) else Answer(not filled(value))
+
+
+def same(value: Any, form: Mapping, names: Mapping[str, str], arg: str = "") -> Answer:
+    """`same:light`: the value is the input `light`'s (a list of one is its item, an empty list nothing)."""
+    if isinstance(value, (list, tuple)) and len(value) <= 1:
+        value = value[0] if value else None
+    return Answer(value == form.get(arg.strip()))
+
+
+def any_(value: Any, form: Mapping, names: Mapping[str, str], arg: str = "") -> Answer:
+    """The value is set — anything but nothing, off, 0 or an empty list (`{x|where:do=step|any}`);
+    `any:a,b`: it, or input `a` or `b`, is."""
+    return Answer(filled(value) or any(filled(form.get(k.strip())) for k in arg.split(",") if k.strip()))
 
 
 # --- Word filters: one recipe's phrases ------------------------------------------------------
@@ -417,7 +534,30 @@ FILTERS: dict[str, Callable[..., Any]] = {
     "appliance": appliance,
     "appliance_when": appliance_when,
     "action_words": action_words,
+    "items": items,
+    "where": where,
+    "pluck": pluck,
+    "map": map_,
+    "join": join,
+    "area_names": area_names,
+    "each": each,
+    "is": is_,
+    "not": not_,
+    "same": same,
+    "any": any_,
 }
+
+# Filters that say nothing and decide whether a `[ … ]` shows.
+TEST_FILTERS = frozenset({"is", "not", "same", "any"})
+
+# The words language's filters: none names a recipe's inputs (another input only through its
+# argument), or each reads one input kind's value.
+GENERAL_FILTERS = frozenset({
+    "names", "lower", "slug", "count", "minutes", "seconds", "text", "hide", "say", "ph", "or", "either",
+    "chip", "chips", "num", "plural", "duration", "plus", "or_name", "name_or_count", "who",
+    "lights_of", "how", "periods", "level",
+    "items", "where", "pluck", "map", "join", "and", "cap", "area_names", "each", *TEST_FILTERS,
+})
 
 
 # --- Value filters ---------------------------------------------------------------------------

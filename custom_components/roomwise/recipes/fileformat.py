@@ -49,7 +49,7 @@ TRIGGER_KEYS = ("to", "from", "for", "within", "distance", "by_hand", "by", "abo
                 "click", "wait_min", "for_s", "within_s", "only_if")
 CONDITION_KINDS = ("period", "state", "numeric", "trigger")
 CONDITION_KEYS = ("is", "above", "below")
-WORDS_KEYS = ("does", "line", "tile", "outcomes")
+WORDS_KEYS = ("does", "line", "tile", "outcomes", "parts")
 MAKES_KEYS = ("block", "value", "domain", "name", "id", "optional", "device_class", "unit", "state_class", "options",
               "each")
 MAKES_EACH = ("zone",)  # `each: zone`: one helper per electricity tariff zone (`{zone}` in its name and id)
@@ -198,6 +198,7 @@ class _Check:
         self.problems: list[FileProblem] = []
         self.inputs: dict[str, Input] = {}
         self.step_ids: set[str] = set()
+        self.parts: set[str] = set()  # `words: parts:` names, for `each:`
 
     def add(self, path: tuple, text: str, suggestion: str | None = None, *, key: bool = False,
             severity: Literal["error", "warning"] = "error", retry: bool = False) -> None:
@@ -518,20 +519,28 @@ class _Check:
         for k in raw:
             if k not in WORDS_KEYS:
                 self.unknown(("words", str(k)), str(k), "part of words", WORDS_KEYS)
-        self._texts(raw, ("words",))
+        parts = raw.get("parts")
+        if parts is not None and not (isinstance(parts, Mapping) and all(isinstance(v, str) for v in parts.values())):
+            self.add(("words", "parts"), "parts: is a name for each part and its words: {name: \"…\"}.")
+            parts = {}
+        self.parts = {str(k) for k in parts or {}}
+        for k, v in raw.items():
+            self._texts(v, ("words", str(k)), in_part=k == "parts")
         return raw
 
-    def _texts(self, value: Any, path: tuple) -> None:
+    def _texts(self, value: Any, path: tuple, in_part: bool = False) -> None:
         if isinstance(value, Mapping):
             for k, v in value.items():
-                self._texts(v, (*path, str(k)))
+                self._texts(v, (*path, str(k)), in_part)
         elif isinstance(value, list):
             for i, v in enumerate(value):
-                self._texts(v, (*path, i))
+                self._texts(v, (*path, i), in_part)
         elif isinstance(value, str):
-            self._text(value, path)
+            self._text(value, path, in_part)
 
-    def _text(self, text: str, path: tuple) -> None:
+    def _text(self, text: str, path: tuple, in_part: bool = False) -> None:
+        """Brackets that close, settings that exist, filters that exist, `each:` naming a part,
+        and a record's `{.field}` only in a part (`in_part`)."""
         depth = 0
         for ch in _HOLE.sub("", text):
             if ch == "[":
@@ -545,7 +554,10 @@ class _Check:
             self.add(path, "A “[” here has no “]” after it.")
         for m in _HOLE.finditer(text):
             name, *filters = [x.strip() for x in m.group(1).split("|")]
-            if not self.known_word(name):
+            if name.startswith("."):
+                if not in_part:
+                    self.add(path, f"“{{{name}}}” is a field of each:’s records: it can only be in a part (under parts:).")
+            elif not self.known_word(name):
                 sug = _close(name.partition("@")[0], [*self.inputs, "period"])
                 self.add(path, f"There’s no setting “{name}”.{_mean(sug)}", sug)
             for f in filters:
@@ -553,6 +565,11 @@ class _Check:
                 if fname not in FILTERS:
                     sug = _close(fname, FILTERS)
                     self.add(path, f"There’s no word filter “{fname}”.{_mean(sug)} Filters: " + ", ".join(FILTERS) + ".", sug)
+                elif fname == "each":
+                    part = f.partition(":")[2].partition("/")[0].strip()
+                    if part not in self.parts:
+                        sug = _close(part, self.parts)
+                        self.add(path, f"There’s no part “{part}” under parts:.{_mean(sug)}", sug)
 
     def known_word(self, name: str) -> bool:
         if name in self.inputs or name in ("period", "Period"):

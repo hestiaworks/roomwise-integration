@@ -16,6 +16,7 @@ from typing import Any
 
 from ..house import EngineSettings
 from ..model import Action
+from ..sentence import C
 
 
 @dataclass(frozen=True)
@@ -177,6 +178,103 @@ def action_of(spec: Any) -> Action | None:
         addon = params.pop("addon", None)
         return Action("addon_restart", (str(addon),) if addon else (), params=params)
     return Action(str(spec["kind"]), tuple(spec.get("targets") or ()), params=params)
+
+
+# --- A kind's own words and records ----------------------------------------------------------
+
+# The kinds that have words of their own (`{key}` with no filter says them), and the chip those
+# words are said in (`sn`, `lt`); a kind not named here says plain words ("slow start").
+KIND_WORDS = frozenset({"switches", "covers", "action", "trigger", "curve"})
+KIND_CHIP = {"switches": "sn", "action": "lt"}
+
+_TRIGGER_VERB = {"off": "goes off", "on": "comes on"}
+
+
+def _switch_name(devices: Any, names: Mapping[str, str]) -> str | None:
+    """A switch's name: its device's, else the middle of its action topic ("zigbee2mqtt/Hall
+    switch/action" → "Hall switch"); None while no switch is picked."""
+    for d in devices if isinstance(devices, (list, tuple)) else ():
+        if not isinstance(d, Mapping):
+            continue
+        if d.get("device_id") and names.get(d["device_id"]):
+            return names[d["device_id"]]
+        topic = str(d.get("topic") or "").strip("/")
+        if topic:
+            parts = topic.split("/")
+            return parts[-2] if len(parts) >= 2 and parts[-1] == "action" else parts[-1]
+    return None
+
+
+def kind_words(kind: str, value: Any, names: Mapping[str, str]) -> Any:
+    """A value in its kind's own words (`str | list[Part] | None`): a switch is its name, curtains a
+    chip each, an action "restart abcd1234_zigbee2mqtt" / "turn on Porch Light", a trigger "Porch
+    Light goes off" (`goes off`, `comes on`, else `changes`), a curve "slow start" / "own curve".
+    `None`: nothing picked (the input reads as empty), or a kind with no words of its own."""
+
+    if kind == "switches":
+        return _switch_name(value, names)
+    if kind == "covers":
+        return [C(names.get(r["entity"]) or r["entity"], "lt") for r in kind_items(kind, value)] or None
+    if kind == "action":
+        action = action_of(value)
+        if action is None:
+            return None
+        targets = ", ".join(names.get(t) or t for t in action.targets)
+        verb = "restart" if action.kind == "addon_restart" else action.kind.replace("_", " ")
+        return f"{verb} {targets}".strip()
+    if kind == "trigger":
+        if not isinstance(value, Mapping) or not value:
+            return None
+        entity = value.get("entity")
+        subject = (names.get(entity) or entity) if entity else "it"
+        return f"{subject} {_TRIGGER_VERB.get(value.get('to'), 'changes')}"
+    if kind == "curve":
+        if value is None or value == "":
+            return None
+        return value.replace("_", " ") if isinstance(value, str) else "own curve"
+    return None
+
+
+def kind_items(kind: str, value: Any) -> list:
+    """A value as its kind's records (`{x|items}`): buttons → `{label, click, do, targets, light}`
+    per click that does something, in button order; covers → `{entity, variant}`; lights by time of
+    day → `{period, light, level, dimmable}`; a trigger → `[{entity, to}]`; anything else → the
+    value as a list."""
+    if kind == "buttons":
+        from .kinds_buttons import CLICKS, does_something, split_key
+
+        out: list[dict] = []
+        for key, clicks in (value or {}).items() if isinstance(value, Mapping) else ():
+            for c in CLICKS:
+                click = (clicks or {}).get(c) if isinstance(clicks, Mapping) else None
+                if does_something(click):
+                    out.append({"label": split_key(key)[1], "click": c, "do": click.get("do"),
+                                "targets": list(click.get("targets") or ()), "light": click.get("light")})
+        return out
+    if kind == "covers":
+        out = []
+        for c in value if isinstance(value, (list, tuple)) else ():
+            entity = c.get("entity") if isinstance(c, Mapping) else c
+            if entity:
+                out.append({"entity": entity, "variant": c.get("variant") if isinstance(c, Mapping) else None})
+        return out
+    if kind == "lights by time of day":
+        out = []
+        for period in _PERIODS:
+            p = value.get(period) if isinstance(value, Mapping) else None
+            if not isinstance(p, Mapping):
+                continue
+            levels = p.get("levels") if isinstance(p.get("levels"), Mapping) else {}
+            out += [{"period": period, "light": e, "level": None, "dimmable": False} for e in p.get("regular") or ()]
+            out += [{"period": period, "light": e, "level": levels.get(e), "dimmable": True} for e in p.get("dimmable") or ()]
+        return out
+    if kind == "trigger":
+        if not isinstance(value, Mapping) or not value:
+            return []
+        return [{"entity": value.get("entity"), "to": value.get("to")}]
+    if value is None or value == "":
+        return []
+    return list(value) if isinstance(value, (list, tuple)) else [value]
 
 
 # House-linked defaults read from the engine settings (Settings › Roomwise), not `HouseSettings`.

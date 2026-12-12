@@ -31,8 +31,8 @@ from ..sentence import C, P, Part, W, num
 from ..sentence import generic as _generic
 from .compile import Values, build_rows
 from .fileformat import PERIODS, Input, RecipeFile, house_key, period_keys
-from .filters import FILTERS
-from .kinds import KINDS, no_lights, with_house_levels
+from .filters import FILTERS, TEST_FILTERS, Answer
+from .kinds import KIND_CHIP, KIND_WORDS, KINDS, kind_items, kind_words, no_lights, with_house_levels
 
 _DOMAIN_CLS = {"light": "lt", "fan": "fn"}
 
@@ -42,6 +42,11 @@ def _set(v: Any) -> bool:
     lights by time of day with no light."""
     return not (v is None or v is False or v == "" or (isinstance(v, (list, tuple, Mapping)) and not v)
                 or no_lights(v))
+
+
+def _fname(f: str) -> str:
+    """A filter's name, without its argument."""
+    return f.partition(":")[0].strip()
 
 
 def _entity_list(v: Any) -> bool:
@@ -89,8 +94,9 @@ def _parse(text: str) -> tuple:
                 buf += text[i:]
                 break
             flush()
-            name, *filters = [x.strip() for x in text[i + 1:end].split("|")]
-            stack[-1][-1].append(_Hole(name, tuple(filters)))
+            name, *filters = text[i + 1:end].split("|")
+            # a filter's argument keeps its spaces (`join:, `); its name doesn't
+            stack[-1][-1].append(_Hole(name.strip(), tuple(f.lstrip() for f in filters)))
             i = end + 1
             continue
         if ch == "[":
@@ -150,6 +156,8 @@ class _Render:
     def __init__(self, r: RecipeFile, form: Mapping, names: Mapping[str, str], mode: str, *,
                  house: HouseSettings | None = None, period: str | None = None, tile: bool = False):
         self.inputs = {i.key: i for i in r.inputs}
+        self.parts_of = (r.words or {}).get("parts") or {}  # `words: parts:`, said by `each:`
+        self.record: Mapping | None = None  # the record `each:` is saying (its `{.field}` holes)
         self.vals = Values(r, form, house or HouseSettings())
         self.form = form
         self.names = names
@@ -168,6 +176,8 @@ class _Render:
     # what a hole names
 
     def key_of(self, hole: _Hole) -> str | None:
+        if hole.name.startswith("."):
+            return None
         base, at, what = hole.name.partition("@")
         if at and what == "period" and self.period:
             return next((k for k in period_keys(base, self.period) if k in self.inputs), None)
@@ -180,10 +190,20 @@ class _Render:
         return self.vals.get(key)
 
     def shown(self, nodes) -> bool:
+        """Whether every hole in `[ … ]` is set: one whose last filter is a test filter by its
+        answer, a record's `{.field}` by the field's value, any other by its input's value."""
         if self.tile:
             return True
         for n in nodes:
-            if isinstance(n, _Hole) and (key := self.key_of(n)) is not None:
+            if not isinstance(n, _Hole):
+                continue
+            if n.filters and _fname(n.filters[-1]) in TEST_FILTERS:
+                if not self.chain(n).answer:
+                    return False
+            elif n.name.startswith("."):
+                if not _set((self.record or {}).get(n.name[1:])):
+                    return False
+            elif (key := self.key_of(n)) is not None:
                 inp = self.inputs[key]
                 if not (_set(self.value(key)) or (house_key(inp.default) and self.form.get(key) is None)):
                     return False
@@ -191,26 +211,71 @@ class _Render:
 
     # a hole as words
 
+    def chain(self, h: _Hole) -> Any:
+        """A hole's value through its filters: an input's (or a record's field), as the filters
+        say it; `items` reads the input's kind, `each:` says a part per record."""
+        key = self.key_of(h)
+        kind = self.inputs[key].kind if key is not None else ""
+        if h.name.startswith("."):
+            v = (self.record or {}).get(h.name[1:])
+        else:
+            v = self.vals.get(key)
+            if kind == "lights by time of day" and self.house is not None:
+                v = with_house_levels(v, self.house.brightness)  # "Same as Settings": the house's level
+        form = self.as_read()
+        for f in h.filters:
+            fname, _, arg = f.partition(":")
+            fname = _fname(fname)
+            if fname not in ("join", "each"):
+                arg = arg.strip()  # a separator keeps its spaces
+            if self.period:
+                arg = arg.replace("@period", self.period)  # `{lights|level:@period}`
+            if fname == "items":
+                v = kind_items(kind, v)
+            elif fname == "each":
+                v = self.each(v, arg)
+            else:
+                fn = FILTERS[fname]
+                v = fn(v, form, self.names, arg) if arg else fn(v, form, self.names)
+            kind = ""  # after the first filter the value is no longer the input's kind
+        return v
+
+    def each(self, records: Any, arg: str) -> Any:
+        """`each:<part>[/<sep>[/once]]`: the part said once per record, joined by `sep`."""
+        name, _, rest = arg.partition("/")
+        sep, _, once = rest.partition("/") if rest else (" · ", "", "")
+        template = _parse(str(self.parts_of.get(name.strip()) or ""))
+        outer, said, out = self.record, [], []
+        try:
+            for r in records if isinstance(records, (list, tuple)) else ([] if records is None else [records]):
+                self.record = r if isinstance(r, Mapping) else {"value": r}
+                flat = self.flat(template)
+                text = "".join(x.text if isinstance(x, Part) else x for x in flat)
+                if once.strip() == "once" and text in said:
+                    continue
+                said.append(text)
+                out += ([sep] if out else []) + flat
+        finally:
+            self.record = outer
+        if any(isinstance(x, Part) for x in out):
+            return self.as_parts(out) if self.mode == "parts" else self.as_text(out)
+        return "".join(out)
+
     def hole(self, h: _Hole) -> list:
         if h.name in ("period", "Period") and self.period:
             return [self.period if h.name == "period" else self.period.capitalize()]
         key = self.key_of(h)
-        if key is None:
+        if key is None and not h.name.startswith("."):
             return [""]
-        inp = self.inputs[key]
+        if h.name.startswith(".") and not h.filters:
+            return self.field(h.name[1:], (self.record or {}).get(h.name[1:]))
+        inp = self.inputs[key] if key is not None else None
         if h.filters:
-            v = self.vals.get(key)
-            if inp.kind == "lights by time of day" and self.house is not None:
-                v = with_house_levels(v, self.house.brightness)  # "Same as Settings": the house's level
-            form = self.as_read()
-            for f in h.filters:
-                fname, _, arg = f.partition(":")
-                fn = FILTERS[fname.strip()]
-                if self.period:
-                    arg = arg.replace("@period", self.period)  # `{lights|level:@period}`
-                v = fn(v, form, self.names, arg.strip()) if arg else fn(v, form, self.names)
+            v = self.chain(h)
+            if isinstance(v, Answer):
+                return [""]  # a test says nothing
             if v is None:
-                return self.plain(inp, None)
+                return self.plain(inp, None) if inp is not None else [""]
             if _entity_list(v):
                 return self.entities(inp, v)
             if isinstance(v, Part):
@@ -223,9 +288,24 @@ class _Render:
             return [f"{v:g}" if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v)]
         return self.plain(inp, v)
 
-    def entities(self, inp: Input, v: Any) -> list:
+    def field(self, name: str, v: Any) -> list:
+        """A record's `{.field}`: entities as an entities input says them, a number as a number,
+        on/off, else its text; nothing when it has none."""
+        if _entity_list(v) or (name in ("light", "entity", "targets") and isinstance(v, str) and v):
+            return self.entities(None, v)
+        if v is None:
+            return [""]
+        if isinstance(v, bool):
+            return ["on" if v else "off"]
+        if isinstance(v, (int, float)):
+            return [f"{v:g}"]
+        if isinstance(v, (list, tuple)):
+            return [", ".join(str(x) for x in v)]
+        return [str(v)]
+
+    def entities(self, inp: Input | None, v: Any) -> list:
         """Entities as an entity input says them: `{id}` refs (outcomes), names (line), chips."""
-        empty = inp.placeholder or KINDS[inp.kind].placeholder
+        empty = (inp.placeholder or KINDS[inp.kind].placeholder) if inp is not None else ""
         ents = _entities(v)
         if self.mode == "refs":
             return [", ".join(f"{{{e}}}" for e in ents)]
@@ -240,6 +320,14 @@ class _Render:
         empty = inp.placeholder or kind.placeholder
         if kind.field_kind in ("entity", "entities"):
             return self.entities(inp, v)
+        if inp.kind in KIND_WORDS:  # a switch is its name, an action "restart …", a curve "slow start"
+            said = kind_words(inp.kind, v, self.names)
+            if said is None:
+                return [empty] if self.mode != "parts" else [P(empty)]
+            if isinstance(said, list):
+                return said if self.mode == "parts" else [self.as_text(said)]
+            chip_cls = KIND_CHIP.get(inp.kind)
+            return [C(said, chip_cls)] if chip_cls and self.mode == "parts" else [said]
         if v is None or v == "":
             if house_key(inp.default) and self.house is None:
                 return ["as in Settings"] if self.mode != "parts" else [C("as in Settings", "num")]
@@ -269,9 +357,12 @@ class _Render:
         return out
 
     def parts(self, nodes) -> list[Part]:
+        return self.as_parts(self.flat(nodes))
+
+    def as_parts(self, flat: list) -> list[Part]:
         out: list[Part] = []
         buf = ""
-        for x in self.flat(nodes):
+        for x in flat:
             if isinstance(x, Part):
                 if buf.strip():
                     out.append(W(" ".join(buf.split())))
@@ -284,9 +375,13 @@ class _Render:
         return out
 
     def text(self, nodes) -> str:
+        return self.as_text(self.flat(nodes))
+
+    @staticmethod
+    def as_text(flat: list) -> str:
         out = ""
         prev_chip = False
-        for x in self.flat(nodes):
+        for x in flat:
             if isinstance(x, Part):
                 chip = x.cls.startswith("chip")
                 out += (", " if chip and prev_chip else "") + x.text
