@@ -21,7 +21,8 @@ def test_manifest():
     # hassfest's known categories (homeassistant/components/homeassistant/strings.json, 2026.12); HACS warns without
     assert m["categories"] == ["lighting", "helpers"]
     assert m["after_dependencies"] == ["mqtt", "automation", "sun", "notify", "persistent_notification", "hassio",
-                                       "input_boolean", "counter"]  # helper states exist when old switches import
+                                       "input_boolean", "counter",  # helper states exist when old switches import
+                                       "lovelace"]  # dashboards are searched for where a helper is used
 
 
 def test_versions_agree():
