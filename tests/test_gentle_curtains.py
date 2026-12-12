@@ -769,3 +769,35 @@ async def test_a_failed_give_back_keeps_the_record_to_try_again(hass, rw_gentle_
     a = rt.config.automations[GC]
     await _give_back_ids(hass, rt.coordinator, a, a.replaces[0])
     assert _ids(hass) == (GENTLE, OLD) and rt.config.taken_ids == {}
+
+
+# --- Pause all (engine I3, owner's ruling: gentle covers keep obeying requests) -----------------
+
+async def _pause(hass, on: bool = True) -> None:
+    from .test_engine_settings import set_engine
+    await set_engine(hass, paused=on)
+
+
+async def test_paused_the_gentle_cover_still_moves_when_asked(hass, rw_gentle, freezer):
+    await _pause(hass)
+    await hass.services.async_call("cover", "open_cover", {"entity_id": GENTLE}, blocking=True)
+    await hass.async_block_till_done()
+    assert positions(hass) == [6]
+    freezer.tick(timedelta(seconds=450))
+    await fire_time(hass)
+    assert positions(hass) == [6, 14]                                # its own steps go on while paused
+
+
+async def test_a_move_in_flight_when_the_pause_begins_finishes_and_stop_works(hass, rw_gentle, freezer):
+    await hass.services.async_call("cover", "open_cover", {"entity_id": GENTLE}, blocking=True)
+    await hass.async_block_till_done()
+    await _pause(hass)
+    freezer.tick(timedelta(seconds=450))
+    await fire_time(hass)
+    assert positions(hass) == [6, 14]
+    await hass.services.async_call("cover", "stop_cover", {"entity_id": GENTLE}, blocking=True)
+    await hass.async_block_till_done()
+    for _ in range(4):
+        freezer.tick(timedelta(seconds=150))
+        await fire_time(hass)
+    assert positions(hass) == [6, 14]

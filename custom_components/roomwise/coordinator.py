@@ -269,8 +269,9 @@ class RoomwiseCoordinator:
 
     def hears(self, automation_id: str) -> bool:
         """Whether inputs reach it now: always, unless Pause all is on — then only a Wall switch
-        automation (rows listening to a wall switch) and one mid power-cycle (its plug is off: its
-        timers bring it back on) still act."""
+        automation (rows listening to a wall switch), one mid power-cycle (its plug is off: its
+        timers bring it back on) and one with a gentle move in flight (a curtain never stops part
+        way; asks reach it anyway, `async_ask`) still act."""
         if not self.config.engine.paused:
             return True
         a = self.config.automations.get(automation_id)
@@ -279,7 +280,11 @@ class RoomwiseCoordinator:
         if _button_switches(self.rows_of(a)):
             return True
         run = self.runtime.runs.get(automation_id)
-        return run is not None and any(_cycling(mem) for mem in run.memory.values())
+        if run is None:
+            return False
+        if any(_cycling(mem) for mem in run.memory.values()):
+            return True
+        return any(gentle.moving_covers(run.memory.get(row.id) or {}) for row in _gentle_rows(self.rows_of(a)))
 
     def rows_of(self, a: Automation) -> tuple[Row, ...]:
         """The rows an automation runs (recipe-linked ones are built from their form), built once
@@ -1501,13 +1506,15 @@ class RoomwiseCoordinator:
         """Held by a switch-on, switch-off or delete from start to end (`moving`): one at a time."""
         return self._moving_locks.setdefault(aid, asyncio.Lock())
 
-    async def async_run(self, automation_id: str, inp: EngineInput) -> None:
+    async def async_run(self, automation_id: str, inp: EngineInput, asked: bool = False) -> None:
+        """`asked`: a gentle curtain asked to move (its cover, a wall switch's gentle action) — heard
+        under Pause all too, as a person's own action is."""
         if automation_id not in self.config.automations:
             return
         async with self._lock(automation_id):
             # read under the lock: switched off (or changed) while this run waited, it sees so
             a = self.config.automations.get(automation_id)
-            if self._stopped or a is None or not self.hears(automation_id):
+            if self._stopped or a is None or not (asked or self.hears(automation_id)):
                 return  # gone, or Pause all: nothing reaches it
             now = dt_util.utcnow()
             before = self.runtime.runs.get(automation_id, RunState.empty())
@@ -1585,7 +1592,7 @@ class RoomwiseCoordinator:
     async def async_ask(self, automation_id: str, data: Mapping[str, Any], entity: str | None = None) -> None:
         """Ask an automation's Gentle move (through its `cover_asked` trigger): `{to, tilt?}` or
         `{stop: why}`. `entity`: the gentle cover asked, if any."""
-        await self.async_run(automation_id, EngineInput("state", entity=entity, data=dict(data)))
+        await self.async_run(automation_id, EngineInput("state", entity=entity, data=dict(data)), asked=True)
 
     def _ask_gentle(self, a: Automation, cmd: Command, now: datetime) -> tuple[list[LogLine], list[LogLine]]:
         """A `gentle` action: each of its curtains is asked of the switched-on Gentle move that
@@ -1604,7 +1611,7 @@ class RoomwiseCoordinator:
                         movers.setdefault(aid, []).append(cover)
         for aid, covers in movers.items():
             ask = gentle.asked(replace(act, targets=tuple(c for c in act.targets if c in covers)))
-            self._spawn(self.async_run(aid, EngineInput("state", data=dict(ask.data))))
+            self._spawn(self.async_run(aid, EngineInput("state", data=dict(ask.data)), asked=True))
         lines: list[LogLine] = []
         left = [t for t in act.targets if t not in taken]
         if left:
