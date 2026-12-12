@@ -760,3 +760,23 @@ def test_house_settings_talk_to_the_websocket():
                  "settings\\/(tariff|made|roomwise)", 'data-anchor="tariff"', 'data-anchor="made"', 'data-anchor="roomwise"',
                  "scrollIntoView", 'err.code === "old_on"'):
         assert here in js, here
+
+
+# --- 0.3: no new visual language --------------------------------------------------------------
+
+_sel_spec = importlib.util.spec_from_file_location("page_selectors", ROOT / "tools/page_selectors.py")
+page_selectors = importlib.util.module_from_spec(_sel_spec)
+_sel_spec.loader.exec_module(page_selectors)
+selectors = page_selectors.selectors
+RECORDED_0_2_2 = set((ROOT / "tests/golden/page_selectors_0_2_2.txt").read_text().splitlines())
+
+
+def test_selectors_reads_rules_inside_container_and_skips_font_face():
+    js = ("const FONT_FACES = `\n@font-face { font-family:X; src:url(x) }`;\n"
+          "const A_STYLES = `\n/* .gone{} */.a, .b  .c{x:1}\n@container page (max-width:760px){.d{y:2}"
+          ".form[style*=\"repeat(3\"],.e:is(.f,.g){z:3}}\n${OTHER}.h{}\n`;\n")
+    assert selectors(js) == {".a", ".b .c", ".d", '.form[style*="repeat(3"]', ".e:is(.f,.g)", ".h"}
+
+
+def test_no_new_selectors():
+    assert selectors(PAGE.read_text()) - RECORDED_0_2_2 == set()

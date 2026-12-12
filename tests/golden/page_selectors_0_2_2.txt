@@ -1,0 +1,625 @@
+.ac
+.ac div
+.ac div.on
+.ac small
+.addmenu
+.addmenu button
+.addmenu button small
+.addmenu button:hover
+.aexp
+.aexp .bmap
+.aexp .card-live
+.aexp .card-q
+.aexp > .card-live:first-child
+.aexp-f
+.aexp-f .grow
+.alog
+.alog.sel
+.alog:focus-visible
+.alog:hover
+.amain
+.amain .l1
+.amain .l1 b
+.amain .l1 b.nmlink
+.amain .l1 small
+.amain .l2
+.amain .l2 .k
+.amain:focus-visible
+.anchor
+.answered
+.appbar
+.appbar .btn
+.appbar .crumb
+.appbar .crumb .appname
+.appbar .crumb .sep
+.appbar .crumb a
+.appbar .mark
+.appbar .status
+.appbar > .back
+.appname
+.area
+.area-h
+.area-h b
+.area-h span
+.arow
+.arow .chev
+.arow .nm
+.arow .nm b
+.arow .nm small
+.arow .st
+.arow .st.off
+.arow2
+.arow2 .chev
+.arow2 .tog
+.arow2.isoff .amain
+.arow2.isopen
+.arow2.run
+.arow2.v2
+.arow2.v2 .ast
+.arow:focus-visible
+.arow:hover
+.arr
+.askq
+.askq .qbtns .btn
+.ast
+.ast.run
+.band
+.band > * + *
+.band > .chartnote
+.band > .legend
+.band.wl
+.band.wl > *
+.band.wl > .irow
+.bar-action
+.bar-action > svg
+.bar-icon
+.bar-icon:focus-visible
+.bar-label
+.bc
+.bc-rl
+.big
+.blkset
+.bm
+.bm b
+.bm span
+.bmap
+.bp
+.bp.save-room main
+.btn
+.btn.primary
+.btn.quiet
+.btn.sm
+.btn:disabled
+.btn:focus-visible
+.card
+.card-f
+.card-f .grow
+.card-h
+.card-h .onm
+.card-h .onm b
+.card-h .onm small
+.card-h .onm:focus-visible
+.card-live
+.card-live .lv
+.card-live .lv b
+.card-live .lv b.down
+.card-live .lv small
+.card-q
+.card.held
+.card.isoff
+.card.run
+.cards
+.carr
+.cd
+.cd-dot
+.cd-dot.down
+.cd-dot.up
+.cd-p
+.cd-win
+.cd-x
+.cd-x span
+.cd-x span:last-child
+.cell
+.chain
+.check
+.check input
+.chev
+.chip
+.chip.add
+.chip.fn
+.chip.lt
+.chip.num
+.chip.ph
+.chip.sel
+.chip.sn
+.chip:focus-visible
+.chips
+.chk
+.chk input
+.chk small
+.chrome
+.clean
+.clean .mono
+.clean .nm
+.clean .nm small
+.cn
+.cn b
+.cn small
+.cn.blk
+.cn.blk b
+.cn.cond
+.cn.light
+.cn.light b
+.cn.no
+.cn.sensor
+.code
+.code .c
+.code .cl
+.code .k
+.code .n
+.code .s
+.codeline
+.col-read
+.confirm
+.confirm .grow
+.confirm-row
+.confirm-row .grow
+.crumb
+.crumb .appname
+.crumb .sep
+.crumb button
+.crumb button:focus-visible
+.crumb button:hover
+.ct
+.ct .did
+.ct .dist
+.ct .n
+.ct .t
+.ct.head
+.cyc
+.cyc span
+.cyc span + span
+.cyc span.on
+.dd
+.dd-btn
+.dd-btn::after
+.dd-btn:focus-visible
+.dd-menu
+.dd-opt
+.dd-opt .meta
+.dd-opt.on
+.dd-opt.on::before
+.dd-opt:hover
+.dd-scrim
+.dim
+.dir
+.dir i
+.dir.down i
+.dir.near i
+.dir.up i
+.does
+.dot
+.dot.down
+.dot.on
+.dot.warn
+.dv
+.dw
+.dw .how
+.dw .nm
+.dw .room
+.dw .track
+.dw .w
+.dw-foot
+.dw-head
+.dw.head
+.dw.idle
+.dw.idle.head
+.dz-warn
+.ed
+.ed .bad
+.ed .c
+.ed .edw
+.ed .edw textarea
+.ed .edw textarea::selection
+.ed .gut
+.ed .gut span
+.ed .gut span.e
+.ed .k
+.ed .n
+.ed .s
+.ed .src
+.ed .src span.cl
+.ed.ha
+.ed.ha .src
+.ent
+.ent .mono
+.ent .nm
+.ent .nm small
+.ent .st
+.ent .st small
+.ent.head
+.ent.head span:nth-child(2)
+.ent.head span:nth-child(3)
+.errl
+.errl b
+.evrow
+.facts .k
+.facts .v
+.facts > div
+.facts > div + div
+.fbtn
+.fbtn.on
+.fbtn:focus-visible
+.ferr
+.field
+.field .fl
+.field .hint
+.flt
+.flt .spacer
+.flt.quiet .fbtn
+.flt.quiet .fbtn.on
+.form
+.form[style*="repeat(2"]
+.form[style*="repeat(3"]
+.found
+.from
+.g4
+.grid
+.grip
+.grp
+.grp .gst
+.hc
+.hc-p
+.hc-p svg
+.hc-r
+.hc-x
+.hc-x span
+.hc-y
+.hero
+.hero b
+.hero b.down
+.hero b.up
+.hide-sm
+.ib
+.ib:focus-visible
+.ib:hover
+.ibs
+.id
+.idbox
+.idbox input
+.idbox span
+.ihead
+.ihead span:last-child
+.ihead span:nth-child(3)
+.ihead span:nth-child(4)
+.imp
+.imp .btn
+.imp .nm
+.imp .nm small
+.imp .tagr
+.imp input
+.imp.dim2 .nm
+.info
+.info-pop
+.info-pop b
+.info-wrap
+.info::before
+.info:focus-visible
+.info:hover
+.inp
+.inpu
+.inpu .inp
+.irow
+.irow .dv
+.irow .grip[draggable]
+.irow .nm
+.irow .nm small
+.irow .tt
+.irow-ed
+.irow.new
+.irow.wl .kw
+.irow.wl .nm
+.kpinote
+.kw
+.kw.blk
+.kw.br
+.kw.if
+.kw.mk
+.kw.then
+.kw.when
+.lbl
+.legend
+.legend span
+.legendline
+.lg
+.lg.off
+.lg:focus-visible
+.lib
+.lib .acts
+.lib .say
+.lib b
+.lk-facts
+.lk-facts span + span::before
+.lk-flow
+.lk-head > .btn
+.lk-row
+.lnk
+.lnk:focus-visible
+.log
+.log .gbtn
+.log .src
+.log .time
+.log .time.day
+.log .time.day small
+.log.each
+.log.each .grow > div:first-child
+.logday
+.logfoot
+.logfoot .small
+.mark
+.meter
+.meter .mk
+.meter > div
+.mono
+.more
+.nb
+.newrec .form
+.newrec .rwadd
+.node
+.node b
+.node small
+.node.blk
+.node.blk b
+.node.button
+.node.event
+.node.sensor
+.node:focus-visible
+.notice
+.notlinked
+.nrow
+.nrow .chev
+.nrow .nm
+.nrow .nm small
+.nrow .st
+.nrow:focus-visible
+.nrow:hover
+.nx
+.nx .time
+.nx-warn
+.ob
+.ob-days
+.ob-plot
+.ob-val
+.ol
+.ol .ac
+.ol .d
+.ol .len
+.ol .r
+.ol .status
+.ol .t
+.ol.head
+.optional
+.outs
+.parrow
+.parrow small
+.pass
+.pbar
+.pbtn
+.pend
+.pend b
+.pend small
+.pgroup
+.pick
+.pick .what
+.pick b
+.pick:focus-visible
+.pick:hover
+.picker
+.picker .seg
+.pk-results
+.pk-results button
+.pk-results button.on
+.pk-results button:first-child
+.pk-results small
+.pnav
+.pnav:disabled
+.pop
+.pop .pa
+.pop .pa .btn
+.pop .pf
+.pop .pf .wide
+.pop .ph
+.pop .ph small
+.pop .po
+.pop .po.on
+.pop .po:hover
+.pop > * + *
+.pr
+.prc
+.prl
+.pw
+.pw .k
+.pw .v
+.pw > div
+.pwc
+.pwc svg
+.pwx
+.q
+.qc-dot
+.qc-dot.ok
+.qc-st
+.quiet-line
+.quiet-line b
+.rcard
+.rcard .acts
+.rcard .say
+.rcard b
+.read
+.read.warnv
+.replaces
+.rl
+.rl .arr
+.rl .srcs
+.row
+.row .grow
+.row .sub
+.row > .grow
+.row > .val
+.row.tall
+.row.tall .grow
+.row.tall:has(> .status.sev)
+.row.tall:has(> .status.sev) > .grow
+.row.tall:has(> .status.sev) > .status.sev
+.row.tall:has(> .status.sev) > :not(.status):not(.grow)
+.rrow
+.rrow .name
+.rrow .status
+.rw
+.rw *
+.rw *::after
+.rw *::before
+.rw button
+.rw input
+.rw input:focus-visible
+.rw select
+.rw select:focus-visible
+.rw.light
+.rw.light .dd-menu
+.rw.light .info-pop
+.rw.light .pop
+.rw.light .read.warnv
+.rwadd
+.rwr
+.rwr .grip
+.rwr .ibs
+.rwr .say
+.rwr.ind
+.rws
+.rws > * + *
+.save-bar
+.save-bar .btn
+.save-bar .save-state
+.save-bar .save-state.ok
+.save-bar button.save-state.bad
+.save-bar.idle
+.save-state
+.save-state.bad
+.save-state.dirty
+.save-state.ok
+.say
+.say .pop
+.say .w
+.say b
+.say.ro
+.say.ro .chip
+.seg
+.seg button
+.seg button.on
+.seg button:focus-visible
+.seg button:last-child
+.seg.zoom button
+.seg.zoom button:disabled
+.show-sm
+.sl
+.sl .est
+.sl-ctl .seg
+.sl.sl-ctl
+.small
+.spacer
+.spark
+.status
+.status.critical
+.status.offline
+.status.online
+.status.sev
+.status.waiting
+.stp
+.stp .inp
+.stp .inp::-webkit-inner-spin-button
+.stp .inp::-webkit-outer-spin-button
+.stp .sb
+.stp .sb:disabled
+.stp .sb:first-child
+.stp .sb:focus-visible
+.stp .sb:last-child
+.stp input.inp
+.stp.err
+.stp.s .inp
+.stp.s .sb
+.stp.s input.inp
+.sw
+.sw.box
+.sw.dash
+.swb
+.swb .clk
+.swb .clk > span:first-child
+.swb .pos
+.swgrid
+.tabs
+.tabs .tw
+.tabs button
+.tabs button.active
+.tabs button:focus-visible
+.tabs button:hover
+.tagr
+.tagr.done
+.tagr.no
+.tilepick
+.tilepick > b
+.tilepick:focus-visible
+.tilepick:hover
+.tiles2
+.tl
+.tl-ax
+.tl-ax span
+.tl-ax span.m
+.tl-ax span:first-child
+.tl-ax span:last-child
+.tl-bar
+.tl-day
+.tl-day small
+.tl-grid
+.tl-now
+.tl-now span
+.tl-off
+.tl-plan
+.tl-row
+.tl-txt
+.tl-txt b
+.tog
+.tog .track
+.tog .track::after
+.tog.on .track
+.tog.on .track::after
+.tog:disabled
+.tog:focus-visible .track
+.toolbar
+.tpl
+.tpl .o
+.tpl .v
+.tt
+.unit
+.upd
+.who
+.why-s
+.whyb
+.xbtn
+.xbtn:focus-visible
+.xbtn:hover
+.xbtn[aria-expanded=true]
+.zax
+.zbar
+.zbar > div
+.zone
+.zone + .zone
+.zone .sw
+.zone .zn
+.zone .zp
+.zone .zt
+.zones
+:host
+button.kw
+button.save-state.bad
+main
+section
+textarea.tpl
