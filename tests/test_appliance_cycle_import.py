@@ -171,6 +171,17 @@ def test_imports_merge_or_make_one():
     assert a.replaces == (Replaced("appliance_cycle", DRYER_ENTRY, "Appliance Cycle · Dryer"),)
 
 
+def test_a_merge_keeps_an_empty_name_empty():
+    """Engine M6: a 0.1 automation with no name of its own keeps none (its notices' words stay)."""
+    ensure_library()
+    a = washer_notify()
+    form = {**a.recipe.form, "appliance_name": ""}
+    a = replace(a, recipe=RecipeLink("appliance", 1, form))
+    _new, updates = appliance_cycle_imports([{"entry_id": WASHER_ENTRY, "title": "Washer", "options": OPTIONS}],
+                                            {"washing_machine": a}, {WASHER_ENTRY: CYCLE}, lambda _: None)
+    assert updates["washing_machine"]["form"]["appliance_name"] == ""
+
+
 def test_new_from_recipe_detects_itself():
     ensure_library()
     a = new_from_recipe("appliance", None, {"power": "sensor.p", "appliance_name": "Dryer"}, "Dryer")

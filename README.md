@@ -333,6 +333,11 @@ The page works at phone width.
 - Entities your automations make sit under one device per automation.
 - An automation from 0.1 that had no one to notify still notifies no one; a
   new one left empty uses **Notices go to** from Settings → Roomwise.
+- An Appliance finished automation from 0.1 that reads an Appliance Cycle
+  sensor gets that appliance's plug and cycle settings. It also gets a
+  `sensor.<name>_cycle` entity of its own, unavailable until you switch the
+  automation off and on again to take over from Appliance Cycle.
+- Going back to 0.1 after upgrading is not supported.
 
 ## Known differences and limits in 0.2.0
 

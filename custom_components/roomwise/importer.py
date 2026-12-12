@@ -805,8 +805,8 @@ def appliance_cycle_imports(entries: list[Mapping], automations: Mapping[str, Au
                        and a.recipe.id == "appliance" and a.recipe.form.get("cycle_sensor") == sensor), None)
         if reader is not None:
             merged = {**dict(reader.recipe.form), **form}
-            if reader.recipe.form.get("appliance_name"):
-                merged["appliance_name"] = reader.recipe.form["appliance_name"]
+            # its own name kept, an empty one too: the notices' words don't change at the upgrade
+            merged["appliance_name"] = reader.recipe.form.get("appliance_name") or ""
             replaces = reader.replaces if replaced in reader.replaces else (*reader.replaces, replaced)
             updates[reader.id] = {"form": merged, "replaces": replaces}
             continue
