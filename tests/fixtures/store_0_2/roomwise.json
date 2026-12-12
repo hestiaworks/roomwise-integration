@@ -1,0 +1,686 @@
+{
+  "version": 1,
+  "minor_version": 2,
+  "key": "roomwise",
+  "data": {
+    "house": {
+      "day": {
+        "kind": "sunrise",
+        "time": "00:00",
+        "offset_min": 0
+      },
+      "evening": {
+        "kind": "sunset",
+        "time": "00:00",
+        "offset_min": 0
+      },
+      "night": {
+        "kind": "fixed",
+        "time": "23:00",
+        "offset_min": 0
+      },
+      "brightness": {
+        "day": 70,
+        "evening": 30,
+        "night": 10
+      },
+      "on_after_s": 0,
+      "off_after_s": 60,
+      "pause": true,
+      "pause_s": 60,
+      "guard": true,
+      "guard_min": 20,
+      "silent_min": 120,
+      "steps": [
+        5,
+        25,
+        50,
+        75,
+        100
+      ],
+      "start_low": {
+        "evening": false,
+        "night": true
+      }
+    },
+    "lights": {},
+    "automations": {
+      "fixture_stairs": {
+        "id": "fixture_stairs",
+        "name": "Staircase lights",
+        "area_id": "stairs",
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "staircase",
+          "version": 2,
+          "form": {
+            "bottom": "binary_sensor.fixture_stairs_bottom",
+            "top": "binary_sensor.fixture_stairs_top",
+            "bottom_distance": "sensor.fixture_stairs_bottom_distance",
+            "max_m": 2.6,
+            "window_s": 30,
+            "lights": [
+              "light.fixture_stairs_led",
+              "light.fixture_handrail_led"
+            ],
+            "evening_pct": null,
+            "night_pct": null,
+            "off_after_s": 10,
+            "one_end_s": 20,
+            "down_lights": [
+              "light.fixture_kitchen_led"
+            ],
+            "down_evening_pct": 60,
+            "down_night_pct": 40,
+            "down_for_s": 180,
+            "keep_on_while": null
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_kitchen_motion": {
+        "id": "fixture_kitchen_motion",
+        "name": "Kitchen motion",
+        "area_id": "kitchen",
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "motion_light",
+          "version": 1,
+          "form": {
+            "sensors": [
+              "binary_sensor.fixture_kitchen_motion"
+            ],
+            "lights": {
+              "day": {
+                "regular": [],
+                "dimmable": [
+                  "light.fixture_kitchen_led"
+                ]
+              },
+              "evening": {
+                "regular": [],
+                "dimmable": [
+                  "light.fixture_kitchen_led"
+                ]
+              },
+              "night": {
+                "regular": [],
+                "dimmable": [
+                  "light.fixture_kitchen_led"
+                ]
+              }
+            },
+            "distance_sensors": [],
+            "max_distance_m": null,
+            "ranges": [],
+            "pause_lights": null,
+            "on_after_s": null,
+            "off_after_s": null,
+            "brightness": null,
+            "only_when": null
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_bath_fan": {
+        "id": "fixture_bath_fan",
+        "name": "Bath fan",
+        "area_id": "bathroom",
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "fan",
+          "version": 1,
+          "form": {
+            "fan": "fan.fixture_bath_fan",
+            "humidity": "sensor.fixture_bath_humidity",
+            "light": "light.fixture_bath_led",
+            "by_hand": true,
+            "auto_rise_by": 8,
+            "auto_within_s": 600,
+            "auto_level": 75,
+            "margin": 5,
+            "after_s": 900,
+            "max_s": 3600,
+            "handover_by": null,
+            "handover_within_s": null,
+            "start_event": null,
+            "on_light_back": "cancel"
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_hall_switch": {
+        "id": "fixture_hall_switch",
+        "name": "Hall switch",
+        "area_id": "hall",
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "wall_switch",
+          "version": 1,
+          "form": {
+            "devices": [
+              {
+                "device_id": "fixture_hall_switch_device",
+                "topic": "zigbee2mqtt/Fixture Hall Switch/action"
+              }
+            ],
+            "buttons": {
+              "fixture_hall_switch_device|Left": {
+                "single": {
+                  "do": "toggle",
+                  "targets": [
+                    "light.fixture_hall_led"
+                  ]
+                },
+                "double": {
+                  "do": "step",
+                  "light": "light.fixture_hall_led"
+                }
+              }
+            },
+            "steps": null,
+            "start_low": null,
+            "lights": {}
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_curtains": {
+        "id": "fixture_curtains",
+        "name": "Gentle curtains",
+        "area_id": "bedroom",
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "gentle_curtains",
+          "version": 1,
+          "form": {
+            "covers": [
+              {
+                "entity": "cover.fixture_bedroom_curtains",
+                "variant": "gentle"
+              }
+            ],
+            "open_min": 20,
+            "open_curve": "slow_start",
+            "close_min": 10,
+            "close_curve": "even",
+            "every_s": 150,
+            "min_step": 5,
+            "tilt_gentle": true,
+            "scale": "open_is_100"
+          }
+        },
+        "made_from": null,
+        "replaces": [
+          {
+            "kind": "gentle_cover",
+            "id": "01JFIXTUREGENTLE000000001",
+            "name": "Gentle Cover · Bedroom"
+          }
+        ],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_washer": {
+        "id": "fixture_washer",
+        "name": "Washer finished",
+        "area_id": "utility",
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "appliance",
+          "version": 1,
+          "form": {
+            "cycle_sensor": "sensor.washer_cycle",
+            "appliance_name": "Washing machine",
+            "emoji": "🧺",
+            "currency": "UAH",
+            "notify_targets": [
+              "notify.fixture_phone"
+            ],
+            "notify_start": true,
+            "notify_finish": true
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_boiler_recovery": {
+        "id": "fixture_boiler_recovery",
+        "name": "Boiler recovery",
+        "area_id": null,
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "recovery",
+          "version": 1,
+          "form": {
+            "device_name": "Boiler",
+            "plug_switch": "switch.fixture_boiler_plug",
+            "power_sensor": "sensor.fixture_boiler_power",
+            "voltage_sensor": "sensor.fixture_boiler_voltage",
+            "protection_power": 5,
+            "confirm_min": 5,
+            "min_voltage": 207,
+            "max_voltage": 253,
+            "auto_recovery": true,
+            "off_s": 15,
+            "settle_min": 3,
+            "max_attempts": 3,
+            "reset_after_h": 24,
+            "notify_targets": [
+              "notify.fixture_phone"
+            ],
+            "notify_recovered": false,
+            "in_progress_entity": null
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_watchdog": {
+        "id": "fixture_watchdog",
+        "name": "Attic sensor",
+        "area_id": null,
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "watchdog",
+          "version": 1,
+          "form": {
+            "entities": [
+              "sensor.fixture_attic_temperature"
+            ],
+            "when": "unavailable",
+            "for_min": 120,
+            "title": "Zigbee sensor stopped reporting",
+            "message": "{name} has been silent since {since}. Press the button on the device.",
+            "phone_message": "Check the disconnected sensors",
+            "notify_targets": [
+              "persistent"
+            ]
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_ha_start": {
+        "id": "fixture_ha_start",
+        "name": "Restart Zigbee2MQTT after power loss",
+        "area_id": null,
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "ha_start",
+          "version": 1,
+          "form": {
+            "wait_min": 5,
+            "action": {
+              "kind": "addon_restart",
+              "params": {
+                "addon": "abcd1234_zigbee2mqtt"
+              }
+            }
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_tariff": {
+        "id": "fixture_tariff",
+        "name": "Tariff",
+        "area_id": null,
+        "enabled": false,
+        "paused_reason": null,
+        "recipe": {
+          "id": "tariff",
+          "version": 1,
+          "form": {
+            "source": "binary_sensor.fixture_night_tariff",
+            "selects": [
+              "select.fixture_washer_tariff"
+            ],
+            "on_option": "night",
+            "off_option": "day",
+            "at_start": true
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_landing_copy": {
+        "id": "fixture_landing_copy",
+        "name": "Landing lights",
+        "area_id": "landing",
+        "enabled": false,
+        "paused_reason": null,
+        "recipe": null,
+        "made_from": "staircase",
+        "replaces": [],
+        "overrides": {},
+        "schema": 1,
+        "rows": [
+          {
+            "id": "stairs.when",
+            "kind": "when",
+            "triggers": [
+              {
+                "kind": "state",
+                "entity": "binary_sensor.fixture_landing_bottom",
+                "to": "on",
+                "from": "off",
+                "within_m": 2.2
+              },
+              {
+                "kind": "state",
+                "entity": "binary_sensor.fixture_landing_top",
+                "to": "on",
+                "from": "off"
+              }
+            ]
+          },
+          {
+            "id": "stairs.if",
+            "kind": "if",
+            "condition": {
+              "kind": "period",
+              "periods": [
+                "evening",
+                "night"
+              ]
+            }
+          },
+          {
+            "id": "stairs.then",
+            "kind": "then",
+            "action": {
+              "kind": "light_on",
+              "targets": [
+                "light.fixture_landing_led"
+              ],
+              "brightness": {
+                "evening": 30,
+                "night": 10
+              }
+            },
+            "settings": {
+              "holds": true
+            }
+          },
+          {
+            "id": "stairs.direction",
+            "kind": "block",
+            "block": "direction",
+            "settings": {
+              "a": "binary_sensor.fixture_landing_bottom",
+              "b": "binary_sensor.fixture_landing_top",
+              "a_distance": "sensor.fixture_landing_bottom_distance",
+              "a_max_m": 2.2,
+              "window_s": 30,
+              "did": {
+                "up": {
+                  "evening": "Stairs 30 %",
+                  "night": "Stairs 10 %"
+                },
+                "down": {
+                  "evening": "Stairs 30 %",
+                  "night": "Stairs 10 %"
+                },
+                "one_end": "One end only · stairs lit 20 s"
+              },
+              "say": {
+                "up": {
+                  "evening": {
+                    "so": "Evening, so the stairs and handrail went to 30 % and off 10 s after.",
+                    "light": [
+                      "Stairs 30 %",
+                      "off 10 s after"
+                    ]
+                  },
+                  "night": {
+                    "so": "Night, so the stairs and handrail went to 10 % and off 10 s after.",
+                    "light": [
+                      "Stairs 10 %",
+                      "off 10 s after"
+                    ]
+                  }
+                },
+                "down": {
+                  "evening": {
+                    "so": "It’s evening, so the stairs and handrail went to 30 % and off 10 s after.",
+                    "light": [
+                      "Stairs 30 %",
+                      "off 10 s after"
+                    ]
+                  },
+                  "night": {
+                    "so": "It’s night, so the stairs and handrail went to 10 % and off 10 s after.",
+                    "light": [
+                      "Stairs 10 %",
+                      "off 10 s after"
+                    ]
+                  }
+                },
+                "one_end": {
+                  "evening": {
+                    "so": "It’s evening, so the stairs go off 20 s later.",
+                    "light": [
+                      "Stairs 30 %",
+                      "off 20 s after"
+                    ]
+                  },
+                  "night": {
+                    "so": "It’s night, so the stairs go off 20 s later.",
+                    "light": [
+                      "Stairs 10 %",
+                      "off 20 s after"
+                    ]
+                  }
+                }
+              }
+            },
+            "branches": {
+              "up": [
+                {
+                  "id": "stairs.up",
+                  "kind": "then",
+                  "action": {
+                    "kind": "light_off",
+                    "targets": [
+                      "light.fixture_landing_led"
+                    ],
+                    "after_s": 10
+                  },
+                  "settings": {
+                    "holds": true
+                  }
+                }
+              ],
+              "down": [
+                {
+                  "id": "stairs.down_stairs",
+                  "kind": "then",
+                  "action": {
+                    "kind": "light_off",
+                    "targets": [
+                      "light.fixture_landing_led"
+                    ],
+                    "after_s": 10
+                  },
+                  "settings": {
+                    "holds": true
+                  }
+                }
+              ],
+              "one_end": [
+                {
+                  "id": "stairs.one_end",
+                  "kind": "then",
+                  "action": {
+                    "kind": "light_off",
+                    "targets": [
+                      "light.fixture_landing_led"
+                    ],
+                    "after_s": 20
+                  },
+                  "settings": {
+                    "holds": true
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "fixture_dryer": {
+        "id": "fixture_dryer",
+        "name": "Fixture dryer",
+        "area_id": null,
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "appliance",
+          "version": 2,
+          "form": {
+            "power": "sensor.fixture_dryer_power",
+            "energy": "sensor.fixture_dryer_energy",
+            "price": null,
+            "cycle_sensor": "sensor.fixture_dryer_cycle",
+            "own_cycle": true,
+            "start_w": 10,
+            "start_min": 2,
+            "idle_w": 5,
+            "finish_min": 3,
+            "finished_min": 60,
+            "lockout_min": 5,
+            "appliance_name": "Fixture dryer",
+            "emoji": "🧺",
+            "currency": "UAH",
+            "notify_targets": [],
+            "notify_start": true,
+            "notify_finish": true,
+            "monthly": false
+          }
+        },
+        "made_from": null,
+        "replaces": [
+          {
+            "kind": "appliance_cycle",
+            "id": "01JAPPLIANCE0000000000000",
+            "name": "Appliance Cycle · Fixture dryer"
+          }
+        ],
+        "overrides": {},
+        "schema": 1
+      }
+    },
+    "imported": {},
+    "gentle_rooms": {},
+    "taken_ids": {
+      "fixture_curtains": {
+        "cover": {
+          "own": "cover.bedroom_curtains_gentle",
+          "old": "cover.bedroom_sunrise"
+        }
+      },
+      "fixture_dryer": {
+        "cycle": {
+          "own": "sensor.fixture_dryer_cycle_2",
+          "old": "sensor.fixture_dryer_cycle"
+        }
+      }
+    },
+    "engine": {
+      "paused": false,
+      "catch_up_min": 45,
+      "gone_after_min": 5,
+      "keep_days": 21,
+      "notify_targets": [
+        "persistent",
+        "notify.fixture_phone"
+      ]
+    },
+    "tariff": {
+      "enabled": true,
+      "zones": [
+        {
+          "name": "Night",
+          "price": 4.32,
+          "every_day": [
+            [
+              "23:00",
+              "07:00"
+            ]
+          ],
+          "weekdays": [],
+          "weekends": [],
+          "rest": false
+        },
+        {
+          "name": "Day",
+          "price": 7.2,
+          "every_day": [],
+          "weekdays": [],
+          "weekends": [],
+          "rest": true
+        }
+      ],
+      "meters": [
+        "select.fixture_washer_tariff"
+      ],
+      "currency": "UAH",
+      "replaces": [],
+      "paused_reason": null
+    },
+    "recipes_cache": {
+      "appliance": "recipe: appliance\nname: Appliance finished\nversion: 2\nfrom: {recipe: appliance, version: 2}\nsections:\n  plug:  {title: The plug, sub: what Roomwise reads}\n  cycle: {title: The cycle, sub: when it counts as running and finished}\n  tell:  {title: Notices}\n  made:  {title: Made for Home Assistant, sub: other automations and dashboards can use it}\ninputs:\n  power:          {type: sensor, label: Power, section: plug}\n  energy:         {type: sensor, label: Energy counter, optional: true, help: \"For kWh and cost per cycle.\", section: plug}\n  price:          {type: sensor, label: Price, optional: true, section: plug,\n                   help: \"Empty: from Settings › Electricity tariff. The price when each kWh was used counts.\"}\n  cycle_sensor:   {type: sensor, label: Its Appliance Cycle sensor, optional: true, section: plug,\n                   help: \"Read instead of the plug until switching on takes it over: idle, running, finished.\"}\n  own_cycle:      {type: on/off, default: true, label: Detects its own cycle, section: plug,\n                   help: \"Off: it reads its Appliance Cycle sensor.\"}\n  start_w:        {type: watts, default: 10, label: Running above · for, pair: start_min, section: cycle,\n                   help: \"Standby on this plug is 1–2 W.\"}\n  start_min:      {type: minutes, default: 2, section: cycle}\n  idle_w:         {type: watts, default: 5, label: Finished below · for, pair: finish_min, section: cycle,\n                   help: \"Long enough that a pause mid-wash doesn’t count.\"}\n  finish_min:     {type: minutes, default: 3, section: cycle}\n  finished_min:   {type: minutes, default: 60, label: Shows “finished” for, help: Then back to idle., section: cycle}\n  lockout_min:    {type: minutes, default: 5, label: Ignore a restart within, section: cycle,\n                   help: \"Opening the door after finishing doesn’t start a new cycle.\"}\n  appliance_name: {type: text, default: \"\", label: Its name in the message, section: tell}\n  emoji:          {type: text, default: \"🧺\", label: Emoji, section: tell}\n  currency:       {type: text, default: UAH, label: Currency, section: tell}\n  notify_targets: {type: notify targets, default: [], label: Send to, section: tell}\n  notify_start:   {type: on/off, default: true, label: When it starts, section: tell}\n  notify_finish:  {type: on/off, default: true, label: When it finishes, help: \"How long it ran, energy and cost.\", section: tell}\n  monthly:        {type: on/off, default: false, label: \"Monthly energy, by tariff zone\", section: made,\n                   help: \"Zones from Settings › Electricity tariff · replaces the hand-made utility meter.\"}\nsteps:\n  # the block detects the cycle from the plug's power (or reads its Appliance Cycle sensor) and gives\n  # started / finished with the notice's words; each branch sends it\n  - id: appliance.cycle\n    block: appliance_cycle\n    with: {sensor: $cycle_sensor, power: $power, energy: $energy, price: $price, own_cycle: $own_cycle,\n           start_w: $start_w, start_min: $start_min, idle_w: $idle_w, finish_min: $finish_min,\n           finished_min: $finished_min, lockout_min: $lockout_min, monthly: $monthly,\n           name: \"$appliance_name|or:automation_name\", emoji: $emoji, currency: $currency}\n    branches:\n      started:\n        - {id: appliance.started, only_if: [$notify_start, $notify_targets],\n           then: {notify: $notify_targets, title: \"{title}\", message: \"{message}\"}}\n      finished:\n        - {id: appliance.finished, only_if: [$notify_finish, $notify_targets],\n           then: {notify: $notify_targets, title: \"{title}\", message: \"{message}\"}}\nmakes:\n  cycle:   {block: appliance.cycle, value: cycle, domain: sensor, name: \"{appliance_name} cycle\",\n            id: \"sensor.{appliance_name|slug}_cycle\", options: [idle, running, finished], optional: $power}\n  monthly: {block: appliance.cycle, value: monthly, domain: sensor, each: zone, optional: $monthly,\n            name: \"{appliance_name} monthly {zone|lower}\", id: \"sensor.{appliance_name|slug}_monthly_{zone|slug}\",\n            unit: kWh, device_class: energy, state_class: total}\nwords:\n  does: \"{cycle_sensor|appliance|chip:sn} {notify_start|appliance_when} → tell {notify_targets|chip:lt} {notify_finish|either:time, energy and cost/the time}\"\n  line: \"{appliance_name|or:The appliance} {notify_start|appliance_when} → tell {notify_targets|names|or:someone} {notify_finish|either:time, energy and cost/the time}\"\n  tile: \"{cycle_sensor|ph:An appliance} finishes → tell {notify_targets|ph:someone} time, energy and cost\"\n",
+      "fan": "recipe: fan\nname: Fan\nversion: 1\nfrom: {recipe: fan, version: 1}\nsections:\n  devices:  {title: Devices}\n  turn_on:  {title: Turn on, sub: \"either way, or both\"}\n  turn_off: {title: Turn off, sub: the rule depends on how it came on}\ninputs:\n  fan:               {type: fan, label: Fan, section: devices}\n  humidity:          {type: sensor, label: Humidity, optional: true, section: devices}\n  light:             {type: light, label: The room’s light, help: its going off starts the clear-the-air countdown, section: devices}\n  by_hand:           {type: on/off, default: true, label: By hand, section: turn_on,\n                      help: The wall switch or the fan itself. Roomwise then only decides when to turn it off.}\n  auto_rise_by:      {type: percent, default: 8, label: Rises by, pair: auto_within_s, section: turn_on,\n                      help: \"A bath or shower. The humidity from before the rise is remembered.\"}\n  auto_within_s:     {type: seconds, default: 600, label: Within, section: turn_on}\n  auto_level:        {type: percent, default: 75, label: Or reaches, help: \"Either can be off: set it to 0.\", section: turn_on}\n  margin:            {type: percent, default: 5, label: \"Back to before, plus\", section: turn_off,\n                      help: \"Off when the humidity is back to where it was before, plus a margin — it never gets quite back.\"}\n  after_s:           {type: seconds, default: 900, least: 1, label: After the light goes off, section: turn_off,\n                      help: \"Light never on: counted from when the fan started. Light on again: the countdown waits.\"}\n  max_s:             {type: seconds, default: 3600, least: 1, label: \"At most, whatever the rule\", section: turn_off,\n                      help: So a light left on can’t run the fan for ever.}\n  handover_by:       {type: percent, label: Counts as a real rise from, pair: handover_within_s, optional: true, section: turn_off,\n                      help: \"That hands over to the humidity rule. Smaller changes, like a person in a small room, are ignored. Same as the automatic-on rise unless changed.\"}\n  handover_within_s: {type: seconds, label: Within, optional: true, section: turn_off}\n  start_event:       {type: trigger, label: Count down from, help: \"Empty: the light goes off.\", optional: true, section: turn_off}\n  on_light_back:     {type: choice, default: cancel, options: [cancel, restart], label: The light on again, section: turn_off}\nsteps:\n  # by hand: the fan turned on at the wall or itself; automatically: the humidity rises or reaches\n  # the level (either may be off: 0). A fan with no humidity sensor has no fan-on rows.\n  - id: fan.when\n    when:\n      - {sensor: $fan, to: \"on\", by_hand: true, only_if: $by_hand}\n      - {rise: $humidity, by: $auto_rise_by, within: $auto_within_s, only_if: [$humidity, $auto_rise_by]}\n      - {level: $humidity, above: $auto_level, only_if: [$humidity, $auto_level]}\n  - {id: fan.if_rose, if: {trigger: [rise, level]}, only_if: [$humidity, [$auto_rise_by, $auto_level]]}\n  - {id: fan.then, then: {turn_on: $fan}, holds: true, only_if: [$humidity, [$auto_rise_by, $auto_level]]}\n  - id: fan.rule\n    block: fan_rule\n    with: {fan: $fan, humidity: $humidity, light: $light, name: $automation_name, by_hand: $by_hand,\n           auto_rise_by: $auto_rise_by, auto_within_s: $auto_within_s, auto_level: $auto_level, margin: $margin,\n           after_s: $after_s, max_s: $max_s, handover_by: $handover_by, handover_within_s: $handover_within_s,\n           start_event: $start_event, on_light_back: $on_light_back}\n    branches:\n      rise:    [{id: fan.rise, then: {turn_off: $fan}, holds: true}]\n      by_hand: [{id: fan.by_hand, then: {turn_off: $fan}, holds: true}]\n      at_most: [{id: fan.at_most, then: {turn_off: $fan}, holds: true}]\nwords:\n  does: \"{humidity|fan_start} {fan|chip:fn} {humidity|fan_off} · at most {max_s|minutes|chip:num}\"\n  line: \"{humidity|fan_line}\"\n  tile: \"By hand, or when {humidity|ph:humidity} rises {auto_rise_by} within {auto_within_s|minutes|chip:num} → {fan|ph:fan} on · off at {margin|plus|chip:num} above before, or {after_s|minutes|chip:num} after {light|ph:the light} goes off\"\n",
+      "gentle_curtains": "recipe: gentle_curtains\nname: Gentle curtains\nversion: 1\nfrom: {recipe: gentle_curtains, version: 1}\nsections:\n  curtains: {title: Curtains}\n  moves:    {title: How they move, sub: \"a few short moves with pauses, along a curve\"}\ninputs:\n  covers:      {type: covers, default: [], label: Which curtains, section: curtains}\n  open_min:    {type: minutes, default: 20, least: 1, label: Open over, pair: open_curve, section: moves}\n  open_curve:  {type: curve, default: slow_start, label: Opening curve, section: moves}\n  close_min:   {type: minutes, default: 10, least: 1, label: Close over, pair: close_curve, section: moves}\n  close_curve: {type: curve, default: even, label: Closing curve, section: moves}\n  every_s:     {type: number, default: 150, least: 1, label: A move every, section: moves}\n  min_step:    {type: number, default: 5, label: Smallest move, help: Smaller moves are joined into the next one., section: moves}\n  tilt_gentle: {type: on/off, default: true, label: Gently by tilt too, help: A tilt asked of the gentle cover goes there gently as well.,\n                section: moves}\n  scale:       {type: choice, default: open_is_100, options: [open_is_100, closed_is_100], label: Position, section: moves}\nsteps:\n  # the gentle cover is asked to move; the block moves the curtains itself, the branches say which way\n  - id: gentle.when\n    when:\n      - {cover_asked: true}\n  - id: gentle.move\n    block: gentle_move\n    with: {covers: $covers, open_min: $open_min, open_curve: $open_curve, close_min: $close_min, close_curve: $close_curve,\n           every_s: $every_s, min_step: $min_step, tilt_gentle: $tilt_gentle, scale: $scale}\n    branches:\n      open:  [{id: gentle.open, then: null}]\n      close: [{id: gentle.close, then: null}]\nwords:\n  does: \"{covers|curtains|chip:lt} open over {open_min} in short moves, {open_curve|curve_how} · close over {close_min} {close_curve|curve_how}\"\n  line: \"Opens over *{open_min}*, {open_curve|curve} · closes over *{close_min}*{close_curve|curve_unless_even}\"\n  tile: \"{covers|ph:curtains} open over {open_min} in short moves, {open_curve|curve_how} · close over {close_min}\"\n",
+      "ha_start": "recipe: ha_start\nname: After Home Assistant starts\nversion: 1\nfrom: {recipe: ha_start, version: 1}\nsections:\n  start: {title: After Home Assistant starts}\ninputs:\n  wait_min: {type: minutes, default: 5, label: Wait, section: start}\n  action:   {type: action, label: Then, section: start}\nsteps:\n  # only Home Assistant's own start counts, never a Roomwise reload\n  - id: ha_start.when\n    when:\n      - {ha_start: true, wait_min: \"$wait_min|or_none\"}\n  - {id: ha_start.do, then: $action}\nwords:\n  does: \"Home Assistant starts → wait {wait_min} → {action|action_words|chip:lt}\"\n  line: \"Home Assistant starts → wait *{wait_min}* → {action|action_words|or:nothing yet}\"\n  tile: \"Home Assistant starts → wait {wait_min} → {action|ph:do something}\"\n",
+      "motion_light": "recipe: motion_light\nname: Motion light\nversion: 1\nfrom: {recipe: motion_light, version: 1}\nsections:\n  sensors: {title: Sensors}\n  lights:  {title: Lights, sub: by time of day}\n  ranges:  {title: Distance ranges, sub: other lights by how far away someone is}\n  seen:    {title: When someone is seen}\n  by_hand: {title: A light turned off by hand}\n  silent:  {title: A sensor that stops talking}\ninputs:\n  sensors:          {type: sensors, default: [], label: Sees someone, section: sensors}\n  lights:           {type: lights by time of day, label: Lights, section: lights,\n                     default: {day: {regular: [], dimmable: []}, evening: {regular: [], dimmable: []}, night: {regular: [], dimmable: []}}}\n  distance_sensors: {type: sensors, default: [], label: Distance, optional: true, section: sensors}\n  max_distance_m:   {type: metres, label: Counts within, help: \"Empty or 0 m: any distance.\", optional: true, section: sensors}\n  ranges:           {type: distance ranges, default: [], label: Ranges, help: \"None: the lights above, at any distance within the limit.\",\n                     section: ranges}\n  pause_lights:     {type: lights, label: Lights that count, help: \"Empty: its own lights.\", optional: true, section: by_hand}\n  on_after_s:       {type: seconds, default: house.on_after_s, label: Turn on after they’ve been seen for, section: seen}\n  off_after_s:      {type: seconds, default: house.off_after_s, label: Turn off when nobody is seen for, section: seen}\n  brightness:       {type: brightness by time of day, default: house.brightness, label: Brightness, section: lights}\n  only_when:        {type: entity, label: Only while this is on, optional: true, section: seen,\n                     help: \"Empty: always.\"}\nsteps:\n  # every motion sensor turning on and every distance reading is a trigger: the block lights only\n  # on one, and a reading coming within the limit is someone coming closer\n  - id: motion.when\n    when:\n      - {sensor: $sensors, to: \"on\"}\n      - {sensor: $distance_sensors}\n  - {id: motion.only_when, if: {state: $only_when, is: \"on\"}, only_if: $only_when}\n  # timings and brightness left \"Same as Settings\" stay out: the block reads the house's\n  - id: motion.presence\n    block: presence_light\n    with: {sensors: $sensors, lights: \"$lights|stored\", distance_sensors: $distance_sensors,\n           max_distance_m: $max_distance_m, ranges: $ranges, pause_lights: $pause_lights,\n           on_after_s: \"$on_after_s|own\", off_after_s: \"$off_after_s|own\", brightness: \"$brightness|own\"}\nwords:\n  does: \"While {sensors|chip:sn} sees someone → {lights|lights_of|chip:lt} {lights|how} · off after nobody for {off_after_s|seconds|chip:num}\"\n  line: \"Someone seen → {lights|lights_of|names|or:lights} {lights|how} · off after *{off_after_s|seconds}* empty\"\n  tile: \"While {sensors|ph:a sensor} sees someone → {lights|ph:lights} by time of day · off after nobody for {off_after_s|seconds|chip:num}\"\n",
+      "recovery": "recipe: recovery\nname: Power-cycle recovery\nversion: 2\nfrom: {recipe: recovery, version: 2}\nsections:\n  device: {title: Device}\n  stuck:  {title: Stuck, sub: \"the plug is on, the power this low and the voltage normal\"}\n  cycle:  {title: Power-cycle}\n  tell:   {title: Tell}\ninputs:\n  device_name:        {type: text, default: \"\", label: Its name in the message, section: device}\n  plug_switch:        {type: plug, label: Its plug, section: device}\n  power_sensor:       {type: sensor, label: Power, section: device}\n  voltage_sensor:     {type: sensor, label: Voltage, optional: true, section: device}\n  protection_power:   {type: watts, default: 0, label: Power at most, help: \"0 W: never counts as stuck.\", section: stuck}\n  confirm_min:        {type: minutes, default: 5, label: For, section: stuck}\n  min_voltage:        {type: number, default: 207, label: Voltage from, section: stuck}\n  max_voltage:        {type: number, default: 253, label: Voltage up to, section: stuck}\n  auto_recovery:      {type: on/off, default: false, label: Power-cycle it by itself, help: \"Off: it is only written down.\", section: cycle}\n  off_s:              {type: number, default: 15, label: Off for, section: cycle}\n  settle_min:         {type: minutes, default: 3, label: Then check after, section: cycle}\n  max_attempts:       {type: number, default: 3, label: At most, section: cycle}\n  reset_after_h:      {type: hours, default: 24, label: Count again after normal for, section: cycle}\n  notify_targets:     {type: notify targets, default: [], label: Tell, section: tell}\n  notify_recovered:   {type: on/off, default: false, label: When it’s back, section: tell}\n  in_progress_entity: {type: entity, label: The old automation’s in-progress helper, optional: true, section: device,\n                       help: \"Kept from an imported automation, so it is not switched on mid-cycle.\"}\nsteps:\n  # the power sensor changes; the block watches the plug and voltage too and switches the plug itself\n  - id: recovery.when\n    when:\n      - {sensor: $power_sensor}\n  - id: recovery.block\n    block: power_cycle\n    with: {device_name: \"$device_name|or:automation_name\", plug_switch: $plug_switch, power_sensor: $power_sensor,\n           voltage_sensor: $voltage_sensor, protection_power: $protection_power, confirm_min: $confirm_min,\n           min_voltage: $min_voltage, max_voltage: $max_voltage, auto_recovery: $auto_recovery, off_s: $off_s,\n           settle_min: $settle_min, max_attempts: $max_attempts, reset_after_h: $reset_after_h,\n           notify_targets: $notify_targets, notify_recovered: $notify_recovered, in_progress_entity: $in_progress_entity}\nmakes:\n  status: {block: recovery.block, value: status, domain: sensor, name: \"{device_name} recovery\",\n           id: \"sensor.{device_name|slug}_recovery\", options: [watching, cycling, gave up]}\nwords:\n  does: \"{device_name|or_name:power_sensor|or:The device|chip:sn} looks stuck → power-cycle {plug_switch|chip:lt} at most {max_attempts|plural:attempt|chip:num}\"\n  line: \"{device_name|or:The device} looks stuck → power-cycle {plug_switch|names|or:its plug}, at most {max_attempts|plural:attempt}\"\n  tile: \"{device_name|ph:A device} looks stuck → power-cycle {plug_switch|ph:its plug} at most {max_attempts|plural:attempt|chip:num}\"\n",
+      "staircase": "recipe: staircase\nname: Staircase\nversion: 2\nfrom: {recipe: staircase, version: 2}\nsections:\n  sensors: {title: Sensors, sub: the order they see you in is the direction}\n  stairs:  {title: The stairs, sub: \"evening and night, both directions\"}\n  down:    {title: Going down, sub: also a light on the 1st floor}\ninputs:\n  bottom:           {type: motion sensor, label: Bottom of the stairs, section: sensors}\n  top:              {type: motion sensor, label: Top of the stairs, section: sensors}\n  bottom_distance:  {type: sensor, label: Bottom sensor’s distance, optional: true, section: sensors}\n  max_m:            {type: metres, default: 2.6, label: Bottom sensor counts within, section: sensors,\n                     help: \"Farther is someone walking past on the 1st floor. 0 m: any distance.\"}\n  top_distance:     {type: sensor, label: Top sensor distance, optional: true, section: sensors}\n  top_max_m:        {type: metres, default: 1.5, label: Top sensor counts within, section: sensors,\n                     help: \"Farther is someone walking past upstairs, not going down.\"}\n  window_s:         {type: seconds, default: 30, least: 1, label: The other sensor within, section: sensors}\n  lights:           {type: lights, default: [], label: Lights, section: stairs}\n  evening_pct:      {type: percent, default: house.brightness.evening, label: Evening · night, pair: night_pct, section: stairs}\n  night_pct:        {type: percent, default: house.brightness.night, section: stairs}\n  off_after_s:      {type: seconds, default: 10, label: Off after you’ve left, section: stairs}\n  one_end_s:        {type: seconds, default: 20, label: \"Only one end saw someone: off after\", section: stairs}\n  down_lights:      {type: lights, default: [], label: Lights, optional: true, section: down,\n                     help: \"Not picked. The stairs work without it: going down just lights the stairs.\"}\n  down_evening_pct: {type: percent, default: 60, label: Evening · night, pair: down_night_pct, section: down}\n  down_night_pct:   {type: percent, default: 40, section: down}\n  down_for_s:       {type: seconds, default: 180, label: On for, section: down}\n  keep_on_while:    {type: sensor, label: Longer while someone is seen by, help: \"Or nobody: just the minutes.\",\n                     optional: true, section: down}\nsteps:\n  # each sensor counts only within its distance (0 m: any distance), going up and going down\n  - id: stairs.when\n    when:\n      - {sensor: $bottom, to: \"on\", from: \"off\", within: $max_m, distance: $bottom_distance, only_if: $bottom}\n      - {sensor: $top, to: \"on\", from: \"off\", within: $top_max_m, distance: $top_distance, only_if: $top}\n  - {id: stairs.if, if: {period: [evening, night]}}\n  - {id: stairs.then, then: {light_on: $lights, brightness: {evening: $evening_pct, night: $night_pct}}, holds: true}\n  - id: stairs.direction\n    block: direction\n    with: {a: $bottom, b: $top, a_distance: $bottom_distance, a_max_m: $max_m, b_distance: $top_distance,\n           b_max_m: $top_max_m, window_s: $window_s}\n    words_for: [evening, night]\n    branches:\n      up:\n        - {id: stairs.up, then: {light_off: $lights, after: $off_after_s}, holds: true}\n      down:\n        - {id: stairs.down, then: {light_on: $down_lights, brightness: {evening: $down_evening_pct, night: $down_night_pct},\n           for: $down_for_s, keep_on_while: $keep_on_while}, holds: true, only_if: $down_lights}\n        - {id: stairs.down_stairs, then: {light_off: $lights, after: $off_after_s}, holds: true}\n      one_end:\n        - {id: stairs.one_end, then: {light_off: $lights, after: $one_end_s}, holds: true}\nwords:\n  does: \"Evening and night: {bottom|say:bottom|chip:sn} or {top|say:top|chip:sn} sensor sees someone → {lights|chips:lt} on[ · going down also {down_lights|chips:lt} for {down_for_s|minutes|chip:num}]\"\n  line: \"Evening and night: stairs + handrail on[ · going down also *{down_lights|names}* for *{down_for_s|minutes}*]\"\n  tile: \"Evening and night: {bottom|ph:bottom sensor} or {top|ph:top sensor} → {lights|ph:stair lights} on · going down also {down_lights|ph:a light below} for {down_for_s|minutes|chip:num}\"\n  # the trips' \"what it did\" and the Activity line, as the canvas words each: going up \"Night, so …\",\n  # going down \"It’s night, so …\"\n  outcomes:\n    up:\n      did: \"Stairs {pct@period} %\"\n      say:\n        so: \"{Period}, so the stairs and handrail went to {pct@period} % and off {off_after_s|minutes} after.\"\n        light: [\"Stairs {pct@period} %\", \"off {off_after_s|minutes} after\"]\n    down:\n      did: \"Stairs {pct@period} %[, {down_lights} {down_pct@period} % for {down_for_s|minutes}]\"\n      say:\n        so: \"It’s {period}, so the stairs and handrail went to {pct@period} %[ and the {down_lights} to {down_pct@period} % for {down_for_s|minutes}[, longer while {keep_on_while} sees someone].| and off {off_after_s|minutes} after.]\"\n        light: [\"[{down_lights} {down_pct@period} %|Stairs {pct@period} %]\",\n                \"[for {down_for_s|minutes}{down_lights|hide}|off {off_after_s|minutes} after]\"]\n    one_end:\n      did: \"One end only · stairs lit {one_end_s|minutes}\"\n      say:\n        so: \"It’s {period}, so the stairs go off {one_end_s|minutes} later.\"\n        light: [\"Stairs {pct@period} %\", \"off {one_end_s|minutes} after\"]\n",
+      "tariff": "recipe: tariff\nname: Tariff sync\nversion: 1\nfrom: {recipe: tariff, version: 1}\nsections:\n  tariff: {title: Tariff}\ninputs:\n  source:     {type: sensor, label: Tariff from, section: tariff}\n  selects:    {type: entities, default: [], label: Selects to set, section: tariff}\n  on_option:  {type: text, default: night, label: While it’s on, section: tariff}\n  off_option: {type: text, default: day, label: While it’s off, section: tariff}\n  at_start:   {type: on/off, default: true, label: Set them when Home Assistant starts, section: tariff}\nsteps:\n  # one lane per value: the source turns on (or Home Assistant starts) → it is on → set the selects;\n  # a source without a value sets nothing\n  - id: tariff.on.when\n    when:\n      - {sensor: $source, to: \"on\"}\n      - {ha_start: true, only_if: $at_start}\n  - {id: tariff.on.if, if: {state: $source, is: \"on\"}}\n  - {id: tariff.on.set, then: {select: $selects, option: $on_option}}\n  - id: tariff.off.when\n    when:\n      - {sensor: $source, to: \"off\"}\n      - {ha_start: true, only_if: $at_start}\n  - {id: tariff.off.if, if: {state: $source, is: \"off\"}}\n  - {id: tariff.off.set, then: {select: $selects, option: $off_option}}\nwords:\n  does: \"{source|chip:sn} on → {on_option|num} off → {off_option|num} · {selects|chip:lt}\"\n  line: \"{source|names|or:The tariff} on → *{on_option|text}*, off → *{off_option|text}* · {selects|names|or:the selects}\"\n  tile: \"{source|ph:A tariff} on → {on_option|num} off → {off_option|num} · {selects|ph:selects}\"\n",
+      "wall_switch": "recipe: wall_switch\nname: Wall switch\nversion: 1\nfrom: {recipe: wall_switch, version: 1}\nsections:\n  buttons: {title: Buttons, sub: press one on the wall to find it here}\n  steps:   {title: Brightness steps, sub: \"what a double click moves through, up and back down\"}\ninputs:\n  devices:   {type: switches, default: [], label: Switch, section: buttons}\n  buttons:   {type: buttons, default: {}, label: Buttons, section: buttons}\n  steps:     {type: brightness steps, default: house.steps, label: Steps, help: 2 to 6 steps., section: steps}\n  start_low: {type: start low, default: house.start_low, label: Start at the lowest step, section: steps,\n              help: \"Turned on by its switch, the light starts at the lowest step; a double click then goes up. By day it comes on as it was.\"}\n  lights:    {type: light settings, default: {}, label: Lights, help: \"A dimmable light’s own steps and start-low.\", section: steps}\nsteps:\n  # one lane per button that does something: switch.<n>.when and switch.<n>.button (code: kinds_buttons)\n  - {id: switch.buttons, buttons: $buttons, with: {devices: $devices, steps: $steps, start_low: $start_low}}\nwords:\n  does: \"Each button of {devices|switch_name|chip:sn} {buttons|switch_does}\"\n  line: \"{buttons|switch_line}\"\n  tile: \"Each button of {devices|ph:a switch} → toggle, on, off or brightness steps for {buttons|ph:lights}\"\n",
+      "watchdog": "recipe: watchdog\nname: Sensor watchdog\nversion: 2\nfrom: {recipe: watchdog, version: 2}\nsections:\n  sensors: {title: Sensors}\n  tell:    {title: Tell}\n  made:    {title: Made for Home Assistant, sub: other automations and dashboards can use it}\ninputs:\n  entities:       {type: sensors, default: [], label: Sensors, section: sensors}\n  when:           {type: choice, default: unavailable, options: [unavailable, silent], label: Counts when it is, section: sensors}\n  for_min:        {type: minutes, default: 120, least: 1, label: For, section: sensors}\n  title:          {type: text, default: Zigbee sensor stopped reporting, label: Title, section: tell}\n  message:        {type: text, default: \"{name} has been silent since {since}. Press the button on the device.\", label: Message,\n                   help: \"{name} and {since} are filled in.\", section: tell}\n  phone_message:  {type: text, default: Check the disconnected sensors, label: On a phone, section: tell}\n  notify_targets: {type: notify targets, default: [persistent], label: Tell, section: tell}\n  sensors_silent: {type: on/off, default: false, label: A sensor for “sensors silent”, section: made,\n                   help: \"binary_sensor.sensors_silent: on while any of them is silent, which ones and since when.\"}\nsteps:\n  # each sensor becomes unavailable (silent: changes at all); the block sends the notices itself\n  - id: watchdog.when\n    when:\n      - {sensor: $entities, to: \"$when|unless:silent\"}\n  - id: watchdog.block\n    block: watchdog\n    with: {entities: $entities, when: $when, for_min: $for_min, title: $title, message: $message,\n           phone_message: $phone_message, notify_targets: $notify_targets}\nmakes:\n  silent: {block: watchdog.block, value: silent, domain: binary_sensor, name: Sensors silent,\n           id: binary_sensor.sensors_silent, optional: $sensors_silent}\nwords:\n  does: \"{entities|name_or_count:sensor|chip:sn} {when|text} for {for_min|duration|chip:num} → tell {notify_targets|who|chip:lt}\"\n  line: \"{entities|name_or_count:sensor|or:0 sensors} {when|text} for *{for_min|duration}* → tell {notify_targets|who}\"\n  tile: \"{entities|ph:A sensor} unavailable for {for_min|duration|chip:num} → tell {notify_targets|ph:someone}\"\n"
+    },
+    "recipes_added": true,
+    "dismissed_updates": {},
+    "helpers_seen": {},
+    "new_inputs": {
+      "fixture_kitchen_motion": [
+        "only_when"
+      ]
+    },
+    "appliance_entries": {
+      "01JAPPLIANCE0000000000000": "fixture_dryer"
+    }
+  }
+}

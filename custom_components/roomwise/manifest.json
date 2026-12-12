@@ -11,6 +11,10 @@
     "input_boolean",
     "counter"
   ],
+  "categories": [
+    "lighting",
+    "helpers"
+  ],
   "codeowners": [
     "@theseus-elysium"
   ],
@@ -24,5 +28,5 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/hestiaworks/roomwise-integration/issues",
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

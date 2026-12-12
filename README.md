@@ -9,6 +9,10 @@ power-cycled, a sensor gone quiet). Each automation belongs to a room (a Home
 Assistant area) or to the house as a whole. Every line it acts on can be opened
 to see why it happened.
 
+Every automation is made from a recipe, and every recipe is a YAML file in your
+Home Assistant config folder: change it on the page or in any editor, and the
+automations made from it follow.
+
 It can take over from the automations you already have, one at a time, so the
 old and the new never both act.
 
@@ -31,12 +35,19 @@ set up there.
 
 ## Copies of your old automations, switched off
 
-Only if you ticked the box when adding Roomwise: it then reads the automations
-you already have and makes a Roomwise automation for each one it recognises.
-Left unticked, Roomwise copies nothing, ever; you make each automation under
-**New automation**. The importer knows a specific
-set of blueprints, by their **file names** and their inputs; anything else is
-left alone:
+**Automations → Import from Home Assistant** lists the automations you already
+have, at any time, whatever you answered when adding Roomwise. Each row says
+what it would become: a recipe automation, an automation with **its own
+steps**, **already in Roomwise**, or **can't be read** and why (for example a
+template condition, a delay between steps, or a blueprint Roomwise has no
+recipe for). Tick the ones you want and import them. **Not imported yet** hides
+the ones already in Roomwise; **All** shows them too.
+
+If you ticked the box when adding Roomwise, it also does this by itself at
+every start, for every automation it can read (each one only once).
+
+Roomwise recognises a specific set of blueprints, by their **file names** and
+their inputs, and makes a recipe automation of each:
 
 - motion lights made with the `motion_time_based_lights` blueprint (one named
   "Staircase Down Light" that has distance ranges comes in as a Staircase, its
@@ -47,12 +58,16 @@ left alone:
 - a tariff sync, a sensor watchdog and a "do something after Home Assistant
   starts" automation, told by their shape;
 - each room of the Gentle Cover integration becomes a Gentle curtains
-  automation.
+  automation;
+- each appliance of the Appliance Cycle integration becomes an Appliance
+  finished automation, or fills in the one that already reads its sensor.
+
+Any other automation whose triggers, conditions and actions Roomwise can read
+comes in with its own steps. One it can't read is left alone and is not
+replaced; it keeps running until you turn it off yourself.
 
 Every imported automation starts **switched off**, and your old automations
-keep running untouched. With the box ticked Roomwise looks again at every
-start, so an old automation added later comes in too (each one only once). Anything Roomwise does not recognise is left alone and
-is not replaced; it keeps running until you turn it off yourself.
+keep running untouched. Roomwise never writes to `automations.yaml`.
 
 Each old automation becomes one Roomwise automation of its own. Two old
 automations that did one job between them (for example, one per wall switch in
@@ -75,10 +90,13 @@ To move back, switch the Roomwise automation off and choose:
   same step; or
 - **Switch off, leave the old one off.**
 
-Roomwise never deletes your old automations, never deletes their helpers, and
-never uninstalls Gentle Cover. When a curtain room moves over, Roomwise's
-curtain takes over the old curtain's entity id, so dashboards, scenes and
-voice assistants keep working; moving back gives the id back.
+Roomwise never deletes your old automations and never uninstalls Gentle Cover
+or Appliance Cycle. A helper you made by hand is deleted only when you ask,
+one at a time (see **No longer used** below). When a curtain room or an
+appliance moves over, Roomwise's entity takes over the old entity's id, so
+dashboards, scenes and voice assistants keep working; moving back gives the id
+back. An old entity defined in YAML (not in the entity registry) can't be
+renamed: Roomwise asks you to remove it from your YAML first.
 
 An automation is deleted from the foot of its **Settings** (**Delete
 automation**). Deleting switches it off but turns nothing back on: **the old
@@ -91,23 +109,24 @@ copy of the old automation it came from (only when copies were chosen on adding
 Roomwise; otherwise it just deletes).
 
 **Before removing the Roomwise integration, switch each automation off with
-Switch off, turn the old one on.** Removing it gives the curtains' entity ids
-back and deletes Roomwise's stored automations, but turns none of your old
+Switch off, turn the old one on.** Removing it gives back the entity ids it
+took over and deletes Roomwise's stored automations, but turns none of your old
 automations back on.
 
 ## Recipes
 
 **Automations → New automation** starts from a recipe. A recipe is a form: you
-pick the sensors, lights and times, and Roomwise writes the steps.
+pick the sensors, lights and times, and Roomwise writes the steps. These ten
+come with Roomwise:
 
 | Recipe | What it does |
 | --- | --- |
 | Motion light | While a sensor sees someone, lights come on at a brightness for the time of day; off after nobody is seen for a while (60 s). A light turned off by hand stays off until the room is empty. |
-| Staircase | Evening and night: the bottom or the top sensor turns the stair lights on; going down also lights a light below for a while (3 min). |
+| Staircase | Evening and night: the bottom or the top sensor turns the stair lights on; going down also lights a light below for a while (3 min). With distance sensors, each end counts someone only when they are close (the top within 1.5 m). |
 | Fan | By hand, or when the humidity rises (8 % within 10 min), the fan comes on; it goes off when the humidity is back near where it was (+5 %), or a while (15 min) after the light goes off — and at most after 60 min, whatever the rule. |
 | Gentle curtains | Curtains open over 20 min in short moves, slow at first, and close over 10 min. |
 | Wall switch | Each button of a switch toggles, turns on or off, or steps the brightness of lights. MQTT switches only (Zigbee2MQTT-style action topics). |
-| Appliance finished | An appliance finishes: tell someone the time, energy and cost. |
+| Appliance finished | Watches an appliance's plug: running above a power for a while (10 W for 2 min), finished below one (5 W for 3 min). Tells someone when it starts and finishes, with the time, energy and cost. |
 | Power-cycle recovery | A device looks stuck: power-cycle its plug, at most 3 attempts. |
 | Sensor watchdog | A sensor unavailable for 2 h: tell someone. |
 | After Home Assistant starts | Home Assistant starts, wait 5 min, then do something. |
@@ -116,6 +135,63 @@ pick the sensors, lights and times, and Roomwise writes the steps.
 The values in brackets are the defaults. House-wide values (when day, evening
 and night start; the brightness for each; the brightness steps) live under
 **Settings**, and an automation can override any of them.
+
+### My recipes and the Library
+
+**Automations → Recipes** has two lists:
+
+- **Library** — the recipes that come with Roomwise. They aren't changed in
+  place: changing one adds your copy to My recipes first.
+- **My recipes** — your copies, one file each, in
+  `<config>/roomwise/recipes/` (for example `/config/roomwise/recipes/staircase.yaml`).
+  **Add** copies a Library recipe here; picking a Library recipe under **New
+  automation** adds it first. **+ New recipe** starts one from scratch, or from
+  an automation's own steps.
+
+Every automation is made from a recipe in My recipes, and all of them can be
+changed. When a recipe changes, every automation made from it follows: values
+you set are kept where they still fit, a value that no longer fits goes back to
+its default (Roomwise says which before you save), and a new setting starts at
+its default. A step the edit removes lets go of what it was holding and turns
+nothing off. Removing the power-cycle step of a Power-cycle recovery is refused
+while it is in the middle of a power cycle; save again when it has finished.
+
+When a newer version of a Library recipe comes with an update of Roomwise, its
+copy in My recipes shows **Update available**. Open it to see what changed and
+choose **Keep mine** or **Take it**. **Take it** replaces your copy with the
+Library's whole; a setting you added that it doesn't have is listed first as
+one that would be lost.
+
+### Changing a recipe on the page
+
+Open a recipe for its four tabs:
+
+- **Settings** — the settings its form asks for, in sections: label, kind,
+  default (a number, or a house setting), help line, optional or not. Drag to
+  reorder or move between sections; **+ Add a setting**, **+ Add a section**,
+  **Preview the form**.
+- **Steps** — the steps in words. A dashed chip is a setting; click a chip to
+  pick another setting of the same kind or a fixed value. Add, move and remove
+  steps.
+- **Words** — the sentences that describe an automation on its card and in
+  lists, with the settings in braces.
+- **File** — the YAML itself, in an editor that checks it as you type: a
+  problem shows on its line with a suggestion, and completion offers the keys,
+  kinds and settings that fit where you are. **Save** stays off while the text
+  has a problem.
+
+On an automation's **Steps**, a fixed value can be turned into a setting with
+**Make it a setting**: either for this automation only (it becomes your own
+copy), or in the recipe, where this automation keeps the value and the others
+get the default.
+
+### Editing the files yourself
+
+The files in `<config>/roomwise/recipes/` can be edited in any editor (the File
+editor or Studio Code Server add-on, or over a network share). Roomwise looks at them every 30
+seconds. A file with a mistake, a missing file, or one that is half saved never
+stops or changes a running automation: the last good version keeps running,
+and **Problems** names the file and the line until it is fixed.
 
 ## Steps and blocks
 
@@ -143,20 +219,122 @@ Roomwise (the Home Assistant UI, a vendor app, the device itself) counts as by
 hand. What an automation is holding, and its timers, survive a restart of Home
 Assistant.
 
+## Made for Home Assistant
+
+Some recipes make entities that the rest of Home Assistant can use, in
+dashboards, other automations or the energy view. They are listed on the
+automation's **Settings** under **Made for Home Assistant**, and all together
+under **Settings → Made by Roomwise**:
+
+| Recipe | Makes |
+| --- | --- |
+| Appliance finished | `sensor.<name>_cycle`: idle, running or finished, with when it started and finished, its energy and cost. Optionally one monthly energy sensor (kWh) per tariff zone. |
+| Power-cycle recovery | `sensor.<device>_recovery`: watching, cycling or gave up. |
+| Sensor watchdog | Optionally `binary_sensor.sensors_silent`: on while a watched sensor is unavailable. |
+
+Each automation's entities sit under one device named after the automation,
+in its room. Renaming the automation renames the device but never an entity
+id; an entity id changes only when you change it there, and Roomwise asks
+first. While the automation is off its entities are unavailable. Deleting the
+automation removes them, after Roomwise asks and shows where they are used.
+
+### Appliances, and moving from Appliance Cycle
+
+An Appliance finished automation detects the cycle itself from the plug's
+power: running above 10 W for 2 min, finished below 5 W for 3 min, "finished"
+shown for 60 min, and a restart within 5 min of finishing ignored (opening the
+door doesn't start a new cycle). All of these are settings. With an energy
+counter it adds up kWh and cost per cycle, at the price of the moment each kWh
+was used.
+
+If you use the Appliance Cycle integration, each of its appliances is offered
+under **Import from Home Assistant** (and imported by itself if you ticked the
+box when adding Roomwise), switched off. Switching the Roomwise automation on turns the Appliance Cycle
+entry off, takes over its sensor's entity id with the same states and
+attributes, and picks up a cycle that is running at that moment. Switching it
+off with **turn the old one on** gives everything back.
+
+## Electricity tariff
+
+**Settings → Electricity tariff** describes your tariff once, for the whole
+house: any number of zones, each with a name, a price (a number, or a sensor
+that holds the price) and its hours: every day, or weekdays and weekends apart,
+and one zone can be "the rest of the time". Zones that overlap or leave a gap
+are refused, with the hours named.
+
+Switched on, it keeps three entities:
+
+- `sensor.electricity_tariff` — the zone now;
+- `sensor.electricity_price` — the price now;
+- `binary_sensor.night_tariff` — with two zones: on in the zone named "night",
+  otherwise in the cheaper one.
+
+Utility meters' tariff selects you list under it follow the zone. Appliance
+automations read the price from it unless they have their own price sensor.
+Switching it on turns off what it replaces (an old tariff automation, and any
+Roomwise Tariff sync driving the same meters) and can take over the old price
+sensor's entity id.
+
+## Settings → Roomwise
+
+How Roomwise behaves for every automation:
+
+- **Pause all automations** — nothing new happens until you switch it back;
+  lights and fans stay as they are. Wall switch automations keep working, so a
+  press still does what it should. Your old automations are not turned on.
+- **After a restart, catch up on what was missed** (30 min) — a light due off
+  10 min ago goes off now; one due longer ago than this is left as it is and
+  shows in Activity.
+- **A sensor counts as gone after** (10 min) — a motion or presence sensor
+  that drops out keeps its last reading this long. 0: gone at once.
+- **Keep Activity for** (14 days).
+- **Notices go to, unless an automation says otherwise** (Home Assistant's
+  notifications).
+
+`binary_sensor.roomwise_problems` is on while the **Problems** list has
+anything in it; its attributes give the count, the automations and since when.
+Use it to be told when something needs a look.
+
+## No longer used
+
+**Settings → No longer used** lists the helpers you made by hand for your old
+automations (toggles, counters, template sensors and the like) once nothing
+reads them any more, with where they were used. Each can be deleted with its
+own confirm, one at a time. Roomwise finds uses by searching your YAML and
+dashboards as text, so a helper named only in a comment still counts as used;
+a used helper is never offered for deletion.
+
 ## The page
 
 - **Now** — what is on, and why, room by room.
 - **Automations** — every automation by room, with a switch for each; open one
   for its **Now**, **Settings** and **Steps** (and **Trips** for a staircase:
-  each passage, its direction and time).
+  each passage, its direction and time). **Import from Home Assistant** and
+  **Recipes** open from here.
 - **Activity** — what happened, day by day. Tap a line to see why: the sensor,
   the period, the setting that led to it.
-- **Settings** — the house values every automation starts from. An
-  automation's own **Settings** also hold its name, its room and Delete.
+- **Settings** — the house values every automation starts from, the
+  electricity tariff, what Roomwise makes, helpers no longer used, and how
+  Roomwise behaves. An automation's own **Settings** also hold its name, its
+  room and Delete.
 
 The page works at phone width.
 
-## Known differences and limits in 0.1.0
+## Upgrading from 0.1
+
+- At the first start of 0.2, every recipe your automations use is copied to
+  `<config>/roomwise/recipes/`. Your automations don't change.
+- The staircase's top sensor now counts only within 1.5 m, like the bottom one,
+  so someone walking past upstairs doesn't light the stairs. It needs the top
+  sensor's distance sensor, filled in by itself when the sensor's device has
+  exactly one; otherwise pick it in the staircase's **Settings**.
+- A presence sensor that drops out now keeps its last reading for 10 min. Set
+  **A sensor counts as gone after** to 0 for 0.1's behaviour.
+- Entities your automations make sit under one device per automation.
+- An automation from 0.1 that had no one to notify still notifies no one; a
+  new one left empty uses **Notices go to** from Settings → Roomwise.
+
+## Known differences and limits in 0.2.0
 
 Where Roomwise behaves differently from the automations it replaces:
 
@@ -172,11 +350,18 @@ Where Roomwise behaves differently from the automations it replaces:
 - **One Roomwise automation per old automation:** old automations that shared a
   job (for example, the switches on both sides of a door) are not merged.
 
+Recipes and helpers:
+
+- Recipe files keep the setting names of 0.1 (`window_s`, `max_m`,
+  `down_for_s`, in seconds), because stored automations depend on them.
+- Recipes can't yet be shared as a file or a link.
+- Entities an automation makes are sensors and binary sensors only.
+- An Appliance Cycle appliance imported into an automation that is already on
+  keeps reading the old sensor until you switch the automation off and on
+  again; that switch-on is the takeover.
+
 On the page:
 
-- The **Settings** tab of Motion light, Appliance finished, Power-cycle
-  recovery, Sensor watchdog, After Home Assistant starts and Tariff sync uses a
-  plain list of fields; those screens have no drawn layout yet.
 - On **Steps**, a WHEN, IF or THEN keyword opens what kind of step it is: WHEN
   something turns on or off, a time of day, or Home Assistant starting; IF a
   time of day, something on or off, or a value above or below; THEN lights on or

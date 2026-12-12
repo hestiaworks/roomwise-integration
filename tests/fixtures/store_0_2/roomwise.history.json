@@ -1,0 +1,634 @@
+{
+  "version": 1,
+  "minor_version": 1,
+  "key": "roomwise.history",
+  "data": {
+    "activity": [
+      {
+        "at": "2026-12-11T17:00:00+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Fixture Stairs LED and Fixture Handrail LED turned on",
+        "why": "fixture stairs bottom",
+        "sentence": "Fixture Stairs LED and Fixture Handrail LED turned on.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "Fixture Stairs LED and Fixture Handrail LED",
+            "sub": "turned on"
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:00:03+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Going up (3 s, 2.3 m)",
+        "why": "Stairs 30 % · evening",
+        "sentence": "Someone went up: the bottom sensor saw them 2.3 m away, the top one 3 s later. Evening, so the stairs and handrail went to 30 % and off 10 s after.",
+        "chain": [
+          {
+            "cls": "sensor",
+            "name": "fixture stairs bottom",
+            "sub": "19:00:00 · 2.3 m"
+          },
+          {
+            "cls": "sensor",
+            "name": "fixture stairs top",
+            "sub": "19:00:03"
+          },
+          {
+            "cls": "blk",
+            "name": "Direction: up",
+            "sub": "3 s, within 30 s"
+          },
+          {
+            "cls": "cond",
+            "name": "Evening",
+            "sub": "from sunset"
+          },
+          {
+            "cls": "light",
+            "name": "Stairs 30 %",
+            "sub": "off 10 s after"
+          }
+        ],
+        "key": true
+      },
+      {
+        "at": "2026-12-11T17:06:43+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Fixture Handrail LED turned off",
+        "why": "Direction",
+        "sentence": "Fixture Handrail LED turned off.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "Fixture Handrail LED",
+            "sub": "turned off"
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:06:43+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Fixture Stairs LED turned off",
+        "why": "Direction",
+        "sentence": "Fixture Stairs LED turned off.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "Fixture Stairs LED",
+            "sub": "turned off"
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:06:43+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Fixture Stairs LED and Fixture Handrail LED turned on",
+        "why": "fixture stairs top",
+        "sentence": "Fixture Stairs LED and Fixture Handrail LED turned on.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "Fixture Stairs LED and Fixture Handrail LED",
+            "sub": "turned on"
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:06:48.500000+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Going down (5.5 s, 2.4 m)",
+        "why": "Stairs 30 %, Fixture Kitchen LED 60 % for 3 min · evening",
+        "sentence": "Someone came down the stairs: the top sensor saw them first, the bottom one 5.5 s later and 2.4 m away. It’s evening, so the stairs and handrail went to 30 % and the Fixture Kitchen LED to 60 % for 3 min.",
+        "chain": [
+          {
+            "cls": "sensor",
+            "name": "fixture stairs top",
+            "sub": "19:06:43 · top"
+          },
+          {
+            "cls": "sensor",
+            "name": "fixture stairs bottom",
+            "sub": "19:06:48 · 2.4 m"
+          },
+          {
+            "cls": "blk",
+            "name": "Direction: down",
+            "sub": "5.5 s, within 30 s"
+          },
+          {
+            "cls": "cond",
+            "name": "Evening",
+            "sub": "from sunset"
+          },
+          {
+            "cls": "light",
+            "name": "Fixture Kitchen LED 60 %",
+            "sub": "for 3 min"
+          }
+        ],
+        "key": true
+      },
+      {
+        "at": "2026-12-11T17:13:28.500000+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Fixture Handrail LED turned off",
+        "why": "Direction",
+        "sentence": "Fixture Handrail LED turned off.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "Fixture Handrail LED",
+            "sub": "turned off"
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:13:28.500000+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Fixture Stairs LED turned off",
+        "why": "Direction",
+        "sentence": "Fixture Stairs LED turned off.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "Fixture Stairs LED",
+            "sub": "turned off"
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:13:28.500000+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Fixture Kitchen LED turned off",
+        "why": "Direction",
+        "sentence": "Fixture Kitchen LED turned off.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "Fixture Kitchen LED",
+            "sub": "turned off"
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:13:28.500000+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Fixture Stairs LED and Fixture Handrail LED turned on",
+        "why": "fixture stairs bottom",
+        "sentence": "Fixture Stairs LED and Fixture Handrail LED turned on.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "Fixture Stairs LED and Fixture Handrail LED",
+            "sub": "turned on"
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:20:08.500000+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "One end only (bottom)",
+        "why": "One end only · stairs lit 20 s · evening",
+        "sentence": "Only the bottom sensor saw someone: nothing at the top within 30 s. It’s evening, so the stairs go off 20 s later.",
+        "chain": [
+          {
+            "cls": "sensor",
+            "name": "fixture stairs bottom",
+            "sub": "bottom"
+          },
+          {
+            "cls": "blk",
+            "name": "Direction: one end",
+            "sub": "nothing at the top within 30 s"
+          },
+          {
+            "cls": "cond",
+            "name": "Evening",
+            "sub": "from sunset"
+          },
+          {
+            "cls": "light",
+            "name": "Stairs 30 %",
+            "sub": "off 20 s after"
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:20:08.500000+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Fixture Stairs LED and Fixture Handrail LED turned on",
+        "why": "fixture stairs bottom",
+        "sentence": "Fixture Stairs LED and Fixture Handrail LED turned on.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "Fixture Stairs LED and Fixture Handrail LED",
+            "sub": "turned on"
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:20:12.500000+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Going up (4 s, 2.1 m)",
+        "why": "Stairs 30 % · evening",
+        "sentence": "Someone went up: the bottom sensor saw them 2.1 m away, the top one 4 s later. Evening, so the stairs and handrail went to 30 % and off 10 s after.",
+        "chain": [
+          {
+            "cls": "sensor",
+            "name": "fixture stairs bottom",
+            "sub": "19:20:08 · 2.1 m"
+          },
+          {
+            "cls": "sensor",
+            "name": "fixture stairs top",
+            "sub": "19:20:12"
+          },
+          {
+            "cls": "blk",
+            "name": "Direction: up",
+            "sub": "4 s, within 30 s"
+          },
+          {
+            "cls": "cond",
+            "name": "Evening",
+            "sub": "from sunset"
+          },
+          {
+            "cls": "light",
+            "name": "Stairs 30 %",
+            "sub": "off 10 s after"
+          }
+        ],
+        "key": true
+      },
+      {
+        "at": "2026-12-11T17:26:52.500000+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Fixture Handrail LED turned off",
+        "why": "Direction",
+        "sentence": "Fixture Handrail LED turned off.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "Fixture Handrail LED",
+            "sub": "turned off"
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:26:52.500000+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Fixture Stairs LED turned off",
+        "why": "Direction",
+        "sentence": "Fixture Stairs LED turned off.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "Fixture Stairs LED",
+            "sub": "turned off"
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:26:52.500000+00:00",
+        "automation_id": "fixture_washer",
+        "area": "utility",
+        "what": "🧺 Washing machine started · 19:26",
+        "why": "Told notify.fixture_phone",
+        "sentence": "🧺 Washing machine started · 19:26: told notify.fixture_phone.",
+        "chain": [
+          {
+            "cls": "sensor",
+            "name": "Washing machine",
+            "sub": "started"
+          }
+        ],
+        "key": true
+      },
+      {
+        "at": "2026-12-11T17:27:52.500000+00:00",
+        "automation_id": "fixture_washer",
+        "area": "utility",
+        "what": "🧺 Washing machine finished",
+        "why": "Told notify.fixture_phone",
+        "sentence": "🧺 Washing machine finished: told notify.fixture_phone.",
+        "chain": [
+          {
+            "cls": "sensor",
+            "name": "Washing machine",
+            "sub": "finished"
+          }
+        ],
+        "key": true
+      },
+      {
+        "at": "2026-12-11T17:28:52.500000+00:00",
+        "automation_id": "fixture_bath_fan",
+        "area": "bathroom",
+        "what": "Turned on by hand",
+        "why": "Humidity didn’t rise",
+        "sentence": "The fan was turned on by hand, so it is clearing the air: off 15 min after the light goes off — the light is off, so counted from now, at most 60 min.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "Bath fan",
+            "sub": "on by hand"
+          },
+          {
+            "cls": "blk",
+            "name": "Clear the air",
+            "sub": "15 min"
+          }
+        ],
+        "key": true
+      },
+      {
+        "at": "2026-12-11T17:31:22.500000+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Fixture Stairs LED and Fixture Handrail LED turned on",
+        "why": "fixture stairs top",
+        "sentence": "Fixture Stairs LED and Fixture Handrail LED turned on.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "Fixture Stairs LED and Fixture Handrail LED",
+            "sub": "turned on"
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:31:28+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Going down (5.5 s, 2.4 m)",
+        "why": "Stairs 30 %, Fixture Kitchen LED 60 % for 3 min · evening",
+        "sentence": "Someone came down the stairs: the top sensor saw them first, the bottom one 5.5 s later and 2.4 m away. It’s evening, so the stairs and handrail went to 30 % and the Fixture Kitchen LED to 60 % for 3 min.",
+        "chain": [
+          {
+            "cls": "sensor",
+            "name": "fixture stairs top",
+            "sub": "19:31:22 · top"
+          },
+          {
+            "cls": "sensor",
+            "name": "fixture stairs bottom",
+            "sub": "19:31:28 · 2.4 m"
+          },
+          {
+            "cls": "blk",
+            "name": "Direction: down",
+            "sub": "5.5 s, within 30 s"
+          },
+          {
+            "cls": "cond",
+            "name": "Evening",
+            "sub": "from sunset"
+          },
+          {
+            "cls": "light",
+            "name": "Fixture Kitchen LED 60 %",
+            "sub": "for 3 min"
+          }
+        ],
+        "key": true
+      },
+      {
+        "at": "2026-12-11T17:31:29+00:00",
+        "automation_id": "fixture_kitchen_motion",
+        "area": "kitchen",
+        "what": "Fixture Kitchen LED 30 %",
+        "why": "Someone seen · evening",
+        "sentence": "fixture kitchen motion saw someone in the evening, so Fixture Kitchen LED came on at its evening brightness.",
+        "chain": [
+          {
+            "cls": "sensor",
+            "name": "fixture kitchen motion",
+            "sub": "19:31"
+          },
+          {
+            "cls": "cond",
+            "name": "Evening",
+            "sub": "from sunset"
+          },
+          {
+            "cls": "light",
+            "name": "Fixture Kitchen LED 30 %",
+            "sub": ""
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:31:53.500000+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Fixture Handrail LED turned off",
+        "why": "Direction",
+        "sentence": "Fixture Handrail LED turned off.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "Fixture Handrail LED",
+            "sub": "turned off"
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:31:53.500000+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Fixture Stairs LED turned off",
+        "why": "Direction",
+        "sentence": "Fixture Stairs LED turned off.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "Fixture Stairs LED",
+            "sub": "turned off"
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:31:53.500000+00:00",
+        "automation_id": "fixture_boiler_recovery",
+        "area": "House",
+        "what": "Boiler stuck (1 W, 230 V); power-cycling, attempt 1 of 3",
+        "why": "Plug off for 15 s",
+        "sentence": "Boiler stuck (1 W, 230 V); power-cycling, attempt 1 of 3.",
+        "chain": [
+          {
+            "cls": "sensor",
+            "name": "Boiler",
+            "sub": "recovery"
+          }
+        ],
+        "key": true
+      },
+      {
+        "at": "2026-12-11T17:31:53.500000+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "Fixture Stairs LED and Fixture Handrail LED turned on",
+        "why": "fixture stairs top",
+        "sentence": "Fixture Stairs LED and Fixture Handrail LED turned on.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "Fixture Stairs LED and Fixture Handrail LED",
+            "sub": "turned on"
+          }
+        ],
+        "key": false
+      },
+      {
+        "at": "2026-12-11T17:32:53.500000+00:00",
+        "automation_id": "fixture_boiler_recovery",
+        "area": "House",
+        "what": "fixture boiler plug turned on",
+        "why": "Boiler power-cycle: plug back on · due while Home Assistant was off",
+        "sentence": "fixture boiler plug turned on.",
+        "chain": [
+          {
+            "cls": "light",
+            "name": "fixture boiler plug",
+            "sub": "turned on"
+          }
+        ],
+        "key": true
+      },
+      {
+        "at": "2026-12-11T17:32:53.500000+00:00",
+        "automation_id": "fixture_stairs",
+        "area": "stairs",
+        "what": "One end only (top)",
+        "why": "One end only · stairs lit 20 s · evening · due while Home Assistant was off",
+        "sentence": "Only the top sensor saw someone: nothing at the bottom within 30 s. It’s evening, so the stairs go off 20 s later.",
+        "chain": [
+          {
+            "cls": "sensor",
+            "name": "fixture stairs top",
+            "sub": "top"
+          },
+          {
+            "cls": "blk",
+            "name": "Direction: one end",
+            "sub": "nothing at the bottom within 30 s"
+          },
+          {
+            "cls": "cond",
+            "name": "Evening",
+            "sub": "from sunset"
+          },
+          {
+            "cls": "light",
+            "name": "Stairs 30 %",
+            "sub": "off 20 s after"
+          }
+        ],
+        "key": true
+      },
+      {
+        "at": "2026-12-11T17:32:53.500000+00:00",
+        "automation_id": "fixture_boiler_recovery",
+        "area": "House",
+        "what": "Boiler power-cycle interrupted by Home Assistant restart, turning plug back on",
+        "why": "The plug is never left off",
+        "sentence": "Boiler power-cycle interrupted by Home Assistant restart, turning plug back on.",
+        "chain": [
+          {
+            "cls": "sensor",
+            "name": "Boiler",
+            "sub": "recovery"
+          }
+        ],
+        "key": true
+      }
+    ],
+    "trips": {
+      "fixture_stairs": [
+        {
+          "at": "2026-12-11T17:00:00+00:00",
+          "dir": "up",
+          "s": 3.0,
+          "m": 2.3,
+          "ignored": false,
+          "did": "Stairs 30 %"
+        },
+        {
+          "at": "2026-12-11T17:06:43+00:00",
+          "dir": "down",
+          "s": 5.5,
+          "m": 2.4,
+          "ignored": false,
+          "did": "Stairs 30 %, Fixture Kitchen LED 60 % for 3 min"
+        },
+        {
+          "at": "2026-12-11T17:13:28.500000+00:00",
+          "dir": "near",
+          "s": null,
+          "m": 1.9,
+          "ignored": false,
+          "did": "One end only · stairs lit 20 s"
+        },
+        {
+          "at": "2026-12-11T17:20:08.500000+00:00",
+          "dir": "up",
+          "s": 4.0,
+          "m": 2.1,
+          "ignored": false,
+          "did": "Stairs 30 %"
+        },
+        {
+          "at": "2026-12-11T17:31:22.500000+00:00",
+          "dir": "down",
+          "s": 5.5,
+          "m": 2.4,
+          "ignored": false,
+          "did": "Stairs 30 %, Fixture Kitchen LED 60 % for 3 min"
+        },
+        {
+          "at": "2026-12-11T17:31:53.500000+00:00",
+          "dir": "near",
+          "s": null,
+          "m": null,
+          "ignored": false,
+          "did": "One end only · stairs lit 20 s"
+        }
+      ]
+    }
+  }
+}

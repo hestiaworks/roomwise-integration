@@ -23,11 +23,13 @@ from custom_components.roomwise.house import HouseSettings
 from .conftest import start
 
 FIXTURES = Path(__file__).parent / "fixtures"
-FIXTURE_RELEASES = ("0_1",)
+FIXTURE_RELEASES = ("0_1", "0_2")
+_IDS_0_1 = {"fixture_stairs", "fixture_kitchen_motion", "fixture_bath_fan", "fixture_hall_switch", "fixture_curtains",
+            "fixture_washer", "fixture_boiler_recovery", "fixture_watchdog", "fixture_ha_start", "fixture_tariff",
+            "fixture_landing_copy"}
 FIXTURE_AUTOMATION_IDS = {
-    "0_1": {"fixture_stairs", "fixture_kitchen_motion", "fixture_bath_fan", "fixture_hall_switch",
-            "fixture_curtains", "fixture_washer", "fixture_boiler_recovery", "fixture_watchdog",
-            "fixture_ha_start", "fixture_tariff", "fixture_landing_copy"},
+    "0_1": _IDS_0_1,
+    "0_2": _IDS_0_1 | {"fixture_dryer"},   # Appliance Cycle's dryer, imported and switched on
 }
 # the recipes the 0.1 fixture's automations link to: copied to My recipes at the first start of 0.2
 USED_IN_FIXTURE = ("staircase", "motion_light", "fan", "wall_switch", "gentle_curtains", "appliance", "recovery",
@@ -56,10 +58,31 @@ async def test_store_of_every_release_loads(hass, hass_storage, freezer, release
     rw = await start(hass)
     assert set(rw.config.automations) == FIXTURE_AUTOMATION_IDS[release]
     assert rw.runtime.holds.holders("light.fixture_kitchen_led") == ("fixture_stairs", "fixture_kitchen_motion")
-    if release == "0_1":
-        assert hass_storage["roomwise"]["minor_version"] == 2
-        assert rw.config.recipes_added is True
-        assert rw.runtime.runs["fixture_boiler_recovery"].memory["recovery.block"]["in_progress"] is True
+    assert hass_storage["roomwise"]["minor_version"] == 2
+    assert rw.config.recipes_added is True
+    assert rw.runtime.runs["fixture_boiler_recovery"].memory["recovery.block"]["in_progress"] is True
+    if release == "0_2":
+        _carries_0_2(rw)
+
+
+def _carries_0_2(rw) -> None:
+    """What 0.2 added to the house is all there after a restart of 0.2."""
+    c = rw.config
+    # a My recipe with a setting added in an editor; the kitchen left it empty and its rows are as before
+    assert "only_when" in {i.key for i in rw.coordinator.book.mine["motion_light"].inputs}
+    assert c.automations["fixture_kitchen_motion"].recipe.form["only_when"] is None
+    # the electricity tariff (two zones), on, and the 0.1 Tariff automation it replaced still off
+    assert [z.name for z in c.tariff.zones] == ["Night", "Day"] and c.tariff.enabled
+    assert c.tariff.meters == ("select.fixture_washer_tariff",) and not c.automations["fixture_tariff"].enabled
+    # Settings › Roomwise
+    e = rw.coordinator.engine_settings
+    assert (e.catch_up_min, e.gone_after_min, e.keep_days, e.notify_targets) == (
+        45, 5, 21, ("persistent", "notify.fixture_phone"))
+    # the dryer: Appliance Cycle's sensor id taken over, its own cycle mid-run
+    dryer = c.automations["fixture_dryer"]
+    assert dryer.enabled and dryer.recipe.form["own_cycle"] is True
+    assert c.taken_ids["fixture_dryer"]["cycle"] == {"own": "sensor.fixture_dryer_cycle_2", "old": "sensor.fixture_dryer_cycle"}
+    assert rw.runtime.runs["fixture_dryer"].memory["appliance.cycle"]["cycle"]["state"] == "running"
 
 
 async def test_0_1_fixture_keeps_what_the_upgrade_must_carry(hass, hass_storage, freezer):

@@ -13,7 +13,8 @@
  *             "Toilet fan · Settings", "Gentle curtains · Settings", "Activity",
  *             "Activity · why open", "Settings"; 0.2: "Automations · Import from Home Assistant", "Recipes",
  *             "Recipe · Settings" | "Steps" | "Words" | "File", "Recipe · File · editing",
- *             "Settings · Electricity tariff", "Settings · Made by Roomwise", "Settings · Roomwise"
+ *             "Settings · Electricity tariff", "Settings · Made by Roomwise", "Settings · Roomwise",
+ *             "Washing machine · Now" | "Settings" | "Steps"
  * --problems  One | None
  * --confirm   "Switching on Pantry light": the moving-over question under the Pantry light row
  * --expanded  an automation's name ("Bath fan"), opened in place on Automations

@@ -1,8 +1,9 @@
-"""Write `tests/fixtures/store_0_1/`: Roomwise's three stores as 0.1 leaves them mid-evening.
+"""Write `tests/fixtures/store_<release>/`: Roomwise's three stores as a release leaves them mid-evening.
 
-Run once at 0.1 (`15e48a7`), from the repository root, with the test environment's Python:
+Run once at each release, from the repository root, with the test environment's Python:
 
-    python tools/make_store_fixture.py
+    python tools/make_store_fixture.py --release 0_1    # at 0.1 (`15e48a7`); 0.2's code can't run it
+    python tools/make_store_fixture.py --release 0_2    # at 0.2.0
 
 It runs itself as one pytest-homeassistant test: 0.1's own Roomwise is set up on a made-up house
 (every id here is made up), driven through an evening with real states and the frozen clock, and
@@ -20,6 +21,17 @@ an after-start add-on restart and the tariff sync — plus a landing copy of a s
 Left in the runtime: the staircase's timed kitchen-off pending, the kitchen light held by the
 staircase and then the motion light, the hall light's step, and a passage on the stairs in flight.
 History: the evening's Activity (25 entries) and 5 trips (up, down, one end, up, down).
+
+0.2 (`--release 0_2`): that 0.1 house, upgraded (0.2 started a minute after 0.1 stopped, the
+recipes in use copied to My recipes), and then, all through 0.2's own code:
+- My recipes' Motion light gets a setting added in an editor ("Only while this is on", with a step
+  that uses it); the kitchen's motion light leaves it empty;
+- the electricity tariff is set (two zones, Night and Day; the washer's meter follows them) and
+  switched on, which turns the 0.1 Tariff automation (it drove that meter) off;
+- Settings › Roomwise: catch up 45 min, sensors gone after 5 min, Activity kept 21 days, notify
+  "Home Assistant" and a phone;
+- Appliance Cycle's dryer (a stand-in entry, mid-cycle) is imported and switched on: Roomwise takes
+  its cycle sensor's entity id over (a takeover record) and runs the cycle itself from there.
 """
 
 from __future__ import annotations
@@ -44,7 +56,7 @@ from custom_components.roomwise.model import Automation, Replaced  # noqa: E402
 from custom_components.roomwise.recipes import edit_steps, new_from_recipe  # noqa: E402
 from custom_components.roomwise.store import CONFIG_KEY, HISTORY_KEY, RUNTIME_KEY, ConfigStore  # noqa: E402
 
-OUT = ROOT / "tests" / "fixtures" / "store_0_1"
+FIXTURES = ROOT / "tests" / "fixtures"
 TZ = ZoneInfo("Europe/Kyiv")
 EVENING = datetime(2026, 12, 11, 19, 0, tzinfo=TZ)
 
@@ -110,7 +122,7 @@ def automations() -> list[Automation]:
     ]
 
 
-async def test_make_fixture(hass, hass_storage, freezer, enable_custom_integrations):
+async def test_make_fixture_0_1(hass, hass_storage, freezer, enable_custom_integrations):
     from tests.conftest import fire_time, mock_services, set_state, start
 
     autos = automations()
@@ -191,11 +203,139 @@ async def test_make_fixture(hass, hass_storage, freezer, enable_custom_integrati
     assert await hass.config_entries.async_unload(rw.entry.entry_id)
     await hass.async_block_till_done()
 
-    OUT.mkdir(parents=True, exist_ok=True)
-    for key in (CONFIG_KEY, RUNTIME_KEY, HISTORY_KEY):
-        (OUT / f"{key}.json").write_text(json.dumps(hass_storage[key], ensure_ascii=False, indent=2) + "\n",
-                                         encoding="utf-8")
+    write("0_1", hass_storage)
     report(hass_storage, now)
+
+
+def write(release: str, hass_storage) -> None:
+    out = FIXTURES / f"store_{release}"
+    out.mkdir(parents=True, exist_ok=True)
+    for key in (CONFIG_KEY, RUNTIME_KEY, HISTORY_KEY):
+        (out / f"{key}.json").write_text(json.dumps(hass_storage[key], ensure_ascii=False, indent=2) + "\n",
+                                         encoding="utf-8")
+
+
+# --- 0.2 ------------------------------------------------------------------------------------------
+
+DRYER_ENTRY = "01JAPPLIANCE0000000000000"
+WASHER_METER = "select.fixture_washer_tariff"
+DRYER_POWER, DRYER_ENERGY = "sensor.fixture_dryer_power", "sensor.fixture_dryer_energy"
+DRYER_OPTIONS = {"power_sensor": DRYER_POWER, "energy_sensor": DRYER_ENERGY, "start_power": 10, "start_duration": 2,
+                 "idle_power": 5, "finish_duration": 3, "finished_timeout": 60, "rearm_lockout": 5}
+ONLY_WHEN_INPUT = """  only_when:        {type: entity, label: Only while this is on, optional: true, section: seen,
+                     help: "Empty: always."}
+"""
+ONLY_WHEN_STEP = """  - {id: motion.only_when, if: {state: $only_when, is: "on"}, only_if: $only_when}
+"""
+
+
+def _with_only_when(text: str) -> str:
+    """My Motion light as someone edits it in an editor: a new setting, and a step that uses it."""
+    text = text.replace("steps:\n", ONLY_WHEN_INPUT + "steps:\n", 1)
+    at = text.index("  # timings and brightness")
+    return text[:at] + ONLY_WHEN_STEP + text[at:]
+
+
+async def test_make_fixture_0_2(hass, hass_storage, freezer, enable_custom_integrations, tmp_path):
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import (
+        MockConfigEntry, MockModule, MockPlatform, mock_config_flow, mock_integration, mock_platform)
+
+    from custom_components.roomwise.electricity import async_enable_tariff
+    from custom_components.roomwise.house import EngineSettings
+    from custom_components.roomwise.moving import async_enable
+    from custom_components.roomwise.tariff_zones import Tariff, Zone
+    from tests.conftest import fire_time, mock_services, start
+    from tests.test_appliance_cycle_import import OLD_STATES, OldCycle, _Flow
+    from tests.test_upgrade import load_fixture, saved_at
+
+    hass.config.config_dir = str(tmp_path)  # My recipes are written under it
+    load_fixture(hass_storage, "0_1")
+    back = saved_at("0_1") + timedelta(minutes=1)  # Home Assistant back a minute later, now with 0.2
+    freezer.move_to(back)
+    # the house as 0.1 left it: someone in the kitchen, its light on, the boiler's plug off mid power cycle
+    for eid, name in NAMES.items():
+        hass.states.async_set(eid, "on" if eid == KITCHEN else "off",
+                              {"friendly_name": name, "supported_color_modes": ["brightness"]})
+    for eid, st in ((BOTTOM, "off"), (TOP, "on"), (BOTTOM_M, "2.4"), (KITCHEN_MOTION, "on"), (BATH_FAN, "on"),
+                    (BATH_HUMIDITY, "55"), (CURTAINS, "closed"), (WASHER, "finished"), (PLUG, "off"), (POWER, "0"),
+                    (VOLTAGE, "230"), (WATCHED, "12.5"), ("binary_sensor.fixture_night_tariff", "off")):
+        hass.states.async_set(eid, st)
+
+    # Appliance Cycle (a stand-in: its sensor shows what OLD_STATES says) with the dryer mid-cycle
+    async def setup_entry(hass, entry):
+        await hass.config_entries.async_forward_entry_setups(entry, ["sensor"])
+        return True
+
+    async def setup_sensor(hass, entry, add):
+        add([OldCycle(entry)])
+
+    mock_integration(hass, MockModule("appliance_cycle", async_setup_entry=setup_entry))
+    mock_platform(hass, "appliance_cycle.config_flow")
+    mock_platform(hass, "appliance_cycle.sensor", MockPlatform(async_setup_entry=setup_sensor))
+    OLD_STATES.clear()
+    OLD_STATES[DRYER_ENTRY] = ("running", {"started_at": (back - timedelta(minutes=38)).isoformat(),
+                                           "finished_at": None, "energy_kwh": 0.61, "cost": 2.64})
+    hass.states.async_set(DRYER_POWER, "1840", {"unit_of_measurement": "W"})
+    hass.states.async_set(DRYER_ENERGY, "31.25", {"unit_of_measurement": "kWh"})
+    with mock_config_flow("appliance_cycle", _Flow):
+        entry = MockConfigEntry(domain="appliance_cycle", entry_id=DRYER_ENTRY, title="Fixture dryer",
+                                options=DRYER_OPTIONS)
+        entry.add_to_hass(hass)
+        er.async_get(hass).async_get_or_create("sensor", "appliance_cycle", DRYER_ENTRY,
+                                               suggested_object_id="fixture_dryer_cycle", config_entry=entry)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        mock_services(hass)
+
+        async def switch(call):
+            hass.states.async_set(PLUG, "on" if call.service == "turn_on" else "off", context=call.context)
+
+        for service in ("turn_on", "turn_off"):
+            hass.services.async_register("switch", service, switch)
+        rw = await start(hass)  # the upgrade: recipes in use copied to My recipes; the dryer imported, off
+        co = rw.coordinator
+        assert rw.config.recipes_added and "fixture_dryer" in rw.config.automations
+
+        # My Motion light, edited in an editor: a new setting the kitchen leaves empty
+        problems, _changed = await co.async_save_recipe("motion_light", _with_only_when(co.book.texts["motion_light"]))
+        assert problems == [], problems
+        assert "only_when" in rw.config.automations["fixture_kitchen_motion"].recipe.form
+
+        # the electricity tariff: two zones, the washer's meter following them, switched on (the 0.1
+        # Tariff automation drives that meter, so it goes off)
+        hass.states.async_set(WASHER_METER, "day", {"friendly_name": "Fixture Washer Tariff", "options": ["day", "night"]})
+        night = Zone("Night", 4.32, every_day=(("23:00", "07:00"),))
+        assert await co.electricity.async_save(Tariff(zones=(night, Zone("Day", 7.20, rest=True)),
+                                                      meters=(WASHER_METER,))) == []
+        await async_enable_tariff(hass, co, turn_old_off=True)
+        assert rw.config.tariff.enabled and not rw.config.automations["fixture_tariff"].enabled
+
+        # Settings › Roomwise
+        await co.async_set_engine(EngineSettings(catch_up_min=45, gone_after_min=5, keep_days=21,
+                                                 notify_targets=("persistent", "notify.fixture_phone")))
+
+        # the dryer switched on: Appliance Cycle's entry off, its sensor's id taken over, the cycle picked up
+        await async_enable(hass, co, "fixture_dryer", turn_old_off=True)
+        await hass.async_block_till_done()
+        assert rw.config.taken_ids["fixture_dryer"]["cycle"]
+        assert hass.states.get("sensor.fixture_dryer_cycle").state == "running"
+        freezer.tick(20)
+        await fire_time(hass)
+        now = datetime.now(TZ)
+
+        hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+        await hass.async_block_till_done()
+        assert await hass.config_entries.async_unload(rw.entry.entry_id)
+        await hass.async_block_till_done()
+
+    write("0_2", hass_storage)
+    report(hass_storage, now)
+    config = hass_storage[CONFIG_KEY]["data"]
+    print("taken_ids:", config["taken_ids"])
+    print("tariff:", [z["name"] for z in config["tariff"]["zones"]], "on" if config["tariff"]["enabled"] else "off")
+    print("engine:", config["engine"])
 
 
 def report(hass_storage, now) -> None:
@@ -211,4 +351,6 @@ def report(hass_storage, now) -> None:
 
 
 if __name__ == "__main__":
-    sys.exit(pytest.main([__file__, "-q", "-s", "-p", "no:cacheprovider", "--rootdir", str(ROOT), "-c", str(ROOT / "pytest.ini")]))
+    release = sys.argv[sys.argv.index("--release") + 1] if "--release" in sys.argv else "0_1"
+    sys.exit(pytest.main([__file__, "-q", "-s", "-p", "no:cacheprovider", "--rootdir", str(ROOT), "-c", str(ROOT / "pytest.ini"),
+                          "-k", f"test_make_fixture_{release}"]))
