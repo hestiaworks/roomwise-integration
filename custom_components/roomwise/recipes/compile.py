@@ -7,8 +7,8 @@ the value through a value filter (`filters.VALUE_FILTERS`; `own` may leave a `wi
 `only_if: $key` (or a list: all of them; a list inside it: any of those) keeps a step, trigger or
 branch item only while the value is filled (`kinds.filled`: not `None`, `""`, `False`, 0 or
 empty). A trigger whose entity is a list becomes one trigger per entity. A state trigger's
-`within:` (with its `distance:`) sets the when row's `within_m` even when `only_if` leaves the
-trigger out (0.1's staircase). `then: $action` takes an `action` input (`kinds.action_of`); the
+`within:` (with its `distance:`) becomes its own `within_m` (and `distance`) while both are filled
+(0 m: any distance) — it then counts only within that distance. `then: $action` takes an `action` input (`kinds.action_of`); the
 row is left out while none is picked. The `buttons` step kind is code (`kinds_buttons.expand`) and reads the form as
 it is stored: a house-linked `None` stays `None` there (the coordinator resolves it per light).
 A block step's outcome words (`words.outcomes`, per period of `words_for:`) go into its settings:
@@ -125,19 +125,22 @@ def _first(spec: Mapping, kinds) -> str:
     return next(k for k in spec if k in kinds)
 
 
-def _triggers(specs: list, vals: Values, settings: dict) -> tuple[Trigger, ...]:
+def _triggers(specs: list, vals: Values) -> tuple[Trigger, ...]:
     out: list[Trigger] = []
     for t in specs:
         head = _first(t, TRIGGER_KINDS)
         kind = TRIGGER_KINDS[head]
-        if kind == "state" and "within" in t:
-            within = vals.sub(t["within"])
-            near = vals.sub(t["distance"]) if "distance" in t else True
-            if filled(within) and filled(near):
-                settings.setdefault("within_m", within)
         if not vals.keeps(t.get("only_if")):
             continue
         kw: dict[str, Any] = {}
+        if kind == "state" and "within" in t:
+            # its own distance limit, while the limit (0: any distance) and its sensor are filled
+            within = vals.sub(t["within"])
+            near = vals.sub(t["distance"]) if "distance" in t else None
+            if filled(within) and ("distance" not in t or filled(near)):
+                kw["within_m"] = within
+                if near is not None:
+                    kw["distance"] = near
         for k, v in t.items():
             if k in ("only_if", "distance", head) or (k == "within" and kind == "state"):
                 continue
@@ -211,9 +214,7 @@ class _Build:
     def step(self, step: Mapping) -> tuple[Row, ...]:
         sid = step["id"]
         if "when" in step:
-            settings = _settings(step, self.vals)
-            triggers = _triggers(step["when"], self.vals, settings)
-            return (Row(sid, "when", triggers=triggers, settings=settings),)
+            return (Row(sid, "when", triggers=_triggers(step["when"], self.vals), settings=_settings(step, self.vals)),)
         if "if" in step:
             return (Row(sid, "if", condition=_condition(step["if"], self.vals), settings=_settings(step, self.vals)),)
         if "then" in step:
@@ -342,7 +343,7 @@ def to_def(r: RecipeFile) -> RecipeDef:
 
 _HEADS = {"rise": "rise", "level": "level", "button": "button", "time": "time", "ha_start": "ha_start",
           "cover_asked": "cover_asked"}
-_TRIGGER_KEYS_BACK = {"from_": "from", "for_s": "for", "within_m": "within"}
+_TRIGGER_KEYS_BACK = {"from_": "from", "for_s": "for", "within_m": "within"}  # `distance` as it is
 _ACTION_KEYS_BACK = {"after_s": "after", "for_s": "for"}
 
 

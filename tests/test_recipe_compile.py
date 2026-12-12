@@ -98,7 +98,8 @@ def test_rows_are_0_1_rows():
     assert rows[2].action.targets == ("light.b",) and rows[0].triggers[0].to == "on"
 
 
-def test_trigger_list_is_one_trigger_each_and_within_goes_to_the_when_row():
+def test_trigger_list_is_one_trigger_each_and_within_goes_on_each_trigger():
+    # 0.2 (Task 9): a state trigger keeps its own distance limit; 0.1 kept one on the WHEN row
     r = recipe("""\
 recipe: t
 name: T
@@ -120,18 +121,19 @@ steps:
     rows = build_rows(r, {"sensors": ["binary_sensor.a", "binary_sensor.b"], "distance": "sensor.d", "hum": "sensor.h"},
                       HouseSettings())
     when = row_to_dict(rows[0])
+    near = {"within_m": 2.6, "distance": "sensor.d"}
     assert when["triggers"] == [
-        {"kind": "state", "entity": "binary_sensor.a", "to": "on", "from": "off", "for_s": 5},
-        {"kind": "state", "entity": "binary_sensor.b", "to": "on", "from": "off", "for_s": 5},
+        {"kind": "state", "entity": "binary_sensor.a", "to": "on", "from": "off", "for_s": 5, **near},
+        {"kind": "state", "entity": "binary_sensor.b", "to": "on", "from": "off", "for_s": 5, **near},
         {"kind": "rise", "entity": "sensor.h", "by": 8, "within_s": 600},
         {"kind": "time", "at": "07:30"},
         {"kind": "ha_start", "wait_min": 5}]
-    assert when["settings"] == {"within_m": 2.6}
+    assert "settings" not in when
     assert row_to_dict(rows[1])["condition"] == {"kind": "state", "entity": "sensor.h", "is": "on"}
     assert rows[2].action == Action("select", ("binary_sensor.a", "binary_sensor.b"), params={"option": "night"})
     # no distance sensor: the limit doesn't apply
     rows = build_rows(r, {"sensors": ["binary_sensor.a"], "hum": "sensor.h"}, HouseSettings())
-    assert rows[0].settings == {}
+    assert rows[0].triggers[0].within_m is None and rows[0].triggers[0].distance is None
 
 
 def test_block_branches_and_empty_branch_left_out():
@@ -242,11 +244,14 @@ def test_only_if_list_in_a_list_is_any_of_and_zero_is_empty():
     assert [r.id for r in rows] == ["lib.when", "lib.then", "lib.block"]
 
 
-def test_distance_limit_kept_when_its_trigger_is_left_out():
-    # 0.1's staircase: the bottom's limit is set with a distance sensor even with no bottom sensor
+def test_distance_limit_goes_with_its_trigger():
+    # 0.2 (Task 9): no bottom sensor, no bottom limit (0.1 kept the limit on the WHEN row anyway)
     rows = build_rows(LIB, {"dist": "sensor.d"}, HouseSettings())
-    assert rows[0].settings == {"within_m": 2.6}
-    assert build_rows(LIB, {"dist": "sensor.d", "max_m": 0}, HouseSettings())[0].settings == {}
+    assert rows[0].settings == {} and all(t.within_m is None for t in rows[0].triggers)
+    rows = build_rows(LIB, {"dist": "sensor.d", "bottom": "binary_sensor.b"}, HouseSettings())
+    assert (rows[0].triggers[0].within_m, rows[0].triggers[0].distance) == (2.6, "sensor.d")
+    rows = build_rows(LIB, {"dist": "sensor.d", "bottom": "binary_sensor.b", "max_m": 0}, HouseSettings())
+    assert rows[0].triggers[0].within_m is None  # 0 m: any distance
 
 
 def test_value_filters_and_the_automation_name():

@@ -185,16 +185,17 @@ def _switch_name(t: Trigger, names: Mapping[str, str]) -> str:
     return ""
 
 
-def _trigger_parts(t: Trigger, names: Mapping[str, str], first: bool, within_m, rid: str | None = None,
-                   i: int = 0) -> list[Part]:
+def _trigger_parts(t: Trigger, names: Mapping[str, str], within: tuple[float, str] | None, after_within: bool,
+                   rid: str | None = None, i: int = 0) -> list[Part]:
+    """`within`: this trigger's distance limit and its edit path; `after_within`: one before it in
+    the row had one (this one then "does" the same, as 0.1 said it)."""
     at = f"triggers/{i}"
     if t.kind == "state":
         subject = _ent(t.entity, names, "fn" if t.by_hand else "sn", rid, f"{at}/entity",
                        "fan" if t.by_hand else "sensor", "something")
-        if within_m is not None and t.entity:
-            if first:
-                return [subject, W("sees someone within"),
-                        _numc(num(within_m, "m"), rid, "settings/within_m", "m", whole=False)]
+        if within is not None and t.entity:
+            return [subject, W("sees someone within"), _numc(num(within[0], "m"), rid, within[1], "m", whole=False)]
+        if after_within and t.entity:
             return [subject, W("does")]
         if t.by_hand and t.to in ("on", True):
             return [subject, W("is turned on by hand")]
@@ -233,12 +234,19 @@ def _trigger_parts(t: Trigger, names: Mapping[str, str], first: bool, within_m, 
 
 
 def _when_parts(row: Row, names: Mapping[str, str], rid: str | None = None) -> list[Part]:
-    within_m = row.settings.get("within_m")
+    """Each state trigger with its own distance limit "sees someone within" it (edit path
+    `triggers/<i>/within_m`); a row written before 0.2 may still keep one limit in its settings,
+    said on its first trigger."""
+    legacy = row.settings.get("within_m")
     out: list[Part] = []
+    seen = False
     for i, t in enumerate(row.triggers):
         if i:
             out.append(W("· or"))
-        out += _trigger_parts(t, names, i == 0, within_m, rid, i)
+        within = ((t.within_m, f"triggers/{i}/within_m") if t.within_m
+                  else (legacy, "settings/within_m") if i == 0 and legacy is not None else None)
+        out += _trigger_parts(t, names, within, seen, rid, i)
+        seen = seen or within is not None
     return out
 
 

@@ -1,6 +1,6 @@
 recipe: staircase
 name: Staircase
-version: 1
+version: 2
 sections:
   sensors: {title: Sensors, sub: the order they see you in is the direction}
   stairs:  {title: The stairs, sub: "evening and night, both directions"}
@@ -11,6 +11,9 @@ inputs:
   bottom_distance:  {type: sensor, label: Bottom sensor’s distance, optional: true, section: sensors}
   max_m:            {type: metres, default: 2.6, label: Bottom sensor counts within, section: sensors,
                      help: "Farther is someone walking past on the 1st floor. 0 m: any distance."}
+  top_distance:     {type: sensor, label: Top sensor distance, optional: true, section: sensors}
+  top_max_m:        {type: metres, default: 1.5, label: Top sensor counts within, section: sensors,
+                     help: "Farther is someone walking past upstairs, not going down."}
   window_s:         {type: seconds, default: 30, least: 1, label: The other sensor within, section: sensors}
   lights:           {type: lights, default: [], label: Lights, section: stairs}
   evening_pct:      {type: percent, default: house.brightness.evening, label: Evening · night, pair: night_pct, section: stairs}
@@ -25,16 +28,17 @@ inputs:
   keep_on_while:    {type: sensor, label: Longer while someone is seen by, help: "Or nobody: just the minutes.",
                      optional: true, section: down}
 steps:
-  # the bottom's distance limit is kept with a distance sensor even with no bottom sensor (0.1)
+  # each sensor counts only within its distance (0 m: any distance), going up and going down
   - id: stairs.when
     when:
       - {sensor: $bottom, to: "on", from: "off", within: $max_m, distance: $bottom_distance, only_if: $bottom}
-      - {sensor: $top, to: "on", from: "off", only_if: $top}
+      - {sensor: $top, to: "on", from: "off", within: $top_max_m, distance: $top_distance, only_if: $top}
   - {id: stairs.if, if: {period: [evening, night]}}
   - {id: stairs.then, then: {light_on: $lights, brightness: {evening: $evening_pct, night: $night_pct}}, holds: true}
   - id: stairs.direction
     block: direction
-    with: {a: $bottom, b: $top, a_distance: $bottom_distance, a_max_m: $max_m, window_s: $window_s}
+    with: {a: $bottom, b: $top, a_distance: $bottom_distance, a_max_m: $max_m, b_distance: $top_distance,
+           b_max_m: $top_max_m, window_s: $window_s}
     words_for: [evening, night]
     branches:
       up:

@@ -5,8 +5,10 @@ then `a` is "down"; a first sensor with no second within the window is "one_end"
 Only an `off -> on` counts as someone there. The bottom's distance filter
 (`a_distance`, `a_max_m`; None or 0 = off, a sensor without a value counts) keeps
 walk-pasts at the bottom from starting a passage; a bottom reading that completes
-top-then-bottom is never filtered. The same sensor firing again before the window
-ends restarts it.
+top-then-bottom is never filtered. The top's (`b_distance`, `b_max_m`, the same rules)
+decides whether the top counts at all: a far top reading neither starts nor ends a
+passage, going up too (someone walking past upstairs). The same sensor firing again
+before the window ends restarts it.
 
 Every passage, one-end and ignored reading becomes a trip `{at, dir, s, m, ignored,
 did}` (`at` = the first sensor's time, `m` = the bottom distance in metres). Trips
@@ -24,7 +26,7 @@ A passage (and a one-end) given as an outcome writes its Activity line: "Going d
 (5.5 s, 2.4 m)" with the trip's "what it did" and the period. Texts from the recipe
 (`did`, `say`) may name entities as `{light.kitchen_led}`: they read as their names.
 
-Settings: `{a, b, a_distance?, a_max_m, window_s, did?, say?}` (`did`: see `_did`;
+Settings: `{a, b, a_distance?, a_max_m, b_distance?, b_max_m?, window_s, did?, say?}` (`did`: see `_did`;
 `say`: `{outcome: {period: {"so": the sentence after the trip's, "light": [name, sub]}}}`). Memory:
 `{first: "a"|"b", at: iso, a_m, period, live}` while a passage is open (`live`: the
 first came as a trigger), plus `last`: the last trip that was not ignored (for the card).
@@ -54,14 +56,18 @@ def _window(settings: Mapping) -> float:
     return float(settings.get("window_s") or 30)
 
 
-def _bottom(settings: Mapping, ctx: Ctx) -> tuple[float | None, bool]:
-    """The bottom distance in metres (None: no sensor or no value) and whether it counts."""
-    sensor = settings.get("a_distance")
+def _distance(settings: Mapping, end: str, ctx: Ctx) -> tuple[float | None, bool]:
+    """One end's distance in metres (None: no sensor or no value) and whether it counts."""
+    sensor = settings.get(f"{end}_distance")
     r = ctx.states.get(sensor) if sensor else None
     v = r.number() if r is not None else None
     m = round(to_cm(v, r.attrs.get("unit_of_measurement")) / 100, 2) if v is not None else None
-    counts = within({sensor: r} if sensor else {}, settings.get("a_max_m")) is not False
+    counts = within({sensor: r} if sensor else {}, settings.get(f"{end}_max_m")) is not False
     return m, counts
+
+
+def _bottom(settings: Mapping, ctx: Ctx) -> tuple[float | None, bool]:
+    return _distance(settings, "a", ctx)
 
 
 def _num(v: float) -> str:
@@ -114,8 +120,13 @@ class Direction:
         return frozenset(e for e in (settings.get("a"), settings.get("b")) if e)
 
     def admits(self, settings: Mapping, memory: Mapping, inp: Input, ctx: Ctx) -> bool:
-        """False for a bottom reading farther than the limit that would start a passage."""
-        if inp.entity != settings.get("a") or not self._arrived(inp):
+        """False for a bottom reading farther than the limit that would start a passage, and for
+        any top reading farther than its limit."""
+        if not self._arrived(inp):
+            return True
+        if inp.entity == settings.get("b"):
+            return _distance(settings, "b", ctx)[1]
+        if inp.entity != settings.get("a"):
             return True
         return self._completes(settings, memory, "a", ctx) or _bottom(settings, ctx)[1]
 
@@ -146,7 +157,9 @@ class Direction:
             live = inp.kind == "trigger"
             if mem.get("first") and ctx.now - datetime.fromisoformat(mem["at"]) > window:
                 self._one_end(settings, mem, ctx, out, trips, lines)  # its window passed while nobody could say so
-            if self._completes(settings, mem, end, ctx):
+            if end == "b" and not _distance(settings, "b", ctx)[1]:
+                self._ignored(settings, "b", ctx, trips, lines)  # walking past upstairs: the passage stays as it was
+            elif self._completes(settings, mem, end, ctx):
                 self._passage(settings, mem, live, ctx, out, trips, lines)
                 cancel.append(WINDOW)
             else:
@@ -166,15 +179,22 @@ class Direction:
         if end == "a":
             m, counts = _bottom(settings, ctx)
             if not counts:
-                limit = _num(float(settings["a_max_m"]))
-                trips.append(_trip(ctx.now, "near", None, m, f"Ignored: farther than {limit} m", ignored=True))
-                lines.append(self._ignored_line(settings, ctx, m, limit))
+                self._ignored(settings, "a", ctx, trips, lines)
                 return
         again = mem.get("first") == end
         mem.update(first=end, at=ctx.now.isoformat(), a_m=m,
                    period=mem["period"] if again else ctx.period,
                    live=(bool(mem.get("live")) or live) if again else live)
         timers.append(Timer(WINDOW, ctx.now + timedelta(seconds=_window(settings))))
+
+    def _ignored(self, settings, end: str, ctx: Ctx, trips, lines) -> None:
+        """A reading farther than its end's limit: a trip marked ignored (`m` is the bottom's
+        distance, so a top one has none) and its Activity line."""
+        m = _distance(settings, end, ctx)[0]
+        limit = _num(float(settings[f"{end}_max_m"]))
+        trips.append(_trip(ctx.now, "near", None, m if end == "a" else None, f"Ignored: farther than {limit} m",
+                           ignored=True))
+        lines.append(self._ignored_line(settings, ctx, m, limit, end))
 
     def _passage(self, settings, mem: dict, live: bool, ctx: Ctx, out, trips, lines) -> None:
         at = datetime.fromisoformat(mem["at"])
@@ -245,12 +265,13 @@ class Direction:
             chain.append(Link("light", light[0], light[1]))
         return LogLine(ctx.now, what, f"{did} · {period}", sentence, tuple(chain), key=key)
 
-    def _ignored_line(self, settings, ctx: Ctx, m: float, limit: str) -> LogLine:
+    def _ignored_line(self, settings, ctx: Ctx, m: float, limit: str, end: str = "a") -> LogLine:
         """As the canvas: the log view puts the automation's name in front of `what`."""
-        name, away = name_of(ctx, settings["a"]), f"{_num(m)} m"
-        return LogLine(ctx.now, f"Bottom sensor {away} away", f"Farther than {limit} m · ignored",
-                       f"The bottom sensor saw someone {away} away. It only counts within {limit} m, "
-                       "so this was someone walking past downstairs and nothing was lit.",
+        name, away = name_of(ctx, settings[end]), f"{_num(m)} m"
+        where = "downstairs" if end == "a" else "upstairs"
+        return LogLine(ctx.now, f"{_END[end].capitalize()} sensor {away} away", f"Farther than {limit} m · ignored",
+                       f"The {_END[end]} sensor saw someone {away} away. It only counts within {limit} m, "
+                       f"so this was someone walking past {where} and nothing was lit.",
                        (Link("sensor", name, away), Link("cond no", f"Within {limit} m", "no"),
                         Link("light no", "Nothing lit", "")), key=False)
 

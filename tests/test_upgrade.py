@@ -147,3 +147,45 @@ def test_new_keys_start_at_their_defaults():
     d = migrate_1_1({"house": {}})
     assert (d["engine"], d["tariff"], d["recipes_cache"], d["recipes_added"], d["dismissed_updates"],
             d["helpers_seen"], d["appliance_entries"], d["taken_ids"]) == ({}, {}, {}, False, {}, {}, {}, {})
+
+
+# --- the staircase's top limit (0.2) ----------------------------------------------------------
+
+@pytest.fixture
+def top_sensor_device_with_distance(hass):
+    """The fixture staircase's top sensor on a device with one distance sensor (and a humidity one)."""
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    entry = MockConfigEntry(domain="test")
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={("test", "hallway")})
+    reg = er.async_get(hass)
+    for domain, uid, object_id, cls in (("binary_sensor", "top", "fixture_stairs_top", "occupancy"),
+                                        ("sensor", "dist", "fixture_hallway_distance", "distance"),
+                                        ("sensor", "hum", "fixture_hallway_humidity", "humidity")):
+        reg.async_get_or_create(domain, "test", uid, suggested_object_id=object_id, device_id=device.id,
+                                config_entry=entry, original_device_class=cls)
+
+
+async def test_upgrade_fills_top_distance_from_its_device(hass, hass_storage, freezer, top_sensor_device_with_distance):
+    load_fixture(hass_storage, "0_1")
+    freezer.move_to(saved_at("0_1") + timedelta(minutes=1))
+    rw = await start(hass)
+    stairs = rw.config.automations["fixture_stairs"]
+    assert stairs.recipe.form["top_distance"] == "sensor.fixture_hallway_distance" and stairs.recipe.version == 2
+    assert hass_storage["roomwise"]["data"]["automations"]["fixture_stairs"]["recipe"]["form"]["top_distance"] == (
+        "sensor.fixture_hallway_distance")
+
+
+async def test_upgrade_tries_the_top_distance_once(hass, hass_storage, freezer):
+    from .conftest import reload
+
+    load_fixture(hass_storage, "0_1")
+    freezer.move_to(saved_at("0_1") + timedelta(minutes=1))
+    rw = await start(hass)
+    stairs = rw.config.automations["fixture_stairs"]
+    assert stairs.recipe.form.get("top_distance") is None and stairs.recipe.version == 2  # no device: left empty
+    rw = await reload(hass)
+    assert rw.config.automations["fixture_stairs"].recipe.version == 2

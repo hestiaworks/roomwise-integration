@@ -32,14 +32,16 @@ from .blocktest import (
 BOTTOM = "binary_sensor.stairs_bottom_presence"
 TOP = "binary_sensor.stairs_top_presence"
 BOTTOM_M = "sensor.stairs_bottom_distance"
+TOP_M = "sensor.stairs_top_distance"
 SETTINGS = {"a": BOTTOM, "b": TOP, "a_distance": BOTTOM_M, "a_max_m": 2.6, "window_s": 30}
 DIR = configured(Direction(), SETTINGS)
+DIR_TOP = configured(Direction(), {**SETTINGS, "b_distance": TOP_M, "b_max_m": 1.5})  # 0.2: the top's limit
 
 _NO_VALUE = object()
 
 
-def _with_m(f: Feed, m_, period) -> Feed:
-    st = {} if m_ is _NO_VALUE else {BOTTOM_M: num_r(m_, "m", f.at) if m_ is not None else unavailable(f.at)}
+def _with_m(f: Feed, m_, period, sensor: str = BOTTOM_M) -> Feed:
+    st = {} if m_ is _NO_VALUE else {sensor: num_r(m_, "m", f.at) if m_ is not None else unavailable(f.at)}
     return Feed(f.at, f.inp, st, period)
 
 
@@ -48,8 +50,9 @@ def a_on(t, m_=_NO_VALUE, period=None):
     return _with_m(trigger(BOTTOM, on(t), t, old=off()), m_, period)
 
 
-def b_on(t, period=None):
-    return _with_m(trigger(TOP, on(t), t, old=off()), _NO_VALUE, period)
+def b_on(t, period=None, m_=_NO_VALUE):
+    """The top sensor turns on (the lane's trigger), its distance sensor reading `m_` metres."""
+    return _with_m(trigger(TOP, on(t), t, old=off()), m_, period, TOP_M)
 
 
 def a_state(t, m_=_NO_VALUE, period=None):
@@ -308,3 +311,40 @@ def test_one_end_line_is_routine():
 
 def test_no_line_by_day():
     assert log(run(DIR, [a_state(T0, m_=2.3, period="day"), b_state(T0 + s(3), period="day")])) == []
+
+
+# --- the top sensor's limit (0.2) -------------------------------------------------------------
+
+def test_top_beyond_limit_ignored_going_down():
+    r = run(DIR_TOP, [b_on(T0, m_=3.4)])
+    assert outcomes(r) == [] and trips(r)[-1]["did"] == "Ignored: farther than 1.5 m"
+    assert trips(r)[-1] == {"at": T0, "dir": "near", "s": None, "m": None, "ignored": True,
+                            "did": "Ignored: farther than 1.5 m"}  # `m` stays the bottom's distance
+    assert memory(r).get("first") is None
+    (line,) = log(r)
+    assert (line.what, line.why) == ("Top sensor 3.4 m away", "Farther than 1.5 m · ignored")
+    assert line.sentence == ("The top sensor saw someone 3.4 m away. It only counts within 1.5 m, "
+                             "so this was someone walking past upstairs and nothing was lit.")
+
+
+def test_top_beyond_limit_ignored_going_up_too():       # owner, 2026-12-12: it decides whether it counts at all
+    r = run(DIR_TOP, [a_on(T0, m_=2.0), b_on(T0 + s(4), m_=3.4)])
+    assert outcomes(r) == [] and memory(r)["first"] == "a"   # the passage stays open for a top within the limit
+    assert outcomes(run(DIR_TOP, [a_on(T0, m_=2.0), b_on(T0 + s(4), m_=3.4), b_on(T0 + s(6), m_=1.2)])) == ["up"]
+
+
+def test_top_without_distance_counts():
+    assert outcomes(run(DIR_TOP, [a_on(T0, m_=2.0), b_on(T0 + s(4), m_=None)])) == ["up"]
+    assert outcomes(run(DIR_TOP, [b_on(T0, m_=1.0), a_on(T0 + s(5), m_=2.4)])) == ["down"]
+    assert outcomes(run(DIR_TOP, [b_on(T0, m_=3.4), a_on(T0 + s(5), m_=2.4)], settings={"b_max_m": 0})) == ["down"]
+
+
+def test_admits_no_far_top():
+    from .blocktest import _ctx
+    from custom_components.roomwise.house import HouseSettings
+
+    settings = {**SETTINGS, "b_distance": TOP_M, "b_max_m": 1.5}
+    for m_, want in ((3.4, False), (1.2, True)):
+        f = b_on(T0, m_=m_)
+        ctx = _ctx(T0, "night", {**f.states, TOP: f.inp.new}, HouseSettings())
+        assert Direction().admits(settings, {"first": "a", "at": T0.isoformat()}, f.inp, ctx) is want

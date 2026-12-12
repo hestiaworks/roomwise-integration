@@ -109,6 +109,7 @@ MQTT_WAIT_S = 60   # no MQTT by then: "Wall switches can't be heard" until it co
 PAGE_DELAY = 0.5   # s: runs coming faster than this reach the page together
 ANSWER_S = 10      # a light that hasn't answered by then no longer holds up the presses after it
 RECIPES_CHECK = timedelta(seconds=30)  # My recipes files are looked at this often (mtime)
+STAIRCASE = "staircase"  # the recipe whose top sensor got a distance limit in 0.2
 
 
 # --- Readings from Home Assistant ----------------------------------------------------
@@ -320,6 +321,7 @@ class RoomwiseCoordinator:
     async def async_start(self) -> None:
         # the recipes the automations use are in My recipes (all of them at the first start of 0.2)
         await self.book.async_first_start()
+        await self._async_fill_top_distance()
         self._rows.clear()
         self._recipes_unsub = async_track_time_interval(self.hass, self._recipes_due, RECIPES_CHECK)
         self.runtime.clean_stop = False
@@ -656,6 +658,36 @@ class RoomwiseCoordinator:
             await self.async_apply_recipe(old, new)
         self.recipes_changed()
         return True
+
+    async def _async_fill_top_distance(self) -> None:
+        """Once, for each staircase made before its top sensor had a limit (linked to version 1):
+        the distance sensor on the top sensor's device becomes its `top_distance` when the device
+        has exactly one; either way the link moves to the file's version, so it is never tried again."""
+        file = self.book.mine.get(STAIRCASE)
+        if file is None or file.version < 2:
+            return
+        changed = False
+        for aid, a in list(self.config.automations.items()):
+            if a.recipe is None or a.recipe.id != STAIRCASE or a.recipe.version >= 2:
+                continue
+            form = dict(a.recipe.form)
+            if not form.get("top_distance") and form.get("top") and (found := self._distance_beside(form["top"])):
+                form["top_distance"] = found
+                _LOGGER.info("%s: the top sensor's distance is %s (the one on its device)", a.name, found)
+            self.config.automations[aid] = replace(a, recipe=replace(a.recipe, form=form, version=file.version))
+            changed = True
+        if changed:
+            await self.config.async_save()
+
+    def _distance_beside(self, entity_id: str) -> str | None:
+        """The one distance sensor on the same device as this entity (None: no device, none or several)."""
+        reg = er.async_get(self.hass)
+        entry = reg.async_get(entity_id)
+        if entry is None or entry.device_id is None:
+            return None
+        found = [e.entity_id for e in er.async_entries_for_device(reg, entry.device_id)
+                 if e.domain == "sensor" and e.disabled_by is None and _is_distance(self.hass, e)]
+        return found[0] if len(found) == 1 else None
 
     def recipe_blocked(self, old, new) -> str | None:
         """Why a new version of a recipe can't be taken now (a power-cycle it drops is mid-way)."""
@@ -1765,6 +1797,13 @@ def _dimmable(entity_id: str, state: State | None) -> bool:
 def _cycling(memory) -> bool:
     """A block's memory saying its plug is off mid power-cycle."""
     return isinstance(memory, Mapping) and bool(memory.get("in_progress"))
+
+
+def _is_distance(hass: HomeAssistant, e: er.RegistryEntry) -> bool:
+    if (e.device_class or e.original_device_class) == "distance":
+        return True
+    state = hass.states.get(e.entity_id)
+    return state is not None and state.attributes.get("device_class") == "distance"
 
 
 def _walk(rows) -> Iterator[Row]:

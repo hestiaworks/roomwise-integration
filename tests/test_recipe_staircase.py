@@ -31,7 +31,9 @@ def _branch(rows, outcome):
 
 def test_form_defaults():
     assert {f.key: f.default for f in R.fields} == {
-        "bottom": None, "top": None, "bottom_distance": None, "max_m": 2.6, "window_s": 30, "lights": [],
+        "bottom": None, "top": None, "bottom_distance": None, "max_m": 2.6,
+        "top_distance": None, "top_max_m": 1.5,  # 0.2: the top sensor's limit (Task 9)
+        "window_s": 30, "lights": [],
         "evening_pct": None, "night_pct": None, "off_after_s": 10, "one_end_s": 20, "down_lights": [],
         "down_evening_pct": 60, "down_night_pct": 40, "down_for_s": 180, "keep_on_while": None}
 
@@ -44,12 +46,13 @@ def test_template_row_ids_as_drawn():
 
 
 def test_when_is_either_sensor_turning_on_with_the_bottom_limit_for_the_words():
+    # 0.2 (Task 9): the limit is the bottom trigger's own (0.1 kept it on the WHEN row)
     when = _rows()["stairs.when"]
-    assert when.triggers == (Trigger("state", entity=BOTTOM, to="on", from_="off"),
+    assert when.triggers == (Trigger("state", entity=BOTTOM, to="on", from_="off", within_m=2.6, distance=BOTTOM_M),
                              Trigger("state", entity=TOP, to="on", from_="off"))
     assert [p.text for p in row_parts(when, NAMES)] == [
         "Staircase Down Motion Sensor", "sees someone within", "2.6 m", "· or", "Hallway Motion Sensor", "does"]
-    assert "within_m" not in _rows({"max_m": 0})["stairs.when"].settings          # 0 m: any distance
+    assert _rows({"max_m": 0})["stairs.when"].triggers[0].within_m is None          # 0 m: any distance
 
 
 def test_if_evening_or_night():

@@ -47,7 +47,15 @@ NAMES = {
 }
 
 # recipe id → the version it may now carry (0.1's name stays).
-ALLOWED_VERSION_BUMP: dict[str, int] = {}
+ALLOWED_VERSION_BUMP: dict[str, int] = {"staircase": 2}  # the top sensor's limit (Task 9)
+
+# recipe id → (field key → the field it adds): fields a later version adds after 0.1's (each named here).
+ALLOWED_NEW_FIELDS: dict[str, dict[str, dict]] = {
+    "staircase": {
+        "top_distance": {"key": "top_distance", "kind": "entity", "default": None, "house_key": None, "least": 0},
+        "top_max_m": {"key": "top_max_m", "kind": "metres", "default": 1.5, "house_key": None, "least": 0},
+    },
+}
 
 # "<rid>: what changed" → (recipe id, which output, is_allowed(case, now) -> bool). An allowed
 # difference is checked by its own rule instead of equality; every other output still must match.
@@ -77,8 +85,35 @@ _PICKS = {"appliance": "Pick a sensor, Pick who", "fan": "Pick a fan", "gentle_c
           "ha_start": "Pick one", "motion_light": "Pick a sensor, Pick a light", "recovery": "Pick a switch",
           "staircase": "Pick a light", "tariff": "Pick a sensor, Pick one", "wall_switch": "Pick a switch",
           "watchdog": "Pick a sensor"}
+def _filled(v: Any) -> bool:
+    return v not in (None, "", 0, False, [], {})
+
+
+def _stairs_0_2(case: dict, now: list[dict]) -> bool:
+    """The staircase's rows as 0.1 built them, but each sensor's distance limit on its own trigger:
+    the bottom's from the WHEN row (only when there is a bottom sensor: 0.1 kept it there even
+    with none), the top's new one (`top_distance`, `top_max_m`, 1.5 m by default); Direction gets
+    `b_distance` and `b_max_m`. Nothing else differs."""
+    form = case["form"]
+    want = json.loads(json.dumps(case["rows"]))
+    when = want[0]
+    (when.get("settings") or {}).pop("within_m", None)
+    if not when.get("settings"):
+        when.pop("settings", None)
+    limits = {form.get("bottom"): (form.get("max_m", 2.6), form.get("bottom_distance")),
+              form.get("top"): (form.get("top_max_m", 1.5), form.get("top_distance"))}
+    for t in when.get("triggers", []):
+        within, near = limits.get(t.get("entity"), (None, None))
+        if _filled(within) and _filled(near):
+            t.update(within_m=within, distance=near)
+    block = next(r for r in want if r.get("block") == "direction")
+    block["settings"].update(b_distance=form.get("top_distance"), b_max_m=form.get("top_max_m", 1.5))
+    return now == plain(want)
+
+
 ALLOWED_DIFFS: dict[str, tuple[str, str, Callable[[dict, Any], bool]]] = {
-    f"{rid}: empty form says {says}": (rid, "describe", _only_picks) for rid, says in _PICKS.items()
+    **{f"{rid}: empty form says {says}": (rid, "describe", _only_picks) for rid, says in _PICKS.items()},
+    "staircase: each sensor's distance limit is its trigger's; the top has one (0.2)": ("staircase", "rows", _stairs_0_2),
 }
 
 
@@ -124,7 +159,9 @@ def test_recipe_matches_0_1(rid):
     r, g = RECIPES[rid], GOLDEN[rid]
     assert (r.name, r.version) == (g["name"], g["version"]) or (
         r.name == g["name"] and ALLOWED_VERSION_BUMP.get(rid) == r.version)
-    assert [field_dict(f) for f in r.fields] == g["fields"]
+    added = ALLOWED_NEW_FIELDS.get(rid, {})
+    assert [field_dict(f) for f in r.fields if f.key not in added] == g["fields"]
+    assert [field_dict(f) for f in r.fields if f.key in added] == list(added.values())
     assert parts(r.tile()) == g["tile"]
     assert g["cases"]
     for case in g["cases"]:

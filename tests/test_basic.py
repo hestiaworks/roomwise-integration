@@ -1,6 +1,7 @@
 """Basic triggers and conditions (state with `for`, time of day, Home Assistant start), and the
 two recipes built on them: After Home Assistant starts and Tariff sync. Made-up ids throughout."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from custom_components.roomwise.blocks.base import Ctx, Reading
@@ -202,3 +203,32 @@ def test_check_conditions():
     assert check(Condition("trigger", triggers=("ha_start",)), c, "ha_start")
     assert not check(Condition("trigger", triggers=("ha_start",)), c, "state")
 
+
+
+# --- a state trigger's distance limit (0.2) ------------------------------------------------
+
+def _ctx_with(states: dict) -> Ctx:
+    return Ctx(now=T0, period="night", states=states, house=HouseSettings(), names={}, area="", tz=TZ)
+
+
+def test_state_trigger_within_distance():               # any automation, not only the staircase
+    from .blocktest import num_r
+
+    t = Trigger("state", entity="binary_sensor.a", to="on", within_m=1.5, distance="sensor.d")
+    on_input = change("binary_sensor.a", "off", "on")
+    assert matches(t, on_input, _ctx_with({"sensor.d": num_r(2.0, "m")})) is False
+    assert matches(t, on_input, _ctx_with({"sensor.d": num_r(1.2, "m")})) is True
+    assert matches(t, on_input, _ctx_with({"sensor.d": Reading("unavailable")})) is True   # no reading counts
+    assert matches(t, on_input, _ctx_with({})) is True
+    assert matches(replace(t, within_m=0), on_input, _ctx_with({"sensor.d": num_r(9.0, "m")})) is True  # 0: any
+
+
+def test_a_far_reading_keeps_the_lane_quiet():
+    from .blocktest import num_r
+
+    a = Automation("near", "Near", enabled=True, rows=(
+        Row("w", "when", triggers=(Trigger("state", entity="binary_sensor.a", to="on", within_m=1.5, distance="sensor.d"),)),
+        Row("t", "then", action=Action("light_on", ("light.a",)))))
+    far = Feed(T0, change("binary_sensor.a", "off", "on"), {"sensor.d": num_r(3.0, "m")})
+    near = Feed(T0, change("binary_sensor.a", "off", "on"), {"sensor.d": num_r(1.0, "m")})
+    assert cmds(run(a, [far])) == [] and len(cmds(run(a, [near]))) == 1

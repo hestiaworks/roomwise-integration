@@ -6,7 +6,9 @@ whether a waiting one still may (`still`), when a time of day comes next (`next_
 whether an IF row holds (`check`).
 
 - `state`: `to` / `from` (a value or a list); `for_s` — the new state has to hold that long
-  (a later change cancels it; the engine names the wait `for_<i>`, i = the trigger's place).
+  (a later change cancels it; the engine names the wait `for_<i>`, i = the trigger's place);
+  `within_m` with `distance` — it counts only while that distance sensor reads within the limit
+  (`gates.within`: 0 or None is any distance, a sensor with no value counts).
 - `time`: `at` is local "HH:MM" (or "HH:MM:SS"). The input carries the moment the clock
   reached (`data["at"]`). In the autumn's repeated hour it fires once, at the first
   occurrence; a time the spring change leaves out doesn't come that day (as Home Assistant).
@@ -21,6 +23,7 @@ from typing import Any
 
 from ..model import Condition, Trigger
 from .base import Ctx
+from .gates import within
 
 WAIT = "wait"
 FOR = "for_"
@@ -59,11 +62,18 @@ def _at(t: Trigger, moment: Any, tz: tzinfo) -> bool:
     return local.fold == 0 and local.time().replace(microsecond=0) == wanted
 
 
+def near(trigger: Trigger, ctx: Ctx) -> bool:
+    """A state trigger's distance limit: within it, or no limit, or no reading to say otherwise."""
+    if not trigger.within_m or not trigger.distance:
+        return True
+    return within({trigger.distance: ctx.states.get(trigger.distance)}, trigger.within_m) is not False
+
+
 def matches(trigger: Trigger, inp, ctx: Ctx) -> bool:
     """Whether the trigger fires on this input now (a `state` with `for_s` or an `ha_start`
     with `wait_min` fires later, through `waits`)."""
     if trigger.kind == "state":
-        return not trigger.for_s and _state_matches(trigger, inp)
+        return not trigger.for_s and _state_matches(trigger, inp) and near(trigger, ctx)
     if trigger.kind == "time":
         return inp.kind == "time" and _at(trigger, inp.data.get("at"), ctx.tz)
     if trigger.kind == "ha_start":
@@ -91,7 +101,7 @@ def still(trigger: Trigger, ctx: Ctx) -> bool:
     if trigger.kind != "state":
         return True
     r = ctx.states.get(trigger.entity or "")
-    return r is not None and (trigger.to is None or _is(r.state, trigger.to))
+    return r is not None and (trigger.to is None or _is(r.state, trigger.to)) and near(trigger, ctx)
 
 
 def next_at(trigger: Trigger, after: datetime, tz: tzinfo) -> datetime | None:

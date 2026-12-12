@@ -248,7 +248,7 @@ def _gone(entity: str) -> str:
 
 
 def _row_entities(r: Row) -> list:
-    out = [t.entity for t in r.triggers if t.entity]
+    out = [x for t in r.triggers for x in (t.entity, t.distance) if x]
     if r.condition is not None and r.condition.entity:
         out.append(r.condition.entity)
     if r.action is not None:
@@ -267,7 +267,7 @@ def _times(r: Row) -> list[Any]:
 
 
 def _levels(r: Row) -> list[Any]:
-    out = [t.above for t in r.triggers if t.above is not None]
+    out = [x for t in r.triggers for x in (t.above, t.within_m) if x is not None]
     if r.condition is not None:
         out += [x for x in (r.condition.above, r.condition.below) if x is not None]
     if r.action is not None and r.action.brightness is not None:

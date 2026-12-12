@@ -18,6 +18,7 @@ from .conftest import DAY, calls, config_storage, fire_time, set_state, start
 
 BOTTOM = "binary_sensor.staircase_down_motion_presence"
 BOTTOM_M = "sensor.staircase_down_motion_distance"
+TOP_M = "sensor.hallway_presence_distance"
 TOP = "binary_sensor.hallway_presence"
 ENTRYWAY = "binary_sensor.entryway_motion_sensor_presence"
 KITCHEN_MOTION = "binary_sensor.kitchen_motion"
@@ -96,7 +97,10 @@ async def bottom(hass, metres: float) -> None:
     await set_state(hass, BOTTOM, "on")
 
 
-async def top(hass) -> None:
+async def top(hass, metres: float | None = None) -> None:
+    """Someone at the top (`metres` away, as its distance sensor reads, when given)."""
+    if metres is not None:
+        await set_state(hass, TOP_M, str(metres), {"unit_of_measurement": "m"})
     await set_state(hass, TOP, "off")
     await set_state(hass, TOP, "on")
 
@@ -290,3 +294,30 @@ async def test_deleted_and_imported_again(hass, rw_with_old, hass_ws_client):
     await rw_with_old.coordinator.async_import_again(a)
     again = stair_automation(rw_with_old)
     assert again.replaces == a.replaces and not again.enabled
+
+
+# --- the top sensor's limit (0.2) ---------------------------------------------------------------
+
+@pytest.fixture
+async def stairs_top_limit(hass, hass_storage, freezer):
+    hass.states.async_set(TOP_M, "1.0", {"unit_of_measurement": "m"})
+    return await _start(hass, hass_storage, freezer, staircase(top_distance=TOP_M))
+
+
+async def test_walk_past_upstairs_does_not_light_stairs(hass, stairs_top_limit, freezer):
+    at_night(freezer); await top(hass, 3.4)
+    assert calls(hass, "light", "turn_on") == []
+    trip = stairs_top_limit.history.trips(next(iter(stairs_top_limit.config.automations)),
+                                          datetime(2026, 1, 1, tzinfo=TZ), datetime(2027, 1, 1, tzinfo=TZ))[-1]
+    assert trip["ignored"] is True and trip["did"] == "Ignored: farther than 1.5 m"
+
+
+async def test_top_within_the_limit_lights_stairs(hass, stairs_top_limit, freezer):
+    at_night(freezer); await top(hass, 1.2)
+    assert lit(hass) == {"light.staircase_led": 10, "light.handrail_led": 10}
+
+
+async def test_going_up_a_far_top_does_not_end_the_trip(hass, stairs_top_limit, freezer):
+    at_night(freezer); await bottom(hass, 2.0); freezer.tick(4); await top(hass, 3.4)
+    rt = stairs_top_limit
+    assert rt.runtime.runs[next(iter(rt.config.automations))].memory["stairs.direction"]["first"] == "a"

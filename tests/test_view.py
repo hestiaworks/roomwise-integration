@@ -471,7 +471,7 @@ def test_steps_say_what_each_chip_changes():
     assert edits["3 min"] == {"id": "stairs.down", "path": "action/for_s", "kind": "number", "unit": "min", "scale": 60}
     assert edits["evening"] == {"id": "stairs.if", "path": "condition/periods", "kind": "periods"}
     assert edits["Kitchen LED"] == {"id": "stairs.down", "path": "action/targets", "kind": "entities", "role": "light"}
-    assert edits["2.6 m"]["path"] == "settings/within_m" and edits["2.6 m"]["int"] is False
+    assert edits["2.6 m"]["path"] == "triggers/0/within_m" and edits["2.6 m"]["int"] is False  # 0.2: per trigger
     down = d["steps"][5]
     assert down["ids"] == ["stairs.down", "stairs.down_stairs"] and down["at"] == "stairs.direction/down"
     assert [r["id"] for r in d["rows"]] == ["stairs.when", "stairs.if", "stairs.then", "stairs.direction"]
