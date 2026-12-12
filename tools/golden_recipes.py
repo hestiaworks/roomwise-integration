@@ -1,9 +1,16 @@
-"""Write `tests/golden/recipes_0_1.json`: what every 0.1 recipe says and builds.
+"""Write `tests/golden/recipes_0_1.json` (or `recipes_0_2.json`): what every recipe says and builds.
 
-Run once at 0.1 (`15e48a7`), from the repository root, with the test environment's Python:
+Run once per release, from the repository root, with the test environment's Python:
 
-    python tools/golden_recipes.py
+    python tools/golden_recipes.py                            # at 0.1 (`15e48a7`)
+    python tools/golden_recipes.py --release 0_2 --random 30  # at 0.2.2 (v0.3's first commit)
 
+0.2 (`tests/test_recipe_golden_0_2.py` reads it): per Library recipe file its name, version, fields
+and tile, and per case — the 0.1 golden's forms, `{}`, every input at its default, and `--random`
+seeded forms from `tests/formgen.py` — the rows (default house), line, sentence and the outcome
+words of every block step that has words.
+
+0.1:
 Per recipe: its name, version, fields, tile, and for each form — `{}`, every field at its
 default, and every module-level `FORM`/`*_FORM` in the test modules whose keys are all the
 recipe's fields — the rows it builds (default house), its list line and its sentence, in the
@@ -68,8 +75,38 @@ def golden() -> dict:
     return out
 
 
+def golden_0_2(random_count: int) -> dict:
+    import random
+
+    from custom_components.roomwise.recipes import LIBRARY
+    from tests.formgen import random_form
+    from tests.test_recipe_golden import GOLDEN
+    from tests.test_recipe_golden_0_2 import SEED, record
+
+    rng = random.Random(SEED)
+    out = {}
+    for rid in sorted(LIBRARY):
+        r = LIBRARY[rid]
+        defaults = {i.key: None if isinstance(i.default, str) and i.default.startswith("house.") else
+                    copy.deepcopy(i.default) for i in r.inputs}
+        forms: list[dict] = []
+        old = [c["form"] for c in GOLDEN.get(rid, {}).get("cases", ())]
+        for form in [*old, {}, defaults, *(random_form(r, rng) for _ in range(random_count))]:
+            if plain(form) not in forms:
+                forms.append(plain(form))
+        out[rid] = record(r, forms)
+    return out
+
+
 def main() -> None:
     ensure_library()
+    if "--release" in sys.argv and sys.argv[sys.argv.index("--release") + 1] == "0_2":
+        from tests.test_recipe_golden_0_2 import GOLDEN_0_2_PATH
+
+        n = int(sys.argv[sys.argv.index("--random") + 1]) if "--random" in sys.argv else 30
+        GOLDEN_0_2_PATH.write_text(json.dumps(golden_0_2(n), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        print(f"wrote {GOLDEN_0_2_PATH.relative_to(ROOT)}")
+        return
     GOLDEN_PATH.parent.mkdir(parents=True, exist_ok=True)
     GOLDEN_PATH.write_text(json.dumps(golden(), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"wrote {GOLDEN_PATH.relative_to(ROOT)}")

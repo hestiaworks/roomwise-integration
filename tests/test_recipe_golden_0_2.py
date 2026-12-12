@@ -1,0 +1,134 @@
+"""Every Library recipe still says and builds what 0.2 did (`tests/golden/recipes_0_2.json`).
+
+The golden is written by `tools/golden_recipes.py --release 0_2 --random 30` from 0.2's code: per
+recipe its name, version, fields and tile, and per case (the 0.1 golden's forms, `{}`, every input
+at its default and 30 seeded random forms from `tests/formgen.py`) the rows it builds with the
+default house, its list line, its sentence and the outcome words of every block step that has
+words.
+
+The Library is read as of 0.2 for each id through `LIBRARY_0_2_UPGRADE[rid]`: a 0.2 form becomes
+the form the current file reads (identity for every recipe but the staircase, whose version 3
+converts it with its own `upgrade:`). A case that differs on purpose is named in
+`ALLOWED_DIFFS_0_2`: only staircase forms that use version 3's new freedoms, never an upgraded form.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Callable, Mapping
+from pathlib import Path
+
+import pytest
+
+from custom_components.roomwise.house import HouseSettings
+from custom_components.roomwise.model import row_to_dict
+from custom_components.roomwise.recipes import LIBRARY
+from custom_components.roomwise.recipes.compile import build_rows, fields_of
+from custom_components.roomwise.recipes.fileformat import RecipeFile
+from custom_components.roomwise.recipes.words import does, line, outcome_words, tile
+
+from .test_recipe_golden import NAMES as NAMES_0_1
+from .test_recipe_golden import field_dict, parts, plain
+
+GOLDEN_0_2_PATH = Path(__file__).parent / "golden" / "recipes_0_2.json"
+SEED = 2026_12_12
+
+# 0.1's names, the formgen fixtures' (two lights and a sensor left unnamed on purpose) and the
+# lights' areas, so the words that name an area ("kitchen lights off") are exercised.
+NAMES: dict[str, str] = {
+    **NAMES_0_1,
+    **{f"light.fixture_{n}": f"Fixture light {n}" for n in range(1, 7)},
+    **{f"binary_sensor.fixture_{n}": f"Fixture motion {n}" for n in range(1, 5)},
+    **{f"sensor.fixture_{n}": f"Fixture sensor {n}" for n in range(1, 4)},
+    **{f"switch.fixture_{n}": f"Fixture plug {n}" for n in range(1, 5)},
+    **{f"fan.fixture_{n}": f"Fixture fan {n}" for n in range(1, 5)},
+    **{f"cover.fixture_{n}": f"Fixture curtain {n}" for n in range(1, 4)},
+    "notify.fixture_1": "Fixture phone",
+    "dev_fixture_1": "Fixture switch 1",
+    **{f"area:light.fixture_{n}": area for n, area in
+       ((1, "Kitchen"), (2, "Kitchen"), (3, "Kitchen"), (4, "Hallway"), (5, "Hallway"), (6, "Bedroom"))},
+    "area:light.kitchen_led": "Kitchen", "area:light.fixture_counter_led": "Kitchen",
+    "area:light.table_light": "Kitchen", "area:light.ceiling_light": "Kitchen",
+}
+
+
+def case_key(case: Mapping) -> str:
+    """A case's lasting name: its form's hash."""
+    return hashlib.sha1(json.dumps(case["form"], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:10]
+
+
+def rows_dicts(rows) -> list[dict]:
+    return plain([row_to_dict(r) for r in rows])
+
+
+def _block_steps(steps) -> list[Mapping]:
+    out: list[Mapping] = []
+    for step in steps:
+        if "block" in step:
+            out.append(step)
+        for sub in (step.get("branches") or {}).values():
+            out += _block_steps(sub)
+    return out
+
+
+def outcomes_of(r: RecipeFile, form: Mapping) -> dict:
+    """{step id: its outcome words} for every block step that has words (default house)."""
+    out = {}
+    for step in _block_steps(r.steps):
+        said = outcome_words(r, form, HouseSettings(), step)
+        if said:
+            out[step["id"]] = said
+    return plain(out)
+
+
+def outputs(r: RecipeFile, form: Mapping) -> dict:
+    """What a case records: rows, line, sentence and outcome words."""
+    return {"rows": rows_dicts(build_rows(r, form, HouseSettings())), "line": line(r, form, NAMES),
+            "describe": parts(does(r, form, NAMES)), "outcomes": outcomes_of(r, form)}
+
+
+def record(r: RecipeFile, forms: list[dict]) -> dict:
+    return {"name": r.name, "version": r.version, "fields": [field_dict(f) for f in fields_of(r)],
+            "tile": parts(tile(r)), "cases": [{"form": form, **outputs(r, form)} for form in forms]}
+
+
+GOLDEN_0_2: dict = json.loads(GOLDEN_0_2_PATH.read_text(encoding="utf-8")) if GOLDEN_0_2_PATH.exists() else {}
+
+
+def _same(form: Mapping) -> dict:
+    return dict(form)
+
+
+# recipe id → a 0.2 form as the current Library file reads it.
+LIBRARY_0_2_UPGRADE: dict[str, Callable[[Mapping], dict]] = {rid: _same for rid in GOLDEN_0_2}
+
+# (recipe id, case_key) → why it differs on purpose.
+ALLOWED_DIFFS_0_2: dict[tuple[str, str], str] = {}
+
+
+def test_every_library_recipe_has_a_0_2_record():
+    assert sorted(GOLDEN_0_2) == sorted(LIBRARY)
+    assert all(len(g["cases"]) >= 10 for g in GOLDEN_0_2.values())
+
+
+@pytest.mark.parametrize("rid", sorted(GOLDEN_0_2))
+def test_recipe_matches_0_2(rid):
+    r, g = LIBRARY[rid], GOLDEN_0_2[rid]
+    for case in g["cases"]:
+        if (rid, case_key(case)) in ALLOWED_DIFFS_0_2:
+            continue
+        form = LIBRARY_0_2_UPGRADE[rid](case["form"])
+        assert rows_dicts(build_rows(r, form, HouseSettings())) == case["rows"], case["form"]
+        assert (line(r, form, NAMES), parts(does(r, form, NAMES))) == (case["line"], case["describe"]), case["form"]
+        assert outcomes_of(r, form) == case["outcomes"], case["form"]
+    assert parts(tile(r)) == g["tile"]
+
+
+def test_formgen_is_seeded():
+    import random
+
+    from .formgen import random_form
+
+    r = LIBRARY["wall_switch"]
+    assert random_form(r, random.Random(1)) == random_form(r, random.Random(1))
