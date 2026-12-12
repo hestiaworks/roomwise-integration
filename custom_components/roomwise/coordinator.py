@@ -685,6 +685,14 @@ class RoomwiseCoordinator:
                 if a is None or a.recipe is None or a.recipe.id != new.id:
                     continue
                 a2 = self._relinked(old, new, a, (forms or {}).get(aid))
+                had = {i.key for i in old.inputs}
+                given = set((forms or {}).get(aid) or {})
+                fresh = [i.key for i in new.inputs if i.key not in had and i.key not in given]
+                keep = [k for k in self.config.new_inputs.get(aid, []) if any(i.key == k for i in new.inputs)]
+                if keep or fresh:
+                    self.config.new_inputs[aid] = keep + [k for k in fresh if k not in keep]
+                else:
+                    self.config.new_inputs.pop(aid, None)
                 h = resolve(self.config.house, a.overrides)
                 before = compile_rows(old, a.recipe.form, h, a.name)
                 after = compile_rows(new, a2.recipe.form, h, a.name)
@@ -741,6 +749,7 @@ class RoomwiseCoordinator:
             old = self.config.automations.get(a.id)
             if keep_switch and old is not None:
                 a = replace(a, enabled=old.enabled, paused_reason=old.paused_reason)
+                self.config.new_inputs.pop(a.id, None)  # saved from the page: its form has seen every input
             if old is not None and (run := self.runtime.runs.get(a.id)) is not None:
                 # a power-cycle whose plug is off can't lose its row: only its memory brings the
                 # plug back on (and tries again), so the save waits until the plug is on again

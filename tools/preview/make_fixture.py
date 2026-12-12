@@ -62,6 +62,7 @@ NAMES = {
     "automation.pantry_light": "Pantry Light",
     "cover.living_left": "Living Room Curtains Left", "cover.living_right": "Living Room Curtains Right",
     "sensor.washer_cycle": "Washing machine", "notify.phone": "Phone",
+    "sensor.washer_plug_power": "Washing Machine Plug Power", "sensor.washer_plug_energy": "Washing Machine Plug Energy",
     **{f"sensor.room_{i}_temperature": f"Room {i} Temp Sensor" for i in range(1, 6)},
 }
 AREAS = {"staircase": "Staircase", "bathroom": "Bathroom", "toilet": "Toilet", "hallway": "Hallway",
@@ -78,6 +79,7 @@ def states(problems: bool) -> dict[str, Reading]:
     out["switch.toilet_fan"] = Reading("on", changed=at("00:55"))
     out["sensor.stairs_bottom_distance"] = Reading("2.4", changed=at("01:09"), reported=at("01:09"))
     out["cover.living_left"] = Reading("closed", {"current_position": 0})
+    out["sensor.washer_plug_power"] = Reading("1840", {"unit_of_measurement": "W"}, changed=at("01:09"))
     out["cover.living_right"] = Reading("closed", {"current_position": 0})
     out["sensor.washer_cycle"] = Reading("idle")
     # the bathroom's sensor last spoke 3 h 10 min ago (it reports on change, so the chart still has
@@ -139,9 +141,13 @@ def automations():
     watchdog = made("watchdog", "Silent battery sensors",
                     {"entities": [f"sensor.room_{i}_temperature" for i in range(1, 6)] + ["sensor.bath_humidity"],
                      "when": "silent", "for_min": 120, "notify_targets": ["notify.phone"]}, None)
+    # its own cycle from the plug (switched on: it took the Appliance Cycle entry's sensor over)
     washer = made("appliance", "Washing machine", {
-        "cycle_sensor": "sensor.washer_cycle", "appliance_name": "Washing machine", "notify_targets": ["notify.phone"],
-        "notify_start": False, "notify_finish": True}, None)
+        "power": "sensor.washer_plug_power", "energy": "sensor.washer_plug_energy", "own_cycle": True,
+        "appliance_name": "Washing machine", "notify_targets": ["notify.phone"], "notify_start": True,
+        "notify_finish": True, "monthly": True}, None,
+        replaces=(Replaced("appliance_cycle", "01JAPPLIANCE0000000000000", "Appliance Cycle · Washing machine"),
+                  Replaced("automation", "automation.washing_machine_notify", "Washing machine notify")))
     return [stairs, switch, bath, bath_sw, toilet, toilet_light, hallway, wardrobe, curtains, pantry, watchdog, washer]
 
 
@@ -164,6 +170,14 @@ def runs(autos):
         "wardrobe_light": RunState({"motion.presence": {"paused": {
             "since": iso(at("00:58")), "until_clear_s": 60, "light": "light.wardrobe_led"}}}, {}, {}),
         "hallway_light": RunState({"motion.presence": {"lit": True, "pct": 10}}, {}, {}),
+        # heating near 2,000 W, then washing between 150 and 400 W, now heating again at 1,840 W
+        "washing_machine": RunState({"appliance.cycle": {
+            "cycle": {"state": "running", "started_at": iso(at("00:32")), "finished_at": None, "energy_kwh": 0.42,
+                      "cost": 1.81, "busy_since": iso(at("00:30")), "quiet_since": None, "last_energy": 101.2},
+            "last": {"started": iso(at("17:38", YESTERDAY)), "finished": iso(at("19:20", YESTERDAY))},
+            "power": [[iso(at("00:30") + timedelta(minutes=mm)), w] for mm, w in (
+                (0, 4), (1.5, 1980), (8, 2010), (9, 320), (11, 180), (13, 390), (15, 160), (17, 350), (19, 210),
+                (21, 380), (23, 170), (25, 400), (27, 230), (29, 360), (31, 190), (33, 310), (34, 1860), (38, 1840))]}}, {}, {}),
     }
     for a, (t, button, click) in ((autos[1], ("00:31", "Bottom right", "single")), (autos[3], ("00:50", "Bottom", "single"))):
         row = next(r for r in rows_of(a, HOUSE) if r.block == "button" and r.settings.get("button") == button)
@@ -221,10 +235,37 @@ class History:
         return [t for t in self._trips.get(automation_id, ()) if start <= t["at"] < end]
 
 
+# What the helper hub would list: the washing machine's cycle and monthly energy, the tariff's,
+# a power-cycle's status, a gentle cover, the health sensor (made-up ids).
+MADE = [
+    ("washing_machine", "cycle", "Washing machine cycle", "sensor.washing_machine_cycle", "running", None,
+     "idle · running · finished, with started, finished, energy and cost", "Washing machine · Appliance cycle"),
+    ("washing_machine", "monthly_day", "Washing machine monthly day", "sensor.washing_machine_monthly_day", "14.2", "kWh",
+     "sensor", "Washing machine · by tariff zone"),
+    ("washing_machine", "monthly_night", "Washing machine monthly night", "sensor.washing_machine_monthly_night", "6.8", "kWh",
+     "sensor", "Washing machine · by tariff zone"),
+    (None, "tariff", "Electricity tariff", "sensor.electricity_tariff", "night", None, "day · night", "Settings · Electricity tariff"),
+    (None, "price", "Electricity price", "sensor.electricity_price", "4.32", "UAH/kWh", "sensor", "Settings · Electricity tariff"),
+    (None, "problems", "Roomwise problems", "binary_sensor.roomwise_problems", "on", None, "binary sensor", "Roomwise"),
+]
+
+
+class Hub:
+    """The helper hub's `made()`, as helpers.py answers it."""
+
+    def made(self, automation_id=None):
+        if automation_id is not None:
+            return [{"key": k, "name": n, "id": i, "state": st, "sub": "sensor", "optional": True, "enabled": True,
+                     "kinds": kinds, "unit": u} for a, k, n, i, st, u, kinds, _ in MADE if a == automation_id]
+        return [{"name": n, "by": by, "id": i, "state": st, "sub": u or "", "automation_id": a}
+                for a, k, n, i, st, u, kinds, by in MADE]
+
+
 def coordinator(problems: bool):
     autos = automations()
     readings = states(problems)
-    config = SimpleNamespace(house=HOUSE, automations={a.id: a for a in autos}, cover_ids={}, taken_ids={})
+    config = SimpleNamespace(house=HOUSE, automations={a.id: a for a in autos}, cover_ids={}, taken_ids={},
+                             new_inputs={"staircase_lights": ["top_max_m"]})  # the Staircase recipe gained it
     starts = {"day": HOUSE.day, "evening": HOUSE.evening, "night": HOUSE.night}
     room = lambda a: AREAS.get(a.area_id or "", "House")  # noqa: E731
 
@@ -240,7 +281,7 @@ def coordinator(problems: bool):
                                    trip(at("22:39", YESTERDAY), "down", 24.5, 2.5, did="Stairs 30 %, Kitchen LED 60 % · a slow one"),
                                    trip(at("20:14", YESTERDAY), "near", None, 2.4, did="One end only · stairs lit 20 s")]}
     return SimpleNamespace(
-        config=config, runtime=SimpleNamespace(runs=runs(autos)), failed={}, buttons_heard=True,
+        config=config, runtime=SimpleNamespace(runs=runs(autos)), failed={}, buttons_heard=True, helpers=Hub(),
         history=History(entries(), trips_), rows_of=lambda a: rows_of(a, HOUSE), ctx=ctx, area_name=room,
         entity_area=lambda e: "Kitchen" if e.startswith("light.kitchen") else None, sun_for=sun_for,
         known=lambda: Known(entities=frozenset(NAMES), blocks={k: b.outcomes for k, b in blocks.REGISTRY.items()}))

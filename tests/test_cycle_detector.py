@@ -179,3 +179,24 @@ def test_without_own_cycle_it_reads_the_cycle_sensor_as_0_1():
             [state("sensor.washer_cycle", Reading("running"), T0, old=Reading("idle")), power(T0, 1800)])
     assert outcomes(r) == ["started"] and timers(r) == {}
     assert helper(r, "cycle").available is False
+
+
+# --- 0.2 Task 23: what Washing machine · Now draws ---------------------------------------------
+
+def test_power_samples_of_the_cycle_are_kept_for_the_chart():
+    r = run(APP_OWN, [power(at("18:40"), 1840), timer("check", at("18:42")), power(at("18:50"), 300),
+                      power(at("18:50") + m(0.2), 310), power(at("19:10"), 1900)], now=at("19:20"))
+    # a reading under 30 s after the last one is left out; the cycle's start is the first point
+    assert [w for _, w in memory(r)["power"]] == [1840, 300, 1900]
+    v = live(r)
+    assert v["cycle"]["state"] == "running" and v["cycle"]["power"] == memory(r)["power"]
+    assert [k for k, _ in v["pw"]] == ["Energy so far", "Cost so far", "Last cycle"]
+
+
+def test_a_new_cycle_starts_a_new_chart_and_the_last_one_is_remembered():
+    r = run(APP_OWN, [power(at("17:36"), 1800), timer("check", at("17:38")), power(at("19:17"), 2),
+                      timer("check", at("19:20"))])
+    assert memory(r)["last"] == {"started": at("17:38").isoformat(), "finished": at("19:20").isoformat()}
+    assert dict(live(r)["pw"])["Last cycle"] == "1 h 42 min"
+    r = run(APP_OWN, [power(at("21:00"), 1800), timer("check", at("21:02"))], memory=memory(r))
+    assert [w for _, w in memory(r)["power"]] == [1800]

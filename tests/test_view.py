@@ -539,3 +539,51 @@ def test_the_history_is_read_once_for_every_card():
     co.history.entries = lambda *args: (reads.append(args), entries(*args))[1]
     build_data(co, NOW)
     assert len(reads) <= 2
+
+
+# --- 0.2 Task 23: Settings from the recipe, Washing machine ------------------------------------
+
+@pytest.fixture
+def data_stairs_v2():
+    """The drawn house after the Staircase recipe gained the top sensor's limit (Recipe · Settings → Save)."""
+    co = drawn()
+    co.config.new_inputs = {"staircase_lights": ["top_max_m", "gone_key"]}
+    return co
+
+
+def test_settings_follow_the_recipe_sections(data_stairs_v2):
+    d = automation_detail(data_stairs_v2, "staircase_lights", NOW)
+    assert [s["title"] for s in d["sections"]] == ["Sensors", "The stairs", "Going down"]
+    assert "top_max_m" in [i["key"] for i in d["sections"][0]["inputs"]] and d["new_inputs"] == ["top_max_m"]
+    assert d["inputs"][0]["key"] == "bottom" and d["recipe_from"] == {"id": "staircase", "name": "Staircase", "library": True}
+    assert d["chip_inputs"]["stairs.when/triggers/1/entity"] == "top"
+
+
+def test_a_sensor_another_automation_also_uses_says_what_it_does():
+    autos = [a for a in automations() if a.name != "Hallway light"] + [made("motion_light", "Hallway light", {
+        "sensors": ["binary_sensor.stairs_top"],
+        "lights": {p: {"regular": [], "dimmable": ["light.hallway_led"]} for p in periods.PERIODS}}, "hallway")]
+    d = automation_detail(make(autos, runs()), "staircase_lights", NOW)
+    assert d["also"] == {"binary_sensor.stairs_top": "it also lights the hallway, in its own automation"}
+
+
+def test_washing_machine_now_has_its_cycle_and_chart():
+    washer = made("appliance", "Washing machine", {"power": "sensor.washer_plug_power", "own_cycle": True,
+                                                   "appliance_name": "Washing machine"}, None)
+    row = "appliance.cycle"
+    t = lambda hm: at(hm).isoformat()  # noqa: E731
+    mem = {"cycle": {"state": "running", "started_at": t("00:32"), "finished_at": None, "energy_kwh": 0.42,
+                     "cost": 1.81, "busy_since": t("00:30"), "quiet_since": None, "last_energy": None},
+           "power": [[t("00:30"), 1900], [t("00:50"), 200], [t("01:09"), 1840]]}
+    co = make([washer], {washer.id: RunState({row: mem}, {}, {})})
+    STATES["sensor.washer_plug_power"] = Reading("1840")
+    try:
+        d = automation_detail(co, washer.id, NOW)
+    finally:
+        del STATES["sensor.washer_plug_power"]
+    c = d["cycle"]
+    assert c["state"] == "running" and c["idle_y"] < 100 and len(c["points"].split()) == 3
+    assert (c["start"], c["now"], c["idle"]) == ("00:30 start", "now 01:10", "dashed: 5 W idle line")
+    assert c["aria"] == "Power over the cycle so far: between 200 and 1,900 W, now 1,840 W"
+    assert d["pw"] == [{"k": "Energy so far", "v": "0.42 kWh"}, {"k": "Cost so far", "v": "1.81 UAH"},
+                       {"k": "Last cycle", "v": "—"}]

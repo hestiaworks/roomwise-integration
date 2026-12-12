@@ -423,6 +423,13 @@ window.RW_FIXTURE = {
     "room": "Wardrobe",
     "state": "Left off by hand · back once empty for 60 s",
     "dot": "warn"
+   },
+   {
+    "id": "washing_machine",
+    "name": "Washing machine",
+    "room": "House",
+    "state": "Running · 38 min · started 00:32 · drawing 1,840 W",
+    "dot": "on"
    }
   ],
   "nothing_line": "",
@@ -1139,7 +1146,7 @@ window.RW_FIXTURE = {
    },
    {
     "room": "House",
-    "state": "not about a room",
+    "state": "running · 38 min",
     "cards": [
      {
       "id": "silent_battery_sensors",
@@ -1189,29 +1196,33 @@ window.RW_FIXTURE = {
       "recipe": "Appliance finished",
       "recipe_id": "appliance",
       "on": true,
-      "old": "",
+      "old": "Appliance Cycle · Washing machine",
       "line": [
        {
-        "text": "Washing machine finishes → tell Phone time, energy and cost",
+        "text": "Washing machine starts and finishes → tell Phone time, energy and cost",
         "cls": ""
        }
       ],
-      "running": false,
+      "running": true,
       "held": false,
-      "live": "Not running",
-      "live_sub": "Tells you when a cycle starts or finishes",
+      "live": "Running · 38 min",
+      "live_sub": "started 00:32 · drawing 1,840 W",
       "live_cls": "",
       "spark": "",
       "map": [],
       "quick": [],
-      "short": "Not running",
+      "short": "Running · 38 min",
       "foot": "Last ran yesterday 19:20",
+      "switch_on": {
+       "question": "Switch on Washing machine? This turns off the Appliance Cycle entry “Washing machine” and Roomwise takes over sensor.washing_machine_cycle. Same entity id, so its history, dashboards and other automations carry on. The cycle running now is picked up where it is.",
+       "foot": "Replaces the Appliance Cycle entry “Washing machine” and the old automation “Washing machine notify”"
+      },
       "spark_aria": ""
      }
     ]
    }
   ],
-  "running_count": 5,
+  "running_count": 6,
   "relations": [
    {
     "room": "Staircase · Staircase lights",
@@ -1454,7 +1465,56 @@ window.RW_FIXTURE = {
    "aria": "Night until 07:58, day 07:58 to 16:02, evening 16:02 to 23:00, night from 23:00",
    "text": "Night until 07:58 · Day 07:58–16:02 · Evening 16:02–23:00 · Night from 23:00"
   },
-  "made": [],
+  "made": [
+   {
+    "name": "Washing machine cycle",
+    "by": "Washing machine · Appliance cycle",
+    "id": "sensor.washing_machine_cycle",
+    "state": "running",
+    "sub": "",
+    "automation_id": "washing_machine"
+   },
+   {
+    "name": "Washing machine monthly day",
+    "by": "Washing machine · by tariff zone",
+    "id": "sensor.washing_machine_monthly_day",
+    "state": "14.2",
+    "sub": "kWh",
+    "automation_id": "washing_machine"
+   },
+   {
+    "name": "Washing machine monthly night",
+    "by": "Washing machine · by tariff zone",
+    "id": "sensor.washing_machine_monthly_night",
+    "state": "6.8",
+    "sub": "kWh",
+    "automation_id": "washing_machine"
+   },
+   {
+    "name": "Electricity tariff",
+    "by": "Settings · Electricity tariff",
+    "id": "sensor.electricity_tariff",
+    "state": "night",
+    "sub": "",
+    "automation_id": null
+   },
+   {
+    "name": "Electricity price",
+    "by": "Settings · Electricity tariff",
+    "id": "sensor.electricity_price",
+    "state": "4.32",
+    "sub": "UAH/kWh",
+    "automation_id": null
+   },
+   {
+    "name": "Roomwise problems",
+    "by": "Roomwise",
+    "id": "binary_sensor.roomwise_problems",
+    "state": "on",
+    "sub": "",
+    "automation_id": null
+   }
+  ],
   "tariff": null,
   "house": {
    "day": {
@@ -1500,6 +1560,516 @@ window.RW_FIXTURE = {
  "no_problems": [],
  "details": {
   "staircase_lights": {
+   "sections": [
+    {
+     "key": "sensors",
+     "title": "Sensors",
+     "sub": "the order they see you in is the direction",
+     "inputs": [
+      {
+       "key": "bottom",
+       "kind": "motion sensor",
+       "default": null,
+       "label": "Bottom of the stairs",
+       "help": "",
+       "section": "sensors",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "top",
+       "kind": "motion sensor",
+       "default": null,
+       "label": "Top of the stairs",
+       "help": "",
+       "section": "sensors",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "bottom_distance",
+       "kind": "sensor",
+       "default": null,
+       "label": "Bottom sensor’s distance",
+       "help": "",
+       "section": "sensors",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "max_m",
+       "kind": "metres",
+       "default": 2.6,
+       "label": "Bottom sensor counts within",
+       "help": "Farther is someone walking past on the 1st floor. 0 m: any distance.",
+       "section": "sensors",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "top_distance",
+       "kind": "sensor",
+       "default": null,
+       "label": "Top sensor distance",
+       "help": "",
+       "section": "sensors",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "top_max_m",
+       "kind": "metres",
+       "default": 1.5,
+       "label": "Top sensor counts within",
+       "help": "Farther is someone walking past upstairs, not going down.",
+       "section": "sensors",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "window_s",
+       "kind": "seconds",
+       "default": 30,
+       "label": "The other sensor within",
+       "help": "",
+       "section": "sensors",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": 1,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "stairs",
+     "title": "The stairs",
+     "sub": "evening and night, both directions",
+     "inputs": [
+      {
+       "key": "lights",
+       "kind": "lights",
+       "default": [],
+       "label": "Lights",
+       "help": "",
+       "section": "stairs",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "evening_pct",
+       "kind": "percent",
+       "default": "house.brightness.evening",
+       "label": "Evening · night",
+       "help": "",
+       "section": "stairs",
+       "optional": false,
+       "placeholder": null,
+       "pair": "night_pct",
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "night_pct",
+       "kind": "percent",
+       "default": "house.brightness.night",
+       "label": "",
+       "help": "",
+       "section": "stairs",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "off_after_s",
+       "kind": "seconds",
+       "default": 10,
+       "label": "Off after you’ve left",
+       "help": "",
+       "section": "stairs",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "one_end_s",
+       "kind": "seconds",
+       "default": 20,
+       "label": "Only one end saw someone: off after",
+       "help": "",
+       "section": "stairs",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "down",
+     "title": "Going down",
+     "sub": "also a light on the 1st floor",
+     "inputs": [
+      {
+       "key": "down_lights",
+       "kind": "lights",
+       "default": [],
+       "label": "Lights",
+       "help": "Not picked. The stairs work without it: going down just lights the stairs.",
+       "section": "down",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "down_evening_pct",
+       "kind": "percent",
+       "default": 60,
+       "label": "Evening · night",
+       "help": "",
+       "section": "down",
+       "optional": false,
+       "placeholder": null,
+       "pair": "down_night_pct",
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "down_night_pct",
+       "kind": "percent",
+       "default": 40,
+       "label": "",
+       "help": "",
+       "section": "down",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "down_for_s",
+       "kind": "seconds",
+       "default": 180,
+       "label": "On for",
+       "help": "",
+       "section": "down",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "keep_on_while",
+       "kind": "sensor",
+       "default": null,
+       "label": "Longer while someone is seen by",
+       "help": "Or nobody: just the minutes.",
+       "section": "down",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    }
+   ],
+   "inputs": [
+    {
+     "key": "bottom",
+     "kind": "motion sensor",
+     "default": null,
+     "label": "Bottom of the stairs",
+     "help": "",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "top",
+     "kind": "motion sensor",
+     "default": null,
+     "label": "Top of the stairs",
+     "help": "",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "bottom_distance",
+     "kind": "sensor",
+     "default": null,
+     "label": "Bottom sensor’s distance",
+     "help": "",
+     "section": "sensors",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "max_m",
+     "kind": "metres",
+     "default": 2.6,
+     "label": "Bottom sensor counts within",
+     "help": "Farther is someone walking past on the 1st floor. 0 m: any distance.",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "top_distance",
+     "kind": "sensor",
+     "default": null,
+     "label": "Top sensor distance",
+     "help": "",
+     "section": "sensors",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "top_max_m",
+     "kind": "metres",
+     "default": 1.5,
+     "label": "Top sensor counts within",
+     "help": "Farther is someone walking past upstairs, not going down.",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "window_s",
+     "kind": "seconds",
+     "default": 30,
+     "label": "The other sensor within",
+     "help": "",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": 1,
+     "options": []
+    },
+    {
+     "key": "lights",
+     "kind": "lights",
+     "default": [],
+     "label": "Lights",
+     "help": "",
+     "section": "stairs",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "evening_pct",
+     "kind": "percent",
+     "default": "house.brightness.evening",
+     "label": "Evening · night",
+     "help": "",
+     "section": "stairs",
+     "optional": false,
+     "placeholder": null,
+     "pair": "night_pct",
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "night_pct",
+     "kind": "percent",
+     "default": "house.brightness.night",
+     "label": "",
+     "help": "",
+     "section": "stairs",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "off_after_s",
+     "kind": "seconds",
+     "default": 10,
+     "label": "Off after you’ve left",
+     "help": "",
+     "section": "stairs",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "one_end_s",
+     "kind": "seconds",
+     "default": 20,
+     "label": "Only one end saw someone: off after",
+     "help": "",
+     "section": "stairs",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "down_lights",
+     "kind": "lights",
+     "default": [],
+     "label": "Lights",
+     "help": "Not picked. The stairs work without it: going down just lights the stairs.",
+     "section": "down",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "down_evening_pct",
+     "kind": "percent",
+     "default": 60,
+     "label": "Evening · night",
+     "help": "",
+     "section": "down",
+     "optional": false,
+     "placeholder": null,
+     "pair": "down_night_pct",
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "down_night_pct",
+     "kind": "percent",
+     "default": 40,
+     "label": "",
+     "help": "",
+     "section": "down",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "down_for_s",
+     "kind": "seconds",
+     "default": 180,
+     "label": "On for",
+     "help": "",
+     "section": "down",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "keep_on_while",
+     "kind": "sensor",
+     "default": null,
+     "label": "Longer while someone is seen by",
+     "help": "Or nobody: just the minutes.",
+     "section": "down",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    }
+   ],
+   "new_inputs": [
+    "top_max_m"
+   ],
+   "recipe_from": {
+    "id": "staircase",
+    "name": "Staircase",
+    "library": true
+   },
+   "chip_inputs": {
+    "stairs.when/triggers/0/entity": "bottom",
+    "stairs.when/triggers/0/within_m": "max_m",
+    "stairs.when/triggers/0/distance": "bottom_distance",
+    "stairs.when/triggers/1/entity": "top",
+    "stairs.when/triggers/1/within_m": "top_max_m",
+    "stairs.when/triggers/1/distance": "top_distance",
+    "stairs.then/action/targets": "lights",
+    "stairs.then/action/brightness/evening": "evening_pct",
+    "stairs.then/action/brightness/night": "night_pct",
+    "stairs.direction/settings/a": "bottom",
+    "stairs.direction/settings/b": "top",
+    "stairs.direction/settings/a_distance": "bottom_distance",
+    "stairs.direction/settings/a_max_m": "max_m",
+    "stairs.direction/settings/b_distance": "top_distance",
+    "stairs.direction/settings/b_max_m": "top_max_m",
+    "stairs.direction/settings/window_s": "window_s",
+    "stairs.up/action/targets": "lights",
+    "stairs.up/action/after_s": "off_after_s",
+    "stairs.down/action/targets": "down_lights",
+    "stairs.down/action/brightness/evening": "down_evening_pct",
+    "stairs.down/action/brightness/night": "down_night_pct",
+    "stairs.down/action/for_s": "down_for_s",
+    "stairs.down/action/keep_on_while": "keep_on_while",
+    "stairs.down_stairs/action/targets": "lights",
+    "stairs.down_stairs/action/after_s": "off_after_s",
+    "stairs.one_end/action/targets": "lights",
+    "stairs.one_end/action/after_s": "one_end_s"
+   },
+   "also": {
+    "binary_sensor.stairs_top": "it also lights the hallway, in its own automation"
+   },
+   "cycle": null,
+   "pw": [],
+   "switch_on": null,
    "id": "staircase_lights",
    "name": "Staircase lights",
    "room": "Staircase",
@@ -2454,6 +3024,170 @@ window.RW_FIXTURE = {
    ]
   },
   "staircase_down_switch": {
+   "sections": [
+    {
+     "key": "buttons",
+     "title": "Buttons",
+     "sub": "press one on the wall to find it here",
+     "inputs": [
+      {
+       "key": "devices",
+       "kind": "switches",
+       "default": [],
+       "label": "Switch",
+       "help": "",
+       "section": "buttons",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "buttons",
+       "kind": "buttons",
+       "default": {},
+       "label": "Buttons",
+       "help": "",
+       "section": "buttons",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "steps",
+     "title": "Brightness steps",
+     "sub": "what a double click moves through, up and back down",
+     "inputs": [
+      {
+       "key": "steps",
+       "kind": "brightness steps",
+       "default": "house.steps",
+       "label": "Steps",
+       "help": "2 to 6 steps.",
+       "section": "steps",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "start_low",
+       "kind": "start low",
+       "default": "house.start_low",
+       "label": "Start at the lowest step",
+       "help": "Turned on by its switch, the light starts at the lowest step; a double click then goes up. By day it comes on as it was.",
+       "section": "steps",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "lights",
+       "kind": "light settings",
+       "default": {},
+       "label": "Lights",
+       "help": "A dimmable light’s own steps and start-low.",
+       "section": "steps",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    }
+   ],
+   "inputs": [
+    {
+     "key": "devices",
+     "kind": "switches",
+     "default": [],
+     "label": "Switch",
+     "help": "",
+     "section": "buttons",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "buttons",
+     "kind": "buttons",
+     "default": {},
+     "label": "Buttons",
+     "help": "",
+     "section": "buttons",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "steps",
+     "kind": "brightness steps",
+     "default": "house.steps",
+     "label": "Steps",
+     "help": "2 to 6 steps.",
+     "section": "steps",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "start_low",
+     "kind": "start low",
+     "default": "house.start_low",
+     "label": "Start at the lowest step",
+     "help": "Turned on by its switch, the light starts at the lowest step; a double click then goes up. By day it comes on as it was.",
+     "section": "steps",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "lights",
+     "kind": "light settings",
+     "default": {},
+     "label": "Lights",
+     "help": "A dimmable light’s own steps and start-low.",
+     "section": "steps",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    }
+   ],
+   "new_inputs": [],
+   "recipe_from": {
+    "id": "wall_switch",
+    "name": "Wall switch",
+    "library": true
+   },
+   "chip_inputs": {
+    "switch.buttons/settings/buttons": "buttons",
+    "switch.buttons/settings/devices": "devices",
+    "switch.buttons/settings/steps": "steps",
+    "switch.buttons/settings/start_low": "start_low"
+   },
+   "also": {},
+   "cycle": null,
+   "pw": [],
+   "switch_on": null,
    "id": "staircase_down_switch",
    "name": "Staircase Down Switch",
    "room": "Staircase",
@@ -3124,6 +3858,438 @@ window.RW_FIXTURE = {
    ]
   },
   "bath_fan": {
+   "sections": [
+    {
+     "key": "devices",
+     "title": "Devices",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "fan",
+       "kind": "fan",
+       "default": null,
+       "label": "Fan",
+       "help": "",
+       "section": "devices",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "humidity",
+       "kind": "sensor",
+       "default": null,
+       "label": "Humidity",
+       "help": "",
+       "section": "devices",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "light",
+       "kind": "light",
+       "default": null,
+       "label": "The room’s light",
+       "help": "its going off starts the clear-the-air countdown",
+       "section": "devices",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "turn_on",
+     "title": "Turn on",
+     "sub": "either way, or both",
+     "inputs": [
+      {
+       "key": "by_hand",
+       "kind": "on/off",
+       "default": true,
+       "label": "By hand",
+       "help": "The wall switch or the fan itself. Roomwise then only decides when to turn it off.",
+       "section": "turn_on",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "auto_rise_by",
+       "kind": "percent",
+       "default": 8,
+       "label": "Rises by",
+       "help": "A bath or shower. The humidity from before the rise is remembered.",
+       "section": "turn_on",
+       "optional": false,
+       "placeholder": null,
+       "pair": "auto_within_s",
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "auto_within_s",
+       "kind": "seconds",
+       "default": 600,
+       "label": "Within",
+       "help": "",
+       "section": "turn_on",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "auto_level",
+       "kind": "percent",
+       "default": 75,
+       "label": "Or reaches",
+       "help": "Either can be off: set it to 0.",
+       "section": "turn_on",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "turn_off",
+     "title": "Turn off",
+     "sub": "the rule depends on how it came on",
+     "inputs": [
+      {
+       "key": "margin",
+       "kind": "percent",
+       "default": 5,
+       "label": "Back to before, plus",
+       "help": "Off when the humidity is back to where it was before, plus a margin — it never gets quite back.",
+       "section": "turn_off",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "after_s",
+       "kind": "seconds",
+       "default": 900,
+       "label": "After the light goes off",
+       "help": "Light never on: counted from when the fan started. Light on again: the countdown waits.",
+       "section": "turn_off",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": 1,
+       "options": []
+      },
+      {
+       "key": "max_s",
+       "kind": "seconds",
+       "default": 3600,
+       "label": "At most, whatever the rule",
+       "help": "So a light left on can’t run the fan for ever.",
+       "section": "turn_off",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": 1,
+       "options": []
+      },
+      {
+       "key": "handover_by",
+       "kind": "percent",
+       "default": null,
+       "label": "Counts as a real rise from",
+       "help": "That hands over to the humidity rule. Smaller changes, like a person in a small room, are ignored. Same as the automatic-on rise unless changed.",
+       "section": "turn_off",
+       "optional": true,
+       "placeholder": null,
+       "pair": "handover_within_s",
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "handover_within_s",
+       "kind": "seconds",
+       "default": null,
+       "label": "Within",
+       "help": "",
+       "section": "turn_off",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "start_event",
+       "kind": "trigger",
+       "default": null,
+       "label": "Count down from",
+       "help": "Empty: the light goes off.",
+       "section": "turn_off",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "on_light_back",
+       "kind": "choice",
+       "default": "cancel",
+       "label": "The light on again",
+       "help": "",
+       "section": "turn_off",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": [
+        "cancel",
+        "restart"
+       ]
+      }
+     ]
+    }
+   ],
+   "inputs": [
+    {
+     "key": "fan",
+     "kind": "fan",
+     "default": null,
+     "label": "Fan",
+     "help": "",
+     "section": "devices",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "humidity",
+     "kind": "sensor",
+     "default": null,
+     "label": "Humidity",
+     "help": "",
+     "section": "devices",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "light",
+     "kind": "light",
+     "default": null,
+     "label": "The room’s light",
+     "help": "its going off starts the clear-the-air countdown",
+     "section": "devices",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "by_hand",
+     "kind": "on/off",
+     "default": true,
+     "label": "By hand",
+     "help": "The wall switch or the fan itself. Roomwise then only decides when to turn it off.",
+     "section": "turn_on",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "auto_rise_by",
+     "kind": "percent",
+     "default": 8,
+     "label": "Rises by",
+     "help": "A bath or shower. The humidity from before the rise is remembered.",
+     "section": "turn_on",
+     "optional": false,
+     "placeholder": null,
+     "pair": "auto_within_s",
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "auto_within_s",
+     "kind": "seconds",
+     "default": 600,
+     "label": "Within",
+     "help": "",
+     "section": "turn_on",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "auto_level",
+     "kind": "percent",
+     "default": 75,
+     "label": "Or reaches",
+     "help": "Either can be off: set it to 0.",
+     "section": "turn_on",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "margin",
+     "kind": "percent",
+     "default": 5,
+     "label": "Back to before, plus",
+     "help": "Off when the humidity is back to where it was before, plus a margin — it never gets quite back.",
+     "section": "turn_off",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "after_s",
+     "kind": "seconds",
+     "default": 900,
+     "label": "After the light goes off",
+     "help": "Light never on: counted from when the fan started. Light on again: the countdown waits.",
+     "section": "turn_off",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": 1,
+     "options": []
+    },
+    {
+     "key": "max_s",
+     "kind": "seconds",
+     "default": 3600,
+     "label": "At most, whatever the rule",
+     "help": "So a light left on can’t run the fan for ever.",
+     "section": "turn_off",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": 1,
+     "options": []
+    },
+    {
+     "key": "handover_by",
+     "kind": "percent",
+     "default": null,
+     "label": "Counts as a real rise from",
+     "help": "That hands over to the humidity rule. Smaller changes, like a person in a small room, are ignored. Same as the automatic-on rise unless changed.",
+     "section": "turn_off",
+     "optional": true,
+     "placeholder": null,
+     "pair": "handover_within_s",
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "handover_within_s",
+     "kind": "seconds",
+     "default": null,
+     "label": "Within",
+     "help": "",
+     "section": "turn_off",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "start_event",
+     "kind": "trigger",
+     "default": null,
+     "label": "Count down from",
+     "help": "Empty: the light goes off.",
+     "section": "turn_off",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "on_light_back",
+     "kind": "choice",
+     "default": "cancel",
+     "label": "The light on again",
+     "help": "",
+     "section": "turn_off",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [
+      "cancel",
+      "restart"
+     ]
+    }
+   ],
+   "new_inputs": [],
+   "recipe_from": {
+    "id": "fan",
+    "name": "Fan",
+    "library": true
+   },
+   "chip_inputs": {
+    "fan.when/triggers/0/entity": "fan",
+    "fan.when/triggers/1/entity": "humidity",
+    "fan.when/triggers/1/by": "auto_rise_by",
+    "fan.when/triggers/1/within_s": "auto_within_s",
+    "fan.when/triggers/2/entity": "humidity",
+    "fan.when/triggers/2/above": "auto_level",
+    "fan.then/action/targets": "fan",
+    "fan.rule/settings/fan": "fan",
+    "fan.rule/settings/humidity": "humidity",
+    "fan.rule/settings/light": "light",
+    "fan.rule/settings/name": "automation_name",
+    "fan.rule/settings/by_hand": "by_hand",
+    "fan.rule/settings/auto_rise_by": "auto_rise_by",
+    "fan.rule/settings/auto_within_s": "auto_within_s",
+    "fan.rule/settings/auto_level": "auto_level",
+    "fan.rule/settings/margin": "margin",
+    "fan.rule/settings/after_s": "after_s",
+    "fan.rule/settings/max_s": "max_s",
+    "fan.rule/settings/handover_by": "handover_by",
+    "fan.rule/settings/handover_within_s": "handover_within_s",
+    "fan.rule/settings/start_event": "start_event",
+    "fan.rule/settings/on_light_back": "on_light_back",
+    "fan.rise/action/targets": "fan",
+    "fan.by_hand/action/targets": "fan",
+    "fan.at_most/action/targets": "fan"
+   },
+   "also": {},
+   "cycle": null,
+   "pw": [],
+   "switch_on": null,
    "id": "bath_fan",
    "name": "Bath fan",
    "room": "Bathroom",
@@ -3747,6 +4913,170 @@ window.RW_FIXTURE = {
    "house_from": []
   },
   "bathroom_switches": {
+   "sections": [
+    {
+     "key": "buttons",
+     "title": "Buttons",
+     "sub": "press one on the wall to find it here",
+     "inputs": [
+      {
+       "key": "devices",
+       "kind": "switches",
+       "default": [],
+       "label": "Switch",
+       "help": "",
+       "section": "buttons",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "buttons",
+       "kind": "buttons",
+       "default": {},
+       "label": "Buttons",
+       "help": "",
+       "section": "buttons",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "steps",
+     "title": "Brightness steps",
+     "sub": "what a double click moves through, up and back down",
+     "inputs": [
+      {
+       "key": "steps",
+       "kind": "brightness steps",
+       "default": "house.steps",
+       "label": "Steps",
+       "help": "2 to 6 steps.",
+       "section": "steps",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "start_low",
+       "kind": "start low",
+       "default": "house.start_low",
+       "label": "Start at the lowest step",
+       "help": "Turned on by its switch, the light starts at the lowest step; a double click then goes up. By day it comes on as it was.",
+       "section": "steps",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "lights",
+       "kind": "light settings",
+       "default": {},
+       "label": "Lights",
+       "help": "A dimmable light’s own steps and start-low.",
+       "section": "steps",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    }
+   ],
+   "inputs": [
+    {
+     "key": "devices",
+     "kind": "switches",
+     "default": [],
+     "label": "Switch",
+     "help": "",
+     "section": "buttons",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "buttons",
+     "kind": "buttons",
+     "default": {},
+     "label": "Buttons",
+     "help": "",
+     "section": "buttons",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "steps",
+     "kind": "brightness steps",
+     "default": "house.steps",
+     "label": "Steps",
+     "help": "2 to 6 steps.",
+     "section": "steps",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "start_low",
+     "kind": "start low",
+     "default": "house.start_low",
+     "label": "Start at the lowest step",
+     "help": "Turned on by its switch, the light starts at the lowest step; a double click then goes up. By day it comes on as it was.",
+     "section": "steps",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "lights",
+     "kind": "light settings",
+     "default": {},
+     "label": "Lights",
+     "help": "A dimmable light’s own steps and start-low.",
+     "section": "steps",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    }
+   ],
+   "new_inputs": [],
+   "recipe_from": {
+    "id": "wall_switch",
+    "name": "Wall switch",
+    "library": true
+   },
+   "chip_inputs": {
+    "switch.buttons/settings/buttons": "buttons",
+    "switch.buttons/settings/devices": "devices",
+    "switch.buttons/settings/steps": "steps",
+    "switch.buttons/settings/start_low": "start_low"
+   },
+   "also": {},
+   "cycle": null,
+   "pw": [],
+   "switch_on": null,
    "id": "bathroom_switches",
    "name": "Bathroom switches",
    "room": "Bathroom",
@@ -4346,6 +5676,438 @@ window.RW_FIXTURE = {
    ]
   },
   "toilet_fan": {
+   "sections": [
+    {
+     "key": "devices",
+     "title": "Devices",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "fan",
+       "kind": "fan",
+       "default": null,
+       "label": "Fan",
+       "help": "",
+       "section": "devices",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "humidity",
+       "kind": "sensor",
+       "default": null,
+       "label": "Humidity",
+       "help": "",
+       "section": "devices",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "light",
+       "kind": "light",
+       "default": null,
+       "label": "The room’s light",
+       "help": "its going off starts the clear-the-air countdown",
+       "section": "devices",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "turn_on",
+     "title": "Turn on",
+     "sub": "either way, or both",
+     "inputs": [
+      {
+       "key": "by_hand",
+       "kind": "on/off",
+       "default": true,
+       "label": "By hand",
+       "help": "The wall switch or the fan itself. Roomwise then only decides when to turn it off.",
+       "section": "turn_on",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "auto_rise_by",
+       "kind": "percent",
+       "default": 8,
+       "label": "Rises by",
+       "help": "A bath or shower. The humidity from before the rise is remembered.",
+       "section": "turn_on",
+       "optional": false,
+       "placeholder": null,
+       "pair": "auto_within_s",
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "auto_within_s",
+       "kind": "seconds",
+       "default": 600,
+       "label": "Within",
+       "help": "",
+       "section": "turn_on",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "auto_level",
+       "kind": "percent",
+       "default": 75,
+       "label": "Or reaches",
+       "help": "Either can be off: set it to 0.",
+       "section": "turn_on",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "turn_off",
+     "title": "Turn off",
+     "sub": "the rule depends on how it came on",
+     "inputs": [
+      {
+       "key": "margin",
+       "kind": "percent",
+       "default": 5,
+       "label": "Back to before, plus",
+       "help": "Off when the humidity is back to where it was before, plus a margin — it never gets quite back.",
+       "section": "turn_off",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "after_s",
+       "kind": "seconds",
+       "default": 900,
+       "label": "After the light goes off",
+       "help": "Light never on: counted from when the fan started. Light on again: the countdown waits.",
+       "section": "turn_off",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": 1,
+       "options": []
+      },
+      {
+       "key": "max_s",
+       "kind": "seconds",
+       "default": 3600,
+       "label": "At most, whatever the rule",
+       "help": "So a light left on can’t run the fan for ever.",
+       "section": "turn_off",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": 1,
+       "options": []
+      },
+      {
+       "key": "handover_by",
+       "kind": "percent",
+       "default": null,
+       "label": "Counts as a real rise from",
+       "help": "That hands over to the humidity rule. Smaller changes, like a person in a small room, are ignored. Same as the automatic-on rise unless changed.",
+       "section": "turn_off",
+       "optional": true,
+       "placeholder": null,
+       "pair": "handover_within_s",
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "handover_within_s",
+       "kind": "seconds",
+       "default": null,
+       "label": "Within",
+       "help": "",
+       "section": "turn_off",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "start_event",
+       "kind": "trigger",
+       "default": null,
+       "label": "Count down from",
+       "help": "Empty: the light goes off.",
+       "section": "turn_off",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "on_light_back",
+       "kind": "choice",
+       "default": "cancel",
+       "label": "The light on again",
+       "help": "",
+       "section": "turn_off",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": [
+        "cancel",
+        "restart"
+       ]
+      }
+     ]
+    }
+   ],
+   "inputs": [
+    {
+     "key": "fan",
+     "kind": "fan",
+     "default": null,
+     "label": "Fan",
+     "help": "",
+     "section": "devices",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "humidity",
+     "kind": "sensor",
+     "default": null,
+     "label": "Humidity",
+     "help": "",
+     "section": "devices",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "light",
+     "kind": "light",
+     "default": null,
+     "label": "The room’s light",
+     "help": "its going off starts the clear-the-air countdown",
+     "section": "devices",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "by_hand",
+     "kind": "on/off",
+     "default": true,
+     "label": "By hand",
+     "help": "The wall switch or the fan itself. Roomwise then only decides when to turn it off.",
+     "section": "turn_on",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "auto_rise_by",
+     "kind": "percent",
+     "default": 8,
+     "label": "Rises by",
+     "help": "A bath or shower. The humidity from before the rise is remembered.",
+     "section": "turn_on",
+     "optional": false,
+     "placeholder": null,
+     "pair": "auto_within_s",
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "auto_within_s",
+     "kind": "seconds",
+     "default": 600,
+     "label": "Within",
+     "help": "",
+     "section": "turn_on",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "auto_level",
+     "kind": "percent",
+     "default": 75,
+     "label": "Or reaches",
+     "help": "Either can be off: set it to 0.",
+     "section": "turn_on",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "margin",
+     "kind": "percent",
+     "default": 5,
+     "label": "Back to before, plus",
+     "help": "Off when the humidity is back to where it was before, plus a margin — it never gets quite back.",
+     "section": "turn_off",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "after_s",
+     "kind": "seconds",
+     "default": 900,
+     "label": "After the light goes off",
+     "help": "Light never on: counted from when the fan started. Light on again: the countdown waits.",
+     "section": "turn_off",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": 1,
+     "options": []
+    },
+    {
+     "key": "max_s",
+     "kind": "seconds",
+     "default": 3600,
+     "label": "At most, whatever the rule",
+     "help": "So a light left on can’t run the fan for ever.",
+     "section": "turn_off",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": 1,
+     "options": []
+    },
+    {
+     "key": "handover_by",
+     "kind": "percent",
+     "default": null,
+     "label": "Counts as a real rise from",
+     "help": "That hands over to the humidity rule. Smaller changes, like a person in a small room, are ignored. Same as the automatic-on rise unless changed.",
+     "section": "turn_off",
+     "optional": true,
+     "placeholder": null,
+     "pair": "handover_within_s",
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "handover_within_s",
+     "kind": "seconds",
+     "default": null,
+     "label": "Within",
+     "help": "",
+     "section": "turn_off",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "start_event",
+     "kind": "trigger",
+     "default": null,
+     "label": "Count down from",
+     "help": "Empty: the light goes off.",
+     "section": "turn_off",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "on_light_back",
+     "kind": "choice",
+     "default": "cancel",
+     "label": "The light on again",
+     "help": "",
+     "section": "turn_off",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [
+      "cancel",
+      "restart"
+     ]
+    }
+   ],
+   "new_inputs": [],
+   "recipe_from": {
+    "id": "fan",
+    "name": "Fan",
+    "library": true
+   },
+   "chip_inputs": {
+    "fan.when/triggers/0/entity": "fan",
+    "fan.when/triggers/1/entity": "humidity",
+    "fan.when/triggers/1/by": "auto_rise_by",
+    "fan.when/triggers/1/within_s": "auto_within_s",
+    "fan.when/triggers/2/entity": "humidity",
+    "fan.when/triggers/2/above": "auto_level",
+    "fan.then/action/targets": "fan",
+    "fan.rule/settings/fan": "fan",
+    "fan.rule/settings/humidity": "humidity",
+    "fan.rule/settings/light": "light",
+    "fan.rule/settings/name": "automation_name",
+    "fan.rule/settings/by_hand": "by_hand",
+    "fan.rule/settings/auto_rise_by": "auto_rise_by",
+    "fan.rule/settings/auto_within_s": "auto_within_s",
+    "fan.rule/settings/auto_level": "auto_level",
+    "fan.rule/settings/margin": "margin",
+    "fan.rule/settings/after_s": "after_s",
+    "fan.rule/settings/max_s": "max_s",
+    "fan.rule/settings/handover_by": "handover_by",
+    "fan.rule/settings/handover_within_s": "handover_within_s",
+    "fan.rule/settings/start_event": "start_event",
+    "fan.rule/settings/on_light_back": "on_light_back",
+    "fan.rise/action/targets": "fan",
+    "fan.by_hand/action/targets": "fan",
+    "fan.at_most/action/targets": "fan"
+   },
+   "also": {},
+   "cycle": null,
+   "pw": [],
+   "switch_on": null,
    "id": "toilet_fan",
    "name": "Toilet fan",
    "room": "Toilet",
@@ -4749,6 +6511,334 @@ window.RW_FIXTURE = {
    "house_from": []
   },
   "toilet_light": {
+   "sections": [
+    {
+     "key": "sensors",
+     "title": "Sensors",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "sensors",
+       "kind": "sensors",
+       "default": [],
+       "label": "Sees someone",
+       "help": "",
+       "section": "sensors",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "distance_sensors",
+       "kind": "sensors",
+       "default": [],
+       "label": "Distance",
+       "help": "",
+       "section": "sensors",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "max_distance_m",
+       "kind": "metres",
+       "default": null,
+       "label": "Counts within",
+       "help": "Empty or 0 m: any distance.",
+       "section": "sensors",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "lights",
+     "title": "Lights",
+     "sub": "by time of day",
+     "inputs": [
+      {
+       "key": "lights",
+       "kind": "lights by time of day",
+       "default": {
+        "day": {
+         "regular": [],
+         "dimmable": []
+        },
+        "evening": {
+         "regular": [],
+         "dimmable": []
+        },
+        "night": {
+         "regular": [],
+         "dimmable": []
+        }
+       },
+       "label": "Lights",
+       "help": "",
+       "section": "lights",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "brightness",
+       "kind": "brightness by time of day",
+       "default": "house.brightness",
+       "label": "Brightness",
+       "help": "",
+       "section": "lights",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "ranges",
+     "title": "Distance ranges",
+     "sub": "other lights by how far away someone is",
+     "inputs": [
+      {
+       "key": "ranges",
+       "kind": "distance ranges",
+       "default": [],
+       "label": "Ranges",
+       "help": "None: the lights above, at any distance within the limit.",
+       "section": "ranges",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "seen",
+     "title": "When someone is seen",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "on_after_s",
+       "kind": "seconds",
+       "default": "house.on_after_s",
+       "label": "Turn on after they’ve been seen for",
+       "help": "",
+       "section": "seen",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "off_after_s",
+       "kind": "seconds",
+       "default": "house.off_after_s",
+       "label": "Turn off when nobody is seen for",
+       "help": "",
+       "section": "seen",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "by_hand",
+     "title": "A light turned off by hand",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "pause_lights",
+       "kind": "lights",
+       "default": null,
+       "label": "Lights that count",
+       "help": "Empty: its own lights.",
+       "section": "by_hand",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "silent",
+     "title": "A sensor that stops talking",
+     "sub": "",
+     "inputs": []
+    }
+   ],
+   "inputs": [
+    {
+     "key": "sensors",
+     "kind": "sensors",
+     "default": [],
+     "label": "Sees someone",
+     "help": "",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "lights",
+     "kind": "lights by time of day",
+     "default": {
+      "day": {
+       "regular": [],
+       "dimmable": []
+      },
+      "evening": {
+       "regular": [],
+       "dimmable": []
+      },
+      "night": {
+       "regular": [],
+       "dimmable": []
+      }
+     },
+     "label": "Lights",
+     "help": "",
+     "section": "lights",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "distance_sensors",
+     "kind": "sensors",
+     "default": [],
+     "label": "Distance",
+     "help": "",
+     "section": "sensors",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "max_distance_m",
+     "kind": "metres",
+     "default": null,
+     "label": "Counts within",
+     "help": "Empty or 0 m: any distance.",
+     "section": "sensors",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "ranges",
+     "kind": "distance ranges",
+     "default": [],
+     "label": "Ranges",
+     "help": "None: the lights above, at any distance within the limit.",
+     "section": "ranges",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "pause_lights",
+     "kind": "lights",
+     "default": null,
+     "label": "Lights that count",
+     "help": "Empty: its own lights.",
+     "section": "by_hand",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "on_after_s",
+     "kind": "seconds",
+     "default": "house.on_after_s",
+     "label": "Turn on after they’ve been seen for",
+     "help": "",
+     "section": "seen",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "off_after_s",
+     "kind": "seconds",
+     "default": "house.off_after_s",
+     "label": "Turn off when nobody is seen for",
+     "help": "",
+     "section": "seen",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "brightness",
+     "kind": "brightness by time of day",
+     "default": "house.brightness",
+     "label": "Brightness",
+     "help": "",
+     "section": "lights",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    }
+   ],
+   "new_inputs": [],
+   "recipe_from": {
+    "id": "motion_light",
+    "name": "Motion light",
+    "library": true
+   },
+   "chip_inputs": {
+    "motion.when/triggers/0/entity": "sensors",
+    "motion.when/triggers/1/entity": "distance_sensors",
+    "motion.presence/settings/sensors": "sensors",
+    "motion.presence/settings/lights": "lights",
+    "motion.presence/settings/distance_sensors": "distance_sensors",
+    "motion.presence/settings/max_distance_m": "max_distance_m",
+    "motion.presence/settings/ranges": "ranges",
+    "motion.presence/settings/pause_lights": "pause_lights",
+    "motion.presence/settings/on_after_s": "on_after_s",
+    "motion.presence/settings/off_after_s": "off_after_s",
+    "motion.presence/settings/brightness": "brightness"
+   },
+   "also": {},
+   "cycle": null,
+   "pw": [],
+   "switch_on": null,
    "id": "toilet_light",
    "name": "Toilet light",
    "room": "Toilet",
@@ -5027,6 +7117,334 @@ window.RW_FIXTURE = {
    ]
   },
   "hallway_light": {
+   "sections": [
+    {
+     "key": "sensors",
+     "title": "Sensors",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "sensors",
+       "kind": "sensors",
+       "default": [],
+       "label": "Sees someone",
+       "help": "",
+       "section": "sensors",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "distance_sensors",
+       "kind": "sensors",
+       "default": [],
+       "label": "Distance",
+       "help": "",
+       "section": "sensors",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "max_distance_m",
+       "kind": "metres",
+       "default": null,
+       "label": "Counts within",
+       "help": "Empty or 0 m: any distance.",
+       "section": "sensors",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "lights",
+     "title": "Lights",
+     "sub": "by time of day",
+     "inputs": [
+      {
+       "key": "lights",
+       "kind": "lights by time of day",
+       "default": {
+        "day": {
+         "regular": [],
+         "dimmable": []
+        },
+        "evening": {
+         "regular": [],
+         "dimmable": []
+        },
+        "night": {
+         "regular": [],
+         "dimmable": []
+        }
+       },
+       "label": "Lights",
+       "help": "",
+       "section": "lights",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "brightness",
+       "kind": "brightness by time of day",
+       "default": "house.brightness",
+       "label": "Brightness",
+       "help": "",
+       "section": "lights",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "ranges",
+     "title": "Distance ranges",
+     "sub": "other lights by how far away someone is",
+     "inputs": [
+      {
+       "key": "ranges",
+       "kind": "distance ranges",
+       "default": [],
+       "label": "Ranges",
+       "help": "None: the lights above, at any distance within the limit.",
+       "section": "ranges",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "seen",
+     "title": "When someone is seen",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "on_after_s",
+       "kind": "seconds",
+       "default": "house.on_after_s",
+       "label": "Turn on after they’ve been seen for",
+       "help": "",
+       "section": "seen",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "off_after_s",
+       "kind": "seconds",
+       "default": "house.off_after_s",
+       "label": "Turn off when nobody is seen for",
+       "help": "",
+       "section": "seen",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "by_hand",
+     "title": "A light turned off by hand",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "pause_lights",
+       "kind": "lights",
+       "default": null,
+       "label": "Lights that count",
+       "help": "Empty: its own lights.",
+       "section": "by_hand",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "silent",
+     "title": "A sensor that stops talking",
+     "sub": "",
+     "inputs": []
+    }
+   ],
+   "inputs": [
+    {
+     "key": "sensors",
+     "kind": "sensors",
+     "default": [],
+     "label": "Sees someone",
+     "help": "",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "lights",
+     "kind": "lights by time of day",
+     "default": {
+      "day": {
+       "regular": [],
+       "dimmable": []
+      },
+      "evening": {
+       "regular": [],
+       "dimmable": []
+      },
+      "night": {
+       "regular": [],
+       "dimmable": []
+      }
+     },
+     "label": "Lights",
+     "help": "",
+     "section": "lights",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "distance_sensors",
+     "kind": "sensors",
+     "default": [],
+     "label": "Distance",
+     "help": "",
+     "section": "sensors",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "max_distance_m",
+     "kind": "metres",
+     "default": null,
+     "label": "Counts within",
+     "help": "Empty or 0 m: any distance.",
+     "section": "sensors",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "ranges",
+     "kind": "distance ranges",
+     "default": [],
+     "label": "Ranges",
+     "help": "None: the lights above, at any distance within the limit.",
+     "section": "ranges",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "pause_lights",
+     "kind": "lights",
+     "default": null,
+     "label": "Lights that count",
+     "help": "Empty: its own lights.",
+     "section": "by_hand",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "on_after_s",
+     "kind": "seconds",
+     "default": "house.on_after_s",
+     "label": "Turn on after they’ve been seen for",
+     "help": "",
+     "section": "seen",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "off_after_s",
+     "kind": "seconds",
+     "default": "house.off_after_s",
+     "label": "Turn off when nobody is seen for",
+     "help": "",
+     "section": "seen",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "brightness",
+     "kind": "brightness by time of day",
+     "default": "house.brightness",
+     "label": "Brightness",
+     "help": "",
+     "section": "lights",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    }
+   ],
+   "new_inputs": [],
+   "recipe_from": {
+    "id": "motion_light",
+    "name": "Motion light",
+    "library": true
+   },
+   "chip_inputs": {
+    "motion.when/triggers/0/entity": "sensors",
+    "motion.when/triggers/1/entity": "distance_sensors",
+    "motion.presence/settings/sensors": "sensors",
+    "motion.presence/settings/lights": "lights",
+    "motion.presence/settings/distance_sensors": "distance_sensors",
+    "motion.presence/settings/max_distance_m": "max_distance_m",
+    "motion.presence/settings/ranges": "ranges",
+    "motion.presence/settings/pause_lights": "pause_lights",
+    "motion.presence/settings/on_after_s": "on_after_s",
+    "motion.presence/settings/off_after_s": "off_after_s",
+    "motion.presence/settings/brightness": "brightness"
+   },
+   "also": {},
+   "cycle": null,
+   "pw": [],
+   "switch_on": null,
    "id": "hallway_light",
    "name": "Hallway light",
    "room": "Hallway",
@@ -5305,6 +7723,334 @@ window.RW_FIXTURE = {
    ]
   },
   "wardrobe_light": {
+   "sections": [
+    {
+     "key": "sensors",
+     "title": "Sensors",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "sensors",
+       "kind": "sensors",
+       "default": [],
+       "label": "Sees someone",
+       "help": "",
+       "section": "sensors",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "distance_sensors",
+       "kind": "sensors",
+       "default": [],
+       "label": "Distance",
+       "help": "",
+       "section": "sensors",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "max_distance_m",
+       "kind": "metres",
+       "default": null,
+       "label": "Counts within",
+       "help": "Empty or 0 m: any distance.",
+       "section": "sensors",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "lights",
+     "title": "Lights",
+     "sub": "by time of day",
+     "inputs": [
+      {
+       "key": "lights",
+       "kind": "lights by time of day",
+       "default": {
+        "day": {
+         "regular": [],
+         "dimmable": []
+        },
+        "evening": {
+         "regular": [],
+         "dimmable": []
+        },
+        "night": {
+         "regular": [],
+         "dimmable": []
+        }
+       },
+       "label": "Lights",
+       "help": "",
+       "section": "lights",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "brightness",
+       "kind": "brightness by time of day",
+       "default": "house.brightness",
+       "label": "Brightness",
+       "help": "",
+       "section": "lights",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "ranges",
+     "title": "Distance ranges",
+     "sub": "other lights by how far away someone is",
+     "inputs": [
+      {
+       "key": "ranges",
+       "kind": "distance ranges",
+       "default": [],
+       "label": "Ranges",
+       "help": "None: the lights above, at any distance within the limit.",
+       "section": "ranges",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "seen",
+     "title": "When someone is seen",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "on_after_s",
+       "kind": "seconds",
+       "default": "house.on_after_s",
+       "label": "Turn on after they’ve been seen for",
+       "help": "",
+       "section": "seen",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "off_after_s",
+       "kind": "seconds",
+       "default": "house.off_after_s",
+       "label": "Turn off when nobody is seen for",
+       "help": "",
+       "section": "seen",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "by_hand",
+     "title": "A light turned off by hand",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "pause_lights",
+       "kind": "lights",
+       "default": null,
+       "label": "Lights that count",
+       "help": "Empty: its own lights.",
+       "section": "by_hand",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "silent",
+     "title": "A sensor that stops talking",
+     "sub": "",
+     "inputs": []
+    }
+   ],
+   "inputs": [
+    {
+     "key": "sensors",
+     "kind": "sensors",
+     "default": [],
+     "label": "Sees someone",
+     "help": "",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "lights",
+     "kind": "lights by time of day",
+     "default": {
+      "day": {
+       "regular": [],
+       "dimmable": []
+      },
+      "evening": {
+       "regular": [],
+       "dimmable": []
+      },
+      "night": {
+       "regular": [],
+       "dimmable": []
+      }
+     },
+     "label": "Lights",
+     "help": "",
+     "section": "lights",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "distance_sensors",
+     "kind": "sensors",
+     "default": [],
+     "label": "Distance",
+     "help": "",
+     "section": "sensors",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "max_distance_m",
+     "kind": "metres",
+     "default": null,
+     "label": "Counts within",
+     "help": "Empty or 0 m: any distance.",
+     "section": "sensors",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "ranges",
+     "kind": "distance ranges",
+     "default": [],
+     "label": "Ranges",
+     "help": "None: the lights above, at any distance within the limit.",
+     "section": "ranges",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "pause_lights",
+     "kind": "lights",
+     "default": null,
+     "label": "Lights that count",
+     "help": "Empty: its own lights.",
+     "section": "by_hand",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "on_after_s",
+     "kind": "seconds",
+     "default": "house.on_after_s",
+     "label": "Turn on after they’ve been seen for",
+     "help": "",
+     "section": "seen",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "off_after_s",
+     "kind": "seconds",
+     "default": "house.off_after_s",
+     "label": "Turn off when nobody is seen for",
+     "help": "",
+     "section": "seen",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "brightness",
+     "kind": "brightness by time of day",
+     "default": "house.brightness",
+     "label": "Brightness",
+     "help": "",
+     "section": "lights",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    }
+   ],
+   "new_inputs": [],
+   "recipe_from": {
+    "id": "motion_light",
+    "name": "Motion light",
+    "library": true
+   },
+   "chip_inputs": {
+    "motion.when/triggers/0/entity": "sensors",
+    "motion.when/triggers/1/entity": "distance_sensors",
+    "motion.presence/settings/sensors": "sensors",
+    "motion.presence/settings/lights": "lights",
+    "motion.presence/settings/distance_sensors": "distance_sensors",
+    "motion.presence/settings/max_distance_m": "max_distance_m",
+    "motion.presence/settings/ranges": "ranges",
+    "motion.presence/settings/pause_lights": "pause_lights",
+    "motion.presence/settings/on_after_s": "on_after_s",
+    "motion.presence/settings/off_after_s": "off_after_s",
+    "motion.presence/settings/brightness": "brightness"
+   },
+   "also": {},
+   "cycle": null,
+   "pw": [],
+   "switch_on": null,
    "id": "wardrobe_light",
    "name": "Wardrobe light",
    "room": "Wardrobe",
@@ -5593,6 +8339,285 @@ window.RW_FIXTURE = {
    ]
   },
   "gentle_curtains": {
+   "sections": [
+    {
+     "key": "curtains",
+     "title": "Curtains",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "covers",
+       "kind": "covers",
+       "default": [],
+       "label": "Which curtains",
+       "help": "",
+       "section": "curtains",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "moves",
+     "title": "How they move",
+     "sub": "a few short moves with pauses, along a curve",
+     "inputs": [
+      {
+       "key": "open_min",
+       "kind": "minutes",
+       "default": 20,
+       "label": "Open over",
+       "help": "",
+       "section": "moves",
+       "optional": false,
+       "placeholder": null,
+       "pair": "open_curve",
+       "least": 1,
+       "options": []
+      },
+      {
+       "key": "open_curve",
+       "kind": "curve",
+       "default": "slow_start",
+       "label": "Opening curve",
+       "help": "",
+       "section": "moves",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "close_min",
+       "kind": "minutes",
+       "default": 10,
+       "label": "Close over",
+       "help": "",
+       "section": "moves",
+       "optional": false,
+       "placeholder": null,
+       "pair": "close_curve",
+       "least": 1,
+       "options": []
+      },
+      {
+       "key": "close_curve",
+       "kind": "curve",
+       "default": "even",
+       "label": "Closing curve",
+       "help": "",
+       "section": "moves",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "every_s",
+       "kind": "number",
+       "default": 150,
+       "label": "A move every",
+       "help": "",
+       "section": "moves",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": 1,
+       "options": []
+      },
+      {
+       "key": "min_step",
+       "kind": "number",
+       "default": 5,
+       "label": "Smallest move",
+       "help": "Smaller moves are joined into the next one.",
+       "section": "moves",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "tilt_gentle",
+       "kind": "on/off",
+       "default": true,
+       "label": "Gently by tilt too",
+       "help": "A tilt asked of the gentle cover goes there gently as well.",
+       "section": "moves",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "scale",
+       "kind": "choice",
+       "default": "open_is_100",
+       "label": "Position",
+       "help": "",
+       "section": "moves",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": [
+        "open_is_100",
+        "closed_is_100"
+       ]
+      }
+     ]
+    }
+   ],
+   "inputs": [
+    {
+     "key": "covers",
+     "kind": "covers",
+     "default": [],
+     "label": "Which curtains",
+     "help": "",
+     "section": "curtains",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "open_min",
+     "kind": "minutes",
+     "default": 20,
+     "label": "Open over",
+     "help": "",
+     "section": "moves",
+     "optional": false,
+     "placeholder": null,
+     "pair": "open_curve",
+     "least": 1,
+     "options": []
+    },
+    {
+     "key": "open_curve",
+     "kind": "curve",
+     "default": "slow_start",
+     "label": "Opening curve",
+     "help": "",
+     "section": "moves",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "close_min",
+     "kind": "minutes",
+     "default": 10,
+     "label": "Close over",
+     "help": "",
+     "section": "moves",
+     "optional": false,
+     "placeholder": null,
+     "pair": "close_curve",
+     "least": 1,
+     "options": []
+    },
+    {
+     "key": "close_curve",
+     "kind": "curve",
+     "default": "even",
+     "label": "Closing curve",
+     "help": "",
+     "section": "moves",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "every_s",
+     "kind": "number",
+     "default": 150,
+     "label": "A move every",
+     "help": "",
+     "section": "moves",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": 1,
+     "options": []
+    },
+    {
+     "key": "min_step",
+     "kind": "number",
+     "default": 5,
+     "label": "Smallest move",
+     "help": "Smaller moves are joined into the next one.",
+     "section": "moves",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "tilt_gentle",
+     "kind": "on/off",
+     "default": true,
+     "label": "Gently by tilt too",
+     "help": "A tilt asked of the gentle cover goes there gently as well.",
+     "section": "moves",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "scale",
+     "kind": "choice",
+     "default": "open_is_100",
+     "label": "Position",
+     "help": "",
+     "section": "moves",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [
+      "open_is_100",
+      "closed_is_100"
+     ]
+    }
+   ],
+   "new_inputs": [],
+   "recipe_from": {
+    "id": "gentle_curtains",
+    "name": "Gentle curtains",
+    "library": true
+   },
+   "chip_inputs": {
+    "gentle.move/settings/covers": "covers",
+    "gentle.move/settings/open_min": "open_min",
+    "gentle.move/settings/open_curve": "open_curve",
+    "gentle.move/settings/close_min": "close_min",
+    "gentle.move/settings/close_curve": "close_curve",
+    "gentle.move/settings/every_s": "every_s",
+    "gentle.move/settings/min_step": "min_step",
+    "gentle.move/settings/tilt_gentle": "tilt_gentle",
+    "gentle.move/settings/scale": "scale"
+   },
+   "also": {},
+   "cycle": null,
+   "pw": [],
+   "switch_on": null,
    "id": "gentle_curtains",
    "name": "Gentle curtains",
    "room": "Living Room",
@@ -5939,6 +8964,334 @@ window.RW_FIXTURE = {
    "house_from": []
   },
   "pantry_light": {
+   "sections": [
+    {
+     "key": "sensors",
+     "title": "Sensors",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "sensors",
+       "kind": "sensors",
+       "default": [],
+       "label": "Sees someone",
+       "help": "",
+       "section": "sensors",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "distance_sensors",
+       "kind": "sensors",
+       "default": [],
+       "label": "Distance",
+       "help": "",
+       "section": "sensors",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "max_distance_m",
+       "kind": "metres",
+       "default": null,
+       "label": "Counts within",
+       "help": "Empty or 0 m: any distance.",
+       "section": "sensors",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "lights",
+     "title": "Lights",
+     "sub": "by time of day",
+     "inputs": [
+      {
+       "key": "lights",
+       "kind": "lights by time of day",
+       "default": {
+        "day": {
+         "regular": [],
+         "dimmable": []
+        },
+        "evening": {
+         "regular": [],
+         "dimmable": []
+        },
+        "night": {
+         "regular": [],
+         "dimmable": []
+        }
+       },
+       "label": "Lights",
+       "help": "",
+       "section": "lights",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "brightness",
+       "kind": "brightness by time of day",
+       "default": "house.brightness",
+       "label": "Brightness",
+       "help": "",
+       "section": "lights",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "ranges",
+     "title": "Distance ranges",
+     "sub": "other lights by how far away someone is",
+     "inputs": [
+      {
+       "key": "ranges",
+       "kind": "distance ranges",
+       "default": [],
+       "label": "Ranges",
+       "help": "None: the lights above, at any distance within the limit.",
+       "section": "ranges",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "seen",
+     "title": "When someone is seen",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "on_after_s",
+       "kind": "seconds",
+       "default": "house.on_after_s",
+       "label": "Turn on after they’ve been seen for",
+       "help": "",
+       "section": "seen",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "off_after_s",
+       "kind": "seconds",
+       "default": "house.off_after_s",
+       "label": "Turn off when nobody is seen for",
+       "help": "",
+       "section": "seen",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "by_hand",
+     "title": "A light turned off by hand",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "pause_lights",
+       "kind": "lights",
+       "default": null,
+       "label": "Lights that count",
+       "help": "Empty: its own lights.",
+       "section": "by_hand",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "silent",
+     "title": "A sensor that stops talking",
+     "sub": "",
+     "inputs": []
+    }
+   ],
+   "inputs": [
+    {
+     "key": "sensors",
+     "kind": "sensors",
+     "default": [],
+     "label": "Sees someone",
+     "help": "",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "lights",
+     "kind": "lights by time of day",
+     "default": {
+      "day": {
+       "regular": [],
+       "dimmable": []
+      },
+      "evening": {
+       "regular": [],
+       "dimmable": []
+      },
+      "night": {
+       "regular": [],
+       "dimmable": []
+      }
+     },
+     "label": "Lights",
+     "help": "",
+     "section": "lights",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "distance_sensors",
+     "kind": "sensors",
+     "default": [],
+     "label": "Distance",
+     "help": "",
+     "section": "sensors",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "max_distance_m",
+     "kind": "metres",
+     "default": null,
+     "label": "Counts within",
+     "help": "Empty or 0 m: any distance.",
+     "section": "sensors",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "ranges",
+     "kind": "distance ranges",
+     "default": [],
+     "label": "Ranges",
+     "help": "None: the lights above, at any distance within the limit.",
+     "section": "ranges",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "pause_lights",
+     "kind": "lights",
+     "default": null,
+     "label": "Lights that count",
+     "help": "Empty: its own lights.",
+     "section": "by_hand",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "on_after_s",
+     "kind": "seconds",
+     "default": "house.on_after_s",
+     "label": "Turn on after they’ve been seen for",
+     "help": "",
+     "section": "seen",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "off_after_s",
+     "kind": "seconds",
+     "default": "house.off_after_s",
+     "label": "Turn off when nobody is seen for",
+     "help": "",
+     "section": "seen",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "brightness",
+     "kind": "brightness by time of day",
+     "default": "house.brightness",
+     "label": "Brightness",
+     "help": "",
+     "section": "lights",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    }
+   ],
+   "new_inputs": [],
+   "recipe_from": {
+    "id": "motion_light",
+    "name": "Motion light",
+    "library": true
+   },
+   "chip_inputs": {
+    "motion.when/triggers/0/entity": "sensors",
+    "motion.when/triggers/1/entity": "distance_sensors",
+    "motion.presence/settings/sensors": "sensors",
+    "motion.presence/settings/lights": "lights",
+    "motion.presence/settings/distance_sensors": "distance_sensors",
+    "motion.presence/settings/max_distance_m": "max_distance_m",
+    "motion.presence/settings/ranges": "ranges",
+    "motion.presence/settings/pause_lights": "pause_lights",
+    "motion.presence/settings/on_after_s": "on_after_s",
+    "motion.presence/settings/off_after_s": "off_after_s",
+    "motion.presence/settings/brightness": "brightness"
+   },
+   "also": {},
+   "cycle": null,
+   "pw": [],
+   "switch_on": null,
    "id": "pantry_light",
    "name": "Pantry light",
    "room": "Pantry",
@@ -6217,6 +9570,270 @@ window.RW_FIXTURE = {
    ]
   },
   "silent_battery_sensors": {
+   "sections": [
+    {
+     "key": "sensors",
+     "title": "Sensors",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "entities",
+       "kind": "sensors",
+       "default": [],
+       "label": "Sensors",
+       "help": "",
+       "section": "sensors",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "when",
+       "kind": "choice",
+       "default": "unavailable",
+       "label": "Counts when it is",
+       "help": "",
+       "section": "sensors",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": [
+        "unavailable",
+        "silent"
+       ]
+      },
+      {
+       "key": "for_min",
+       "kind": "minutes",
+       "default": 120,
+       "label": "For",
+       "help": "",
+       "section": "sensors",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": 1,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "tell",
+     "title": "Tell",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "title",
+       "kind": "text",
+       "default": "Zigbee sensor stopped reporting",
+       "label": "Title",
+       "help": "",
+       "section": "tell",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "message",
+       "kind": "text",
+       "default": "{name} has been silent since {since}. Press the button on the device.",
+       "label": "Message",
+       "help": "{name} and {since} are filled in.",
+       "section": "tell",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "phone_message",
+       "kind": "text",
+       "default": "Check the disconnected sensors",
+       "label": "On a phone",
+       "help": "",
+       "section": "tell",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "notify_targets",
+       "kind": "notify targets",
+       "default": [
+        "persistent"
+       ],
+       "label": "Tell",
+       "help": "",
+       "section": "tell",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "made",
+     "title": "Made for Home Assistant",
+     "sub": "other automations and dashboards can use it",
+     "inputs": [
+      {
+       "key": "sensors_silent",
+       "kind": "on/off",
+       "default": false,
+       "label": "A sensor for “sensors silent”",
+       "help": "binary_sensor.sensors_silent: on while any of them is silent, which ones and since when.",
+       "section": "made",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    }
+   ],
+   "inputs": [
+    {
+     "key": "entities",
+     "kind": "sensors",
+     "default": [],
+     "label": "Sensors",
+     "help": "",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "when",
+     "kind": "choice",
+     "default": "unavailable",
+     "label": "Counts when it is",
+     "help": "",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [
+      "unavailable",
+      "silent"
+     ]
+    },
+    {
+     "key": "for_min",
+     "kind": "minutes",
+     "default": 120,
+     "label": "For",
+     "help": "",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": 1,
+     "options": []
+    },
+    {
+     "key": "title",
+     "kind": "text",
+     "default": "Zigbee sensor stopped reporting",
+     "label": "Title",
+     "help": "",
+     "section": "tell",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "message",
+     "kind": "text",
+     "default": "{name} has been silent since {since}. Press the button on the device.",
+     "label": "Message",
+     "help": "{name} and {since} are filled in.",
+     "section": "tell",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "phone_message",
+     "kind": "text",
+     "default": "Check the disconnected sensors",
+     "label": "On a phone",
+     "help": "",
+     "section": "tell",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "notify_targets",
+     "kind": "notify targets",
+     "default": [
+      "persistent"
+     ],
+     "label": "Tell",
+     "help": "",
+     "section": "tell",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "sensors_silent",
+     "kind": "on/off",
+     "default": false,
+     "label": "A sensor for “sensors silent”",
+     "help": "binary_sensor.sensors_silent: on while any of them is silent, which ones and since when.",
+     "section": "made",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    }
+   ],
+   "new_inputs": [],
+   "recipe_from": {
+    "id": "watchdog",
+    "name": "Sensor watchdog",
+    "library": true
+   },
+   "chip_inputs": {
+    "watchdog.when/triggers/0/entity": "entities",
+    "watchdog.when/triggers/0/to": "when",
+    "watchdog.block/settings/entities": "entities",
+    "watchdog.block/settings/when": "when",
+    "watchdog.block/settings/for_min": "for_min",
+    "watchdog.block/settings/title": "title",
+    "watchdog.block/settings/message": "message",
+    "watchdog.block/settings/phone_message": "phone_message",
+    "watchdog.block/settings/notify_targets": "notify_targets"
+   },
+   "also": {},
+   "cycle": null,
+   "pw": [],
+   "switch_on": null,
    "id": "silent_battery_sensors",
    "name": "Silent battery sensors",
    "room": "House",
@@ -6504,11 +10121,11 @@ window.RW_FIXTURE = {
      "kw_cls": "kw mk",
      "parts": [
       {
-       "text": "Sensors silent",
-       "cls": "chip"
+       "text": "binary_sensor.sensors_silent",
+       "cls": "chip fn"
       },
       {
-       "text": "as binary_sensor.sensors_silent",
+       "text": "its state and attributes, for Home Assistant",
        "cls": "w"
       }
      ],
@@ -6665,16 +10282,570 @@ window.RW_FIXTURE = {
    "house_from": []
   },
   "washing_machine": {
+   "sections": [
+    {
+     "key": "plug",
+     "title": "The plug",
+     "sub": "what Roomwise reads",
+     "inputs": [
+      {
+       "key": "power",
+       "kind": "sensor",
+       "default": null,
+       "label": "Power",
+       "help": "",
+       "section": "plug",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "energy",
+       "kind": "sensor",
+       "default": null,
+       "label": "Energy counter",
+       "help": "For kWh and cost per cycle.",
+       "section": "plug",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "price",
+       "kind": "sensor",
+       "default": null,
+       "label": "Price",
+       "help": "Empty: from Settings › Electricity tariff. The price when each kWh was used counts.",
+       "section": "plug",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "cycle_sensor",
+       "kind": "sensor",
+       "default": null,
+       "label": "Its Appliance Cycle sensor",
+       "help": "Read instead of the plug until switching on takes it over: idle, running, finished.",
+       "section": "plug",
+       "optional": true,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "own_cycle",
+       "kind": "on/off",
+       "default": true,
+       "label": "Detects its own cycle",
+       "help": "Off: it reads its Appliance Cycle sensor.",
+       "section": "plug",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "cycle",
+     "title": "The cycle",
+     "sub": "when it counts as running and finished",
+     "inputs": [
+      {
+       "key": "start_w",
+       "kind": "watts",
+       "default": 10,
+       "label": "Running above · for",
+       "help": "Standby on this plug is 1–2 W.",
+       "section": "cycle",
+       "optional": false,
+       "placeholder": null,
+       "pair": "start_min",
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "start_min",
+       "kind": "minutes",
+       "default": 2,
+       "label": "",
+       "help": "",
+       "section": "cycle",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "idle_w",
+       "kind": "watts",
+       "default": 5,
+       "label": "Finished below · for",
+       "help": "Long enough that a pause mid-wash doesn’t count.",
+       "section": "cycle",
+       "optional": false,
+       "placeholder": null,
+       "pair": "finish_min",
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "finish_min",
+       "kind": "minutes",
+       "default": 3,
+       "label": "",
+       "help": "",
+       "section": "cycle",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "finished_min",
+       "kind": "minutes",
+       "default": 60,
+       "label": "Shows “finished” for",
+       "help": "Then back to idle.",
+       "section": "cycle",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "lockout_min",
+       "kind": "minutes",
+       "default": 5,
+       "label": "Ignore a restart within",
+       "help": "Opening the door after finishing doesn’t start a new cycle.",
+       "section": "cycle",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "tell",
+     "title": "Notices",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "appliance_name",
+       "kind": "text",
+       "default": "",
+       "label": "Its name in the message",
+       "help": "",
+       "section": "tell",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "emoji",
+       "kind": "text",
+       "default": "🧺",
+       "label": "Emoji",
+       "help": "",
+       "section": "tell",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "currency",
+       "kind": "text",
+       "default": "UAH",
+       "label": "Currency",
+       "help": "",
+       "section": "tell",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "notify_targets",
+       "kind": "notify targets",
+       "default": [],
+       "label": "Send to",
+       "help": "",
+       "section": "tell",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "notify_start",
+       "kind": "on/off",
+       "default": true,
+       "label": "When it starts",
+       "help": "",
+       "section": "tell",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      },
+      {
+       "key": "notify_finish",
+       "kind": "on/off",
+       "default": true,
+       "label": "When it finishes",
+       "help": "How long it ran, energy and cost.",
+       "section": "tell",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    },
+    {
+     "key": "made",
+     "title": "Made for Home Assistant",
+     "sub": "other automations and dashboards can use it",
+     "inputs": [
+      {
+       "key": "monthly",
+       "kind": "on/off",
+       "default": false,
+       "label": "Monthly energy, by tariff zone",
+       "help": "Zones from Settings › Electricity tariff · replaces the hand-made utility meter.",
+       "section": "made",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": []
+      }
+     ]
+    }
+   ],
+   "inputs": [
+    {
+     "key": "power",
+     "kind": "sensor",
+     "default": null,
+     "label": "Power",
+     "help": "",
+     "section": "plug",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "energy",
+     "kind": "sensor",
+     "default": null,
+     "label": "Energy counter",
+     "help": "For kWh and cost per cycle.",
+     "section": "plug",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "price",
+     "kind": "sensor",
+     "default": null,
+     "label": "Price",
+     "help": "Empty: from Settings › Electricity tariff. The price when each kWh was used counts.",
+     "section": "plug",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "cycle_sensor",
+     "kind": "sensor",
+     "default": null,
+     "label": "Its Appliance Cycle sensor",
+     "help": "Read instead of the plug until switching on takes it over: idle, running, finished.",
+     "section": "plug",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "own_cycle",
+     "kind": "on/off",
+     "default": true,
+     "label": "Detects its own cycle",
+     "help": "Off: it reads its Appliance Cycle sensor.",
+     "section": "plug",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "start_w",
+     "kind": "watts",
+     "default": 10,
+     "label": "Running above · for",
+     "help": "Standby on this plug is 1–2 W.",
+     "section": "cycle",
+     "optional": false,
+     "placeholder": null,
+     "pair": "start_min",
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "start_min",
+     "kind": "minutes",
+     "default": 2,
+     "label": "",
+     "help": "",
+     "section": "cycle",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "idle_w",
+     "kind": "watts",
+     "default": 5,
+     "label": "Finished below · for",
+     "help": "Long enough that a pause mid-wash doesn’t count.",
+     "section": "cycle",
+     "optional": false,
+     "placeholder": null,
+     "pair": "finish_min",
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "finish_min",
+     "kind": "minutes",
+     "default": 3,
+     "label": "",
+     "help": "",
+     "section": "cycle",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "finished_min",
+     "kind": "minutes",
+     "default": 60,
+     "label": "Shows “finished” for",
+     "help": "Then back to idle.",
+     "section": "cycle",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "lockout_min",
+     "kind": "minutes",
+     "default": 5,
+     "label": "Ignore a restart within",
+     "help": "Opening the door after finishing doesn’t start a new cycle.",
+     "section": "cycle",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "appliance_name",
+     "kind": "text",
+     "default": "",
+     "label": "Its name in the message",
+     "help": "",
+     "section": "tell",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "emoji",
+     "kind": "text",
+     "default": "🧺",
+     "label": "Emoji",
+     "help": "",
+     "section": "tell",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "currency",
+     "kind": "text",
+     "default": "UAH",
+     "label": "Currency",
+     "help": "",
+     "section": "tell",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "notify_targets",
+     "kind": "notify targets",
+     "default": [],
+     "label": "Send to",
+     "help": "",
+     "section": "tell",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "notify_start",
+     "kind": "on/off",
+     "default": true,
+     "label": "When it starts",
+     "help": "",
+     "section": "tell",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "notify_finish",
+     "kind": "on/off",
+     "default": true,
+     "label": "When it finishes",
+     "help": "How long it ran, energy and cost.",
+     "section": "tell",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "monthly",
+     "kind": "on/off",
+     "default": false,
+     "label": "Monthly energy, by tariff zone",
+     "help": "Zones from Settings › Electricity tariff · replaces the hand-made utility meter.",
+     "section": "made",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    }
+   ],
+   "new_inputs": [],
+   "recipe_from": {
+    "id": "appliance",
+    "name": "Appliance finished",
+    "library": true
+   },
+   "chip_inputs": {
+    "appliance.cycle/settings/sensor": "cycle_sensor",
+    "appliance.cycle/settings/power": "power",
+    "appliance.cycle/settings/energy": "energy",
+    "appliance.cycle/settings/price": "price",
+    "appliance.cycle/settings/own_cycle": "own_cycle",
+    "appliance.cycle/settings/start_w": "start_w",
+    "appliance.cycle/settings/start_min": "start_min",
+    "appliance.cycle/settings/idle_w": "idle_w",
+    "appliance.cycle/settings/finish_min": "finish_min",
+    "appliance.cycle/settings/finished_min": "finished_min",
+    "appliance.cycle/settings/lockout_min": "lockout_min",
+    "appliance.cycle/settings/monthly": "monthly",
+    "appliance.cycle/settings/name": "appliance_name",
+    "appliance.cycle/settings/emoji": "emoji",
+    "appliance.cycle/settings/currency": "currency",
+    "appliance.started/action/targets": "notify_targets",
+    "appliance.finished/action/targets": "notify_targets"
+   },
+   "also": {},
+   "cycle": {
+    "state": "running",
+    "points": "0.0,97.8 3.8,15.9 20.0,14.7 22.5,84.7 27.5,90.5 32.5,81.8 37.5,91.4 42.5,83.5 47.5,89.3 52.5,82.2 57.5,91.0 62.5,81.4 67.5,88.5 72.5,83.1 77.5,90.1 82.5,85.1 85.0,20.9 95.0,21.7",
+    "idle_y": 97.8,
+    "start": "00:30 start",
+    "now": "now 01:10",
+    "idle": "dashed: 5 W idle line",
+    "aria": "Power over the cycle so far: between 4 and 2,010 W, now 1,840 W"
+   },
+   "pw": [
+    {
+     "k": "Energy so far",
+     "v": "0.42 kWh"
+    },
+    {
+     "k": "Cost so far",
+     "v": "1.81 UAH"
+    },
+    {
+     "k": "Last cycle",
+     "v": "1 h 42 min"
+    }
+   ],
+   "switch_on": {
+    "question": "Switch on Washing machine? This turns off the Appliance Cycle entry “Washing machine” and Roomwise takes over sensor.washing_machine_cycle. Same entity id, so its history, dashboards and other automations carry on. The cycle running now is picked up where it is.",
+    "foot": "Replaces the Appliance Cycle entry “Washing machine” and the old automation “Washing machine notify”"
+   },
    "id": "washing_machine",
    "name": "Washing machine",
    "room": "House",
    "on": true,
    "area_id": null,
    "recipe_id": "appliance",
-   "old": "",
+   "old": "Appliance Cycle · Washing machine",
    "overrides": {},
    "names": {
-    "sensor.washer_cycle": "Washing machine",
+    "sensor.washer_plug_power": "Washing Machine Plug Power",
+    "sensor.washer_plug_energy": "Washing Machine Plug Energy",
     "notify.phone": "Phone"
    },
    "does": [
@@ -6683,7 +10854,7 @@ window.RW_FIXTURE = {
      "cls": "chip sn"
     },
     {
-     "text": "finishes → tell",
+     "text": "starts and finishes → tell",
      "cls": "w"
     },
     {
@@ -6695,8 +10866,8 @@ window.RW_FIXTURE = {
      "cls": "w"
     }
    ],
-   "hero": "Not running",
-   "hero_sub": "Tells you when a cycle starts or finishes",
+   "hero": "Running · 38 min",
+   "hero_sub": "started 00:32 · drawing 1,840 W",
    "hero_cls": "",
    "facts": [],
    "log": [
@@ -6723,8 +10894,8 @@ window.RW_FIXTURE = {
        "cls": "w"
       },
       {
-       "text": "Washing machine",
-       "cls": "chip sn",
+       "text": "a cycle sensor",
+       "cls": "chip ph",
        "edit": {
         "id": "appliance.cycle",
         "path": "settings/sensor",
@@ -6753,6 +10924,36 @@ window.RW_FIXTURE = {
       "appliance.cycle"
      ],
      "at": ""
+    },
+    {
+     "kw": "started",
+     "kw_cls": "kw br",
+     "parts": [
+      {
+       "text": "then",
+       "cls": "w"
+      },
+      {
+       "text": "tell",
+       "cls": "w"
+      },
+      {
+       "text": "Phone",
+       "cls": "chip",
+       "edit": {
+        "id": "appliance.started",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "notify"
+       }
+      }
+     ],
+     "note": "",
+     "ind": true,
+     "ids": [
+      "appliance.started"
+     ],
+     "at": "appliance.cycle/started"
     },
     {
      "kw": "finished",
@@ -6789,11 +10990,11 @@ window.RW_FIXTURE = {
      "kw_cls": "kw mk",
      "parts": [
       {
-       "text": "Washing machine cycle",
-       "cls": "chip"
+       "text": "sensor.washing_machine_cycle",
+       "cls": "chip fn"
       },
       {
-       "text": "as sensor.washing_machine_cycle",
+       "text": "its state and attributes, for Home Assistant",
        "cls": "w"
       }
      ],
@@ -6809,11 +11010,11 @@ window.RW_FIXTURE = {
      "kw_cls": "kw mk",
      "parts": [
       {
-       "text": "Washing machine monthly {zone|lower}",
-       "cls": "chip"
+       "text": "sensor.washing_machine_monthly_{zone|slug}",
+       "cls": "chip fn"
       },
       {
-       "text": "as sensor.washing_machine_monthly_{zone|slug}",
+       "text": "its state and attributes, for Home Assistant",
        "cls": "w"
       }
      ],
@@ -6831,9 +11032,9 @@ window.RW_FIXTURE = {
      "kind": "block",
      "block": "appliance_cycle",
      "settings": {
-      "sensor": "sensor.washer_cycle",
-      "power": null,
-      "energy": null,
+      "sensor": null,
+      "power": "sensor.washer_plug_power",
+      "energy": "sensor.washer_plug_energy",
       "price": null,
       "own_cycle": true,
       "start_w": 10,
@@ -6842,12 +11043,28 @@ window.RW_FIXTURE = {
       "finish_min": 3,
       "finished_min": 60,
       "lockout_min": 5,
-      "monthly": false,
+      "monthly": true,
       "name": "Washing machine",
       "emoji": "🧺",
       "currency": "UAH"
      },
      "branches": {
+      "started": [
+       {
+        "id": "appliance.started",
+        "kind": "then",
+        "action": {
+         "kind": "notify",
+         "targets": [
+          "notify.phone"
+         ],
+         "params": {
+          "title": "{title}",
+          "message": "{message}"
+         }
+        }
+       }
+      ],
       "finished": [
        {
         "id": "appliance.finished",
@@ -6877,7 +11094,7 @@ window.RW_FIXTURE = {
       "name": "Washing machine cycle",
       "id": "sensor.washing_machine_cycle",
       "optional": true,
-      "enabled": false,
+      "enabled": true,
       "options": [
        "idle",
        "running",
@@ -6896,7 +11113,7 @@ window.RW_FIXTURE = {
       "name": "Washing machine monthly {zone|lower}",
       "id": "sensor.washing_machine_monthly_{zone|slug}",
       "optional": true,
-      "enabled": false,
+      "enabled": true,
       "each": "zone",
       "device_class": "energy",
       "unit": "kWh",
@@ -6906,10 +11123,10 @@ window.RW_FIXTURE = {
    ],
    "recipe_note": "Made from the Appliance finished recipe. Change a step and this becomes your own copy; the recipe and other automations made from it don’t change.",
    "form": {
-    "power": null,
-    "energy": null,
+    "power": "sensor.washer_plug_power",
+    "energy": "sensor.washer_plug_energy",
     "price": null,
-    "cycle_sensor": "sensor.washer_cycle",
+    "cycle_sensor": null,
     "own_cycle": true,
     "start_w": 10,
     "start_min": 2,
@@ -6923,9 +11140,9 @@ window.RW_FIXTURE = {
     "notify_targets": [
      "notify.phone"
     ],
-    "notify_start": false,
+    "notify_start": true,
     "notify_finish": true,
-    "monthly": false
+    "monthly": true
    },
    "fields": [
     {
@@ -7037,7 +11254,41 @@ window.RW_FIXTURE = {
      "house_key": null
     }
    ],
-   "made_for_ha": [],
+   "made_for_ha": [
+    {
+     "key": "cycle",
+     "name": "Washing machine cycle",
+     "id": "sensor.washing_machine_cycle",
+     "state": "running",
+     "sub": "sensor",
+     "optional": true,
+     "enabled": true,
+     "kinds": "idle · running · finished, with started, finished, energy and cost",
+     "unit": null
+    },
+    {
+     "key": "monthly_day",
+     "name": "Washing machine monthly day",
+     "id": "sensor.washing_machine_monthly_day",
+     "state": "14.2",
+     "sub": "sensor",
+     "optional": true,
+     "enabled": true,
+     "kinds": "sensor",
+     "unit": "kWh"
+    },
+    {
+     "key": "monthly_night",
+     "name": "Washing machine monthly night",
+     "id": "sensor.washing_machine_monthly_night",
+     "state": "6.8",
+     "sub": "sensor",
+     "optional": true,
+     "enabled": true,
+     "kinds": "sensor",
+     "unit": "kWh"
+    }
+   ],
    "house_from": []
   }
  },
@@ -10907,6 +15158,16 @@ window.RW_FIXTURE = {
      "entity_id": "sensor.washer_cycle",
      "name": "Washing machine",
      "area": null
+    },
+    {
+     "entity_id": "sensor.washer_plug_energy",
+     "name": "Washing Machine Plug Energy",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.washer_plug_power",
+     "name": "Washing Machine Plug Power",
+     "area": null
     }
    ],
    "areas": [
@@ -10989,6 +15250,16 @@ window.RW_FIXTURE = {
     {
      "entity_id": "sensor.washer_cycle",
      "name": "Washing machine",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.washer_plug_energy",
+     "name": "Washing Machine Plug Energy",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.washer_plug_power",
+     "name": "Washing Machine Plug Power",
      "area": null
     }
    ],
@@ -11352,6 +15623,16 @@ window.RW_FIXTURE = {
      "entity_id": "sensor.washer_cycle",
      "name": "Washing machine",
      "area": null
+    },
+    {
+     "entity_id": "sensor.washer_plug_energy",
+     "name": "Washing Machine Plug Energy",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.washer_plug_power",
+     "name": "Washing Machine Plug Power",
+     "area": null
     }
    ],
    "areas": [
@@ -11435,6 +15716,16 @@ window.RW_FIXTURE = {
      "entity_id": "sensor.washer_cycle",
      "name": "Washing machine",
      "area": null
+    },
+    {
+     "entity_id": "sensor.washer_plug_energy",
+     "name": "Washing Machine Plug Energy",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.washer_plug_power",
+     "name": "Washing Machine Plug Power",
+     "area": null
     }
    ],
    "areas": [
@@ -11517,6 +15808,16 @@ window.RW_FIXTURE = {
     {
      "entity_id": "sensor.washer_cycle",
      "name": "Washing machine",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.washer_plug_energy",
+     "name": "Washing Machine Plug Energy",
+     "area": null
+    },
+    {
+     "entity_id": "sensor.washer_plug_power",
+     "name": "Washing Machine Plug Power",
      "area": null
     }
    ],

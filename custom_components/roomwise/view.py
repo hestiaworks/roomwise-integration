@@ -27,6 +27,7 @@ from .blocks.humidity import LOOK_BACK_S, margin_of, samples_of
 from .blocks.pause import hhmm
 from .blocks.presence import _all_lights
 from .house import HouseSettings, own_keys
+from .importer import switch_on_words
 from .gentle.block import covers_of
 from .model import Automation, lanes, row_to_dict
 from .recipes import kinds_buttons
@@ -280,8 +281,10 @@ def _gentle(out, co, a, row, mem, run, ctx, now, form, live) -> None:
 
 
 def _appliance(out, co, a, row, mem, run, ctx, now, form, live) -> None:
-    if out["live"].startswith("Running since"):
+    if out["live"].startswith(("Running since", "Running ·")):
         out.update(running=True, state=f"{out['live']} · {out['live_sub']}", word=_first_lower(out["live"]))
+    if live.get("cycle") is not None:
+        out["extra"] = {"cycle": live["cycle"], "pw": live.get("pw", ())}
 
 
 _NO_READING = blocks.base.Reading("unknown")
@@ -374,6 +377,8 @@ def _card(co, a: Automation, rows, run, ctx, now: datetime, entries=None) -> tup
     line = _line(a, form, rows, names)
     ran, today_n = _last_ran(co, a, now, ctx.tz, entries)
     card = {**_bare_card(a), "line": line}
+    if (words := _switch_on(co, a)) is not None:
+        card["switch_on"] = words
     live: dict[str, Any] = {"running": False, "held": False, "state": None, "word": None, "dot": "on", "extra": {}}
     if a.enabled:
         live = _live_of(co, a, rows, run, ctx, now, form)
@@ -734,6 +739,94 @@ def _form_names(form: Any, names: Mapping[str, str]) -> dict[str, str]:
     return out
 
 
+# --- one automation's Settings from its recipe, Washing machine · Now ------------------------
+
+def _switch_on(co, a: Automation) -> dict | None:
+    """The switch-on question of one replacing an Appliance Cycle entry (its cycle sensor's id, as made)."""
+    if not any(r.kind == "appliance_cycle" for r in a.replaces):
+        return None
+    cycle = next((h["id"] for h in _made(co, a.id) if h.get("key") == "cycle"), None)
+    return switch_on_words(a, cycle)
+
+
+def _input_dict(i) -> dict:
+    from dataclasses import asdict
+    return {**asdict(i), "options": list(i.options)}
+
+
+def _recipe_parts(co, a: Automation) -> dict:
+    """The form's sections and inputs as the recipe file lays them out, which inputs came since the
+    automation was last saved, where the recipe came from, and which input fills each chip."""
+    out: dict[str, Any] = {"sections": [], "inputs": [], "new_inputs": [], "recipe_from": None, "chip_inputs": {}}
+    r = recipes.RECIPES.get(a.recipe.id).file if a.recipe is not None and a.recipe.id in recipes.RECIPES else None
+    if r is None:
+        return out
+    from .recipes.compile import blanks
+    from .recipes.fileformat import form_sections
+
+    keys = [i.key for i in r.inputs]
+    out["sections"] = [{"key": sec.key, "title": sec.title, "sub": sec.sub, "inputs": [_input_dict(i) for i in inputs]}
+                       for sec, inputs in form_sections(r)]
+    out["inputs"] = [_input_dict(i) for i in r.inputs]
+    seen = (getattr(co.config, "new_inputs", None) or {}).get(a.id, ())
+    out["new_inputs"] = [k for k in keys if k in seen]
+    out["recipe_from"] = {"id": r.id, "name": r.name,
+                          "library": r.from_ is not None or recipes.LIBRARY.get(r.id) is r}
+    out["chip_inputs"] = {f"{rid}/{path}": key for rid, paths in blanks(r).items() for path, key in paths.items()}
+    return out
+
+
+def _flat(v: Any) -> set[str]:
+    if isinstance(v, str):
+        return {v}
+    if isinstance(v, Mapping):
+        return set().union(*(_flat(x) for x in v.values())) if v else set()
+    if isinstance(v, (list, tuple)):
+        return set().union(*(_flat(x) for x in v)) if v else set()
+    return set()
+
+
+def _also(co, a: Automation, form: Mapping) -> dict[str, str]:
+    """A motion sensor this automation reads that another one also uses: what that one does with it."""
+    if a.recipe is None or a.recipe.id not in recipes.RECIPES or recipes.RECIPES[a.recipe.id].file is None:
+        return {}
+    mine = {form.get(i.key) for i in recipes.RECIPES[a.recipe.id].file.inputs if i.kind == "motion sensor"}
+    out: dict[str, str] = {}
+    for other in co.config.automations.values():
+        if other.id == a.id or other.recipe is None:
+            continue
+        used = _flat(dict(other.recipe.form))
+        for e in sorted(x for x in mine if isinstance(x, str) and x in used):
+            if e in out:
+                continue
+            room = co.area_name(other)
+            does = (f"lights the {room.lower()}" if other.recipe.id == "motion_light" and room != "House"
+                    else f"runs “{other.name}”")
+            out[e] = f"it also {does}, in its own automation"
+    return out
+
+
+def _power_chart(cycle: Mapping, now: datetime, tz) -> dict | None:
+    """The cycle's power since it started, in the chart's 0–100 box: the line, the dashed idle line."""
+    pts = [(datetime.fromisoformat(t), float(w)) for t, w in cycle.get("power") or () if w is not None]
+    if not pts:
+        return None
+    t0, idle = pts[0][0], float(cycle.get("idle_w") or 0)
+    span = max((now - t0).total_seconds(), 60.0)
+    top = max([w for _, w in pts] + [idle, 1.0]) * 1.08
+    y = lambda w: round(98 - w / top * 90, 1)  # noqa: E731
+    line = " ".join(f"{round((t - t0).total_seconds() / span * 100, 1)},{y(w)}" for t, w in pts)
+    ws = [w for _, w in pts]
+    num = lambda w: f"{w:,.0f}"  # noqa: E731
+    return {"state": cycle.get("state"), "points": line, "idle_y": y(idle),
+            "start": f"{hhmm_tz(t0, tz)} start", "now": f"now {hhmm_tz(now, tz)}", "idle": f"dashed: {_g(idle)} W idle line",
+            "aria": f"Power over the cycle so far: between {num(min(ws))} and {num(max(ws))} W, now {num(ws[-1])} W"}
+
+
+def hhmm_tz(t: datetime, tz) -> str:
+    return t.astimezone(tz).strftime("%H:%M")
+
+
 def automation_detail(co, automation_id: str, now: datetime) -> dict:
     """One automation's screens: its sentence, what it is doing, its Steps and its form. Raises
     KeyError for an unknown id."""
@@ -770,7 +863,12 @@ def automation_detail(co, automation_id: str, now: datetime) -> dict:
         gone = max(0, min(total, total - left))
         cdown = {"total_min": total, "left_min": left, "gone_min": gone, "pct": round(gone / total * 100, 1),
                  "aria": f"{_g(gone)} of {_g(total)} minutes gone"}
+    cycle = _power_chart(extra["cycle"], now, ctx.tz) if extra.get("cycle") else None
+    if extra.get("cycle") and cycle is None:
+        cycle = {"state": extra["cycle"].get("state")}
     return {
+        **_recipe_parts(co, a), "also": _also(co, a, form), "cycle": cycle,
+        "pw": [{"k": k, "v": v} for k, v in extra.get("pw", ())], "switch_on": _switch_on(co, a),
         "id": a.id, "name": a.name, "room": co.area_name(a), "on": a.enabled, "area_id": a.area_id,
         "recipe_id": a.recipe.id if a.recipe is not None else None, "old": a.replaces[0].name if a.replaces else "",
         "overrides": {k: v.to_dict() if hasattr(v, "to_dict") else v for k, v in a.overrides.items()},

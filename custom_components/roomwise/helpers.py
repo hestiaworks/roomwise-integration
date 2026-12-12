@@ -45,6 +45,7 @@ _LOGGER = logging.getLogger(__name__)
 
 HOUSE_NAME = "Roomwise"  # the house-level helpers' device
 _DOMAIN_WORDS = {"sensor": "sensor", "binary_sensor": "binary sensor"}
+_ATTR_WORDS = {"started_at": "started", "finished_at": "finished", "energy_kwh": "energy", "cost": "cost"}
 
 
 @dataclass
@@ -239,6 +240,19 @@ class HelperHub:
         if (dev := devices.async_get_device({(DOMAIN, automation_id)})) is not None:
             devices.async_remove_device(dev.id)
 
+    def _kinds(self, aid: str, key: str, spec: HelperSpec) -> str:
+        """Its states and attributes in words, as Washing machine · Now says them: "idle · running ·
+        finished, with started, finished, energy and cost"."""
+        words = " · ".join(spec.options) if spec.options else _DOMAIN_WORDS[spec.domain]
+        try:
+            v = self.value(aid, key) if spec.enabled else None
+        except Exception:  # noqa: BLE001 - only words
+            v = None
+        attrs = [_ATTR_WORDS.get(k, k.replace("_", " ")) for k in (v.attrs if v is not None else {}) if k != "last_reset"]
+        if attrs:
+            words += ", with " + (attrs[0] if len(attrs) == 1 else ", ".join(attrs[:-1]) + " and " + attrs[-1])
+        return words
+
     def made(self, automation_id: str | None = None) -> list[dict[str, Any]]:
         """The helpers as the page lists them: all ("Made by Roomwise"), or one automation's."""
         out: list[dict[str, Any]] = []
@@ -251,7 +265,8 @@ class HelperHub:
             a = self.co.config.automations.get(aid)
             if automation_id is not None:
                 out.append({"key": key, "name": spec.name, "id": eid or spec.entity_id, "state": shown,
-                            "sub": _DOMAIN_WORDS[spec.domain], "optional": spec.optional, "enabled": spec.enabled})
+                            "sub": _DOMAIN_WORDS[spec.domain], "optional": spec.optional, "enabled": spec.enabled,
+                            "kinds": self._kinds(aid, key, spec), "unit": spec.unit})
                 continue
             if not spec.enabled:
                 continue

@@ -631,6 +631,33 @@ button.kw{width:100%;padding:0;border:0;cursor:pointer}
  .lib{grid-template-columns:minmax(0,1fr)}
  .lib .acts{grid-row:auto;grid-column:1}
 }
+/* 0.2: helpers — Made for Home Assistant, the washing machine's cycle */
+.kw.mk{background:var(--raised);color:var(--c-fan);box-shadow:inset 3px 0 0 var(--c-fan)}
+.ent{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) auto;align-items:center;gap:8px 16px;padding:12px 20px}
+.ent .nm{font:600 14px/1.3 Barlow;min-width:0}
+.ent .nm small{display:block;font:400 12px/1.4 Barlow;color:var(--muted);margin-top:2px}
+.ent .st{font:500 14px/1.3 Barlow;text-align:right}
+.ent .st small{display:block;font:400 12px/1.4 Barlow;color:var(--muted)}
+.ent.head{padding:8px 20px;font:600 11px/1 Barlow;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.idbox{display:flex;align-items:center;gap:0;border:1px solid var(--line);border-radius:2px;background:var(--canvas);height:36px;min-width:0}
+.idbox span{padding:0 0 0 10px;font:400 13px/1 'Roboto Mono',monospace;color:var(--muted);white-space:nowrap}
+.idbox input{flex:1;min-width:0;height:34px;border:0;background:transparent;color:var(--ink);font:400 13px/1 'Roboto Mono',monospace;padding:0 10px 0 0}
+.pw{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line)}
+.pw > div{background:var(--surface);padding:12px 20px;display:flex;flex-direction:column;gap:4px}
+.pw .k{font:400 12px/1.3 Barlow;color:var(--muted)}
+.pw .v{font:600 18px/1.2 Barlow}
+.cyc{display:flex;align-items:center;gap:0;padding:4px 20px 16px}
+.cyc span{flex:1;text-align:center;padding:8px 4px;font:600 12px/1 Barlow;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line);background:var(--canvas)}
+.cyc span + span{border-left:0}
+.cyc span.on{background:var(--c-fan);border-color:var(--c-fan);color:var(--on-accent)}
+.pwc{padding:4px 20px 16px}
+.pwc svg{display:block;width:100%;height:90px}
+.pwx{display:flex;justify-content:space-between;font:400 12px/1 Barlow;color:var(--muted);padding:6px 0 0}
+@container page (max-width:640px){
+ .ent{grid-template-columns:minmax(0,1fr) auto}
+ .ent .mono,.ent.head span:nth-child(2),.ent.head span:nth-child(3){display:none}
+ .pw{grid-template-columns:minmax(0,1fr)}
+}
 /* 0.2: the File tab's editor */
 .ed{display:grid;grid-template-columns:44px minmax(0,1fr);background:var(--canvas);font:400 13px/1.7 'Roboto Mono',monospace;overflow-x:auto}
 .ed .gut{padding:12px 0;text-align:right;color:var(--disabled);border-right:1px solid var(--line);user-select:none}
@@ -1054,6 +1081,43 @@ const yamlLine = (line) => {
   return out + esc(code.slice(last)) + (note ? `<span class="c">${esc(note)}</span>` : "");
 };
 
+// 0.1's own forms: the inputs each draws itself. Any other input of the recipe (one added since,
+// or a hand-made one) is drawn under them, in its section, by its kind.
+const BESPOKE_KEYS = {
+  staircase: ["bottom", "top", "bottom_distance", "max_m", "window_s", "lights", "evening_pct", "night_pct", "off_after_s",
+    "one_end_s", "down_lights", "down_evening_pct", "down_night_pct", "down_for_s", "keep_on_while"],
+  fan: ["fan", "humidity", "light", "by_hand", "auto_rise_by", "auto_within_s", "auto_level", "margin", "after_s", "max_s",
+    "handover_by", "handover_within_s", "start_event", "on_light_back"],
+  gentle_curtains: ["covers", "open_min", "open_curve", "close_min", "close_curve", "every_s", "min_step", "tilt_gentle", "scale"],
+  wall_switch: ["devices", "buttons", "steps", "start_low", "lights"],
+  motion_light: ["sensors", "lights", "distance_sensors", "max_distance_m", "ranges", "pause_lights", "on_after_s", "off_after_s", "brightness"],
+};
+// A setting's kind → the picker's role (an entity), or the chips' role, class and add button (a list).
+const ENTITY_KINDS = { "motion sensor": "presence", sensor: "sensor", light: "light", fan: "fan", switch: "plug", plug: "plug", entity: "sensor" };
+const LIST_KINDS = { lights: ["light", "lt", "+ light"], sensors: ["sensor", "sn", "+ sensor"], entities: ["sensor", "", "+ add"],
+  "notify targets": ["notify", "", "+ who"], meters: ["select", "", "+ meter"] };
+const roleOf = (i) => {
+  if (i.kind === "entities") return /select/.test(i.key) ? "select" : "sensor";
+  const r = ENTITY_KINDS[i.kind] || (LIST_KINDS[i.kind] || [])[0];
+  if (r !== "sensor") return r;
+  return /power/.test(i.key) ? "power" : /voltage/.test(i.key) ? "voltage" : /distance/.test(i.key) ? "distance" : /humid/.test(i.key) ? "humidity" : "sensor";
+};
+// Inputs a form leaves to the page's own flows: the appliance's cycle sensor and "detects its own
+// cycle" are set by switching it on (Roomwise takes the Appliance Cycle entry's sensor over).
+const HIDDEN_INPUTS = { appliance: (f) => ["own_cycle", ...(f.own_cycle !== false ? ["cycle_sensor"] : [])] };
+// A chip's unit → the kind of the setting "Make it a setting" makes of it.
+const UNIT_KINDS = { m: "metres", s: "seconds", min: "minutes", h: "hours", "%": "percent", W: "watts" };
+const human = (key) => { const t = String(key).replace(/_/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
+const lowerFirst = (t) => (t ? t.charAt(0).toLowerCase() + t.slice(1) : t);
+/** A new setting's key from its label: "Top sensor counts within" → top_sensor_counts_within, never one taken. */
+const keyFrom = (label, inputs) => {
+  const base = String(label || "setting").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 32).replace(/_+$/, "") || "setting";
+  const taken = new Set((inputs || []).map((i) => i.key));
+  let k = /^[a-z]/.test(base) ? base : `s_${base}`;
+  for (let n = 2; taken.has(k); n++) k = `${base}_${n}`;
+  return k;
+};
+
 // The File tab's editor: a check this long after the last key; Home Assistant's code editor when it
 // is there (the card helpers bring it; waited for at most 2 s), else a textarea over the coloured text.
 const CHECK_AFTER_MS = 300;
@@ -1379,6 +1443,10 @@ class RoomwisePage extends HTMLElement {
 
   _input(e) {
     const el = e.target;
+    if (el?.dataset?.hname !== undefined) { if (e.type === "change") this._renameName(el.dataset.hname, el.value); return; }
+    if (el?.dataset?.hid !== undefined) { if (e.type === "change") this._renameId(el.dataset.hid, el.value.trim()); return; }
+    if (el?.dataset?.mk && this._mk) { this._mk[el.dataset.mk] = el.value; return; }
+    if (el?.dataset?.mkset !== undefined && this._mk) { if (e.type === "change") { this._mk.setting = el.checked; this._render(); } return; }
     if (el?.dataset?.redit !== undefined && el.tagName === "TEXTAREA") { if (e.type === "input") this._edInput(el.value); return; }
     if (el?.dataset?.pickq !== undefined) { if (this._pick) { this._pick.q = el.value; this._render(); } return; }
     if (el?.dataset?.rname !== undefined) { if (this._rec.add) this._rec.add.name = el.value; return; }
@@ -1581,6 +1649,7 @@ class RoomwisePage extends HTMLElement {
     }
     this._watchMore();
     this._edMount();
+    this._placePops();
   }
 
   /** Activity: when the end of the shown days scrolls into sight, two more days show. */
@@ -1724,6 +1793,11 @@ class RoomwisePage extends HTMLElement {
   _confirm(c) {
     // Old and new never both act: switching on turns the old one off in the same step; switching
     // off offers to turn it back on (or to leave both off).
+    if (this._s.ask.mode === "on" && c.switch_on) {
+      // an Appliance Cycle entry: the canvas's question, its entity id in mono
+      const q = esc(c.switch_on.question).replace(/^(.+?\?)/, "<b>$1</b>").replace(/\b((?:binary_)?sensor\.[a-z0-9_]+)/g, '<span class="mono" style="color:var(--ink)">$1</span>');
+      return `<div class="confirm-row" role="alertdialog" aria-label="Switch on"><span class="grow">${q}</span><button type="button" class="btn sm quiet" data-act="ask-no">Cancel</button><button type="button" class="btn sm primary" data-act="ask-yes">Switch on</button></div>`;
+    }
     if (this._s.ask.mode === "on") {
       return `<div class="confirm-row" role="alertdialog" aria-label="Switch on"><span class="grow"><b>Switch on ${esc(c.name)}?</b> The old automation “${esc(c.old)}” does the same job. It is turned off in the same step, so the two never run together.</span><button type="button" class="btn sm quiet" data-act="ask-no">Cancel</button><button type="button" class="btn sm primary" data-act="ask-yes">Switch on, turn the old one off</button></div>`;
     }
@@ -1811,7 +1885,8 @@ class RoomwisePage extends HTMLElement {
 
   _aNow(d) {
     const does = `<section><div class="sl">What it does</div><div class="band"><div class="does" style="padding:14px 20px"><div class="say ro">${partsHtml(d.does)}</div></div></div></section>`;
-    let now = `<div class="hero"><b class="${esc(d.hero_cls)}">${esc(d.hero)}</b><span class="small">${esc(d.hero_sub)}</span></div>`;
+    let now = `<div class="hero"><b class="${esc(d.hero_cls)}"${d.cycle?.state === "running" ? ' style="color:var(--c-fan)"' : ""}>${esc(d.hero)}</b><span class="small">${esc(d.hero_sub)}</span></div>`;
+    if (d.cycle) now += this._cycleHtml(d);
     if (d.chart) now += this._humidityChart(d.chart);
     if (d.trip) now += this._lastTrip(d.trip) + this._tripDots(d.trip, "Today’s trips, seconds between the sensors. Orange: up. Blue: down.");
     if (d.cdown) now += `<div style="padding:0 20px 14px"><div class="meter" role="img" aria-label="${esc(d.cdown.aria)}"><div style="width:${Number(d.cdown.pct) || 0}%;background:var(--c-fan)"></div></div></div>`;
@@ -1819,7 +1894,9 @@ class RoomwisePage extends HTMLElement {
     const log = (d.log || []).length
       ? d.log.map((e) => `<div class="row log"><span class="time">${esc(e.t)}</span><div class="grow"><div>${esc(e.what)}</div><div class="sub">${esc(e.why)}</div></div></div>`).join("")
       : `<div class="quiet-line">Nothing in the last 14 days.</div>`;
-    return `<main>${does}<section><div class="sl">Now</div><div class="band">${now}</div></section><section><div class="sl">Its activity</div><div class="band">${log}</div></section></main>`;
+    const ask = this._s.ask?.id === d.id ? this._confirm({ id: d.id, name: d.name, old: d.old, switch_on: d.switch_on }) : "";
+    const foot = d.switch_on ? `<div class="replaces">${esc(d.switch_on.foot)}${d.on ? "" : ` · <button type="button" class="lnk" ${this._on(() => this._set({ ask: { id: d.id, mode: "on" } }))}>Switch on</button>`}</div>` : "";
+    return `<main>${ask}${does}<section><div class="sl">Now</div><div class="band">${now}</div></section>${this._madeBand(d)}<section><div class="sl">Its activity</div><div class="band">${log}</div></section>${foot}</main>`;
   }
 
   /** The bath fan's last 35 minutes: the humidity, the level from before, where it goes off. */
@@ -1900,7 +1977,9 @@ class RoomwisePage extends HTMLElement {
       return `${periods.form}<section><div class="sl">Steps <span class="est">— what it does</span></div><div class="band"><div class="does" style="padding:14px 20px"><div class="say ro">${partsHtml(d.does)}</div></div><div class="row"><div class="grow small">${periods.line}</div><button type="button" class="btn sm" data-act="go" data-v="${esc(hashOf({ aid: d.id, part: "Steps" }))}">Steps</button></div></div></section>${this._replaces([], { detail: d })}`;
     };
     const form = (d.recipe_id && this._recipeForm(d.recipe_id, { detail: d })) || own();
-    return `<main>${this._nameSection({ room: true })}${form}${this._deleteSection(d)}</main>`;
+    const helpers = (d.made_for_ha || []).some((h) => h.enabled)
+      ? `<div class="replaces">Deleting this automation removes its sensors from Home Assistant; you’re asked first and shown where they’re used.</div>` : "";
+    return `<main>${this._nameSection({ room: true })}${form}${this._recipeFoot(d)}${helpers}${this._deleteSection(d)}</main>`;
   }
 
   /** The foot of every automation's Settings: Delete, asked first in a confirm-row. */
@@ -1909,18 +1988,26 @@ class RoomwisePage extends HTMLElement {
     const busy = this._s.busy === d.id ? " disabled" : "";
     const back = d.on && d.old ? `<button type="button" class="btn sm"${busy} ${this._on(() => this._switch(d.id, false, true).then(() => this._loadDetail()))}>Switch off, turn the old one on</button>` : "";
     const again = d.old && d.can_import ? `<button type="button" class="btn sm"${busy} ${this._on(() => this._delete(d, true))}>Delete, import the old one again</button>` : "";
+    const used = this._delAsk;
+    if (used) {
+      return `<section><div class="band"><div class="confirm-row" role="alertdialog" aria-label="Delete"><span class="grow">${esc(used.confirm).replace(/^(.+?\?)/, "<b>$1</b>")}${
+        (used.used || []).length ? ` Used in ${esc(used.used.join(", "))}.` : " Nothing else in Home Assistant uses them."}</span><button type="button" class="btn sm quiet" ${this._on(() => { this._delAsk = null; this._confirmDel = false; this._render(); })}>Cancel</button><button type="button" class="btn sm primary"${busy} ${this._on(() => this._delete(d, used.again, true))}>Delete</button></div></div></section>`;
+    }
     const confirm = ask ? `<div class="confirm-row" role="alertdialog" aria-label="Delete"><span class="grow"><b>Delete ${esc(d.name)}?</b> It is switched off first; the old automation stays as it is.${
       d.on && d.old ? ` To run “${esc(d.old)}” again, switch this off with “turn the old one on” first.` : ""}</span><button type="button" class="btn sm quiet" ${this._on(() => { this._confirmDel = false; this._render(); })}>Cancel</button>${back}${again}<button type="button" class="btn sm primary"${busy} ${this._on(() => this._delete(d, false))}>Delete</button></div>` : "";
     return `<section><div class="band"><div class="row"><div class="grow small">Deleting it can’t be undone.</div><button type="button" class="btn sm" aria-expanded="${!!ask}" ${this._on(() => { this._confirmDel = !ask; this._render(); })}>Delete automation</button></div>${confirm}</div></section>`;
   }
 
   /** automation/delete; with `again`, the old automation it came from is imported again (switched off). */
-  async _delete(d, again) {
+  async _delete(d, again, confirm = false) {
     this._s.busy = d.id;
     this._render();
-    const res = await this._ws({ type: "roomwise/automation/delete", automation_id: d.id, import_again: again });
+    const res = await this._ws({ type: "roomwise/automation/delete", automation_id: d.id, import_again: again, ...(confirm ? { confirm: true } : {}) });
     this._s.busy = null;
     if (!res) { this._render(); return; }  // refused: its words are in the notice
+    // one that makes helpers asks first, and says where they are used
+    if (res.confirm) { this._delAsk = { ...res, again }; this._render(); return; }
+    this._delAsk = null;
     this._confirmDel = false;
     this._draft = null;
     this._editFor = null;
@@ -1943,8 +2030,13 @@ class RoomwisePage extends HTMLElement {
   _stepsScreen(d) {
     if (!this._draft || !Array.isArray(this._draft.rows) || !this._stepsDraft()) return "<main></main>";
     const steps = this._stepsNow(d);
-    const banner = d && d.recipe_id ? `<div class="confirm-row" style="box-shadow:none;border:1px solid var(--line)"><span class="grow">${esc(d.recipe_note)}</span></div>` : "";
-    const name = d ? "" : this._nameSection();
+    const name = d && d.recipe_id ? d.recipe_from?.name || this._recipeName(d.recipe_id) : "";
+    const banner = d && d.recipe_id ? `<div class="confirm-row" style="box-shadow:none;border:1px solid var(--line)"><span class="grow">Made from the <b>${esc(name)}</b> recipe. Click any chip to change it here, or to make it a setting of the recipe.</span></div>` : "";
+    const makes = steps.some((st) => st.kw === "MAKES");
+    const cycle = (d?.made_for_ha || []).find((h) => h.key === "cycle" && h.enabled);
+    const foot = d && d.recipe_id ? `<div class="replaces">Every chip offers the same two choices: change it here only (your own copy, as today), or make it a setting of the recipe so the form shows it.</div>`
+      : cycle ? `<div class="replaces">Your own automations can use the cycle too: a WHEN step can watch <span class="mono">${esc(cycle.id)}</span> like any other sensor, e.g. “finished → turn the bathroom light red”.</div>` : "";
+    const nameRow = d ? "" : this._nameSection();
     const top = this._rowErrors?.[""] ? `<div class="blkset" role="alert" style="grid-column:auto">${ferrHtml(this._rowErrors[""])}</div>` : "";
     const blockOf = (st) => (st.at ? st.at.split("/")[0] : st.kw === "BLOCK" ? st.ids[0] : null);
     let rows = "";
@@ -1959,7 +2051,7 @@ class RoomwisePage extends HTMLElement {
     };
     const items = this._addMore ? [...ADD_MENU.filter((x) => x[2] !== "more"), ...ADD_MORE] : ADD_MENU;
     const menu = this._addOpen ? `<div class="addmenu" role="menu" aria-label="Add a step">${items.map(item).join("")}</div>` : "";
-    return `<main>${banner}${name}<section><div class="sl">Steps <span class="est">— when this happens, if that holds, then do this</span></div><div class="rws">${top}${rows}<div class="rwadd"><button type="button" class="btn sm" ${this._on(() => { this._addOpen = !this._addOpen; this._addMore = false; this._render(); })}>+ Add a step</button><span class="small">drag ⋮⋮ to reorder</span></div>${menu}</div></section></main>`;
+    return `<main>${banner}${nameRow}<section><div class="sl">Steps <span class="est">— when this happens, if that holds, then do this</span></div><div class="rws">${top}${rows}<div class="rwadd"><button type="button" class="btn sm" ${this._on(() => { this._addOpen = !this._addOpen; this._addMore = false; this._render(); })}>+ Add a step</button><span class="small">${makes ? "blocks that can make something list it under “MAKES”" : "drag ⋮⋮ to reorder"}</span></div>${menu}</div></section>${foot}</main>`;
   }
 
   /** One row: grip, keyword, words and chips, ↑ ↓ ✕, the block's note, an open chip's editor, its problem. */
@@ -1967,9 +2059,17 @@ class RoomwisePage extends HTMLElement {
     const key = st.ids.join("+");
     const units = steps.filter((x) => x.at === st.at);
     const k = units.indexOf(st);
-    const parts = (st.parts || []).map((p) => (String(p.cls).startsWith("chip")
-      ? `<button type="button" class="${esc(p.cls)}"${p.edit ? ` ${this._on(() => this._openChip(st, p))}` : ""}>${esc(p.text)}</button>`
-      : `<span class="${esc(p.cls)}">${esc(p.text)}</span>`)).join("");
+    // on a recipe's automation a sensor or number chip opens its popover: change it here, or make it a setting
+    const d = this._details[this._s.route.aid];
+    const pops = !!d?.recipe_id && this._s.route.aid != null;
+    const parts = (st.parts || []).map((p, i) => {
+      if (!String(p.cls).startsWith("chip")) return `<span class="${esc(p.cls)}">${esc(p.text)}</span>`;
+      if (pops && p.edit && (p.edit.kind === "entity" || p.edit.kind === "number")) {
+        const open = this._mk?.key === `${key}|${i}`;
+        return `<span class="anchor"><button type="button" class="${esc(p.cls)}${open ? " sel" : ""}" aria-expanded="${open}" ${this._on(() => this._mkOpen(st, p, i))}>${esc(p.text)}</button>${open ? this._mkPop(d, p) : ""}</span>`;
+      }
+      return `<button type="button" class="${esc(p.cls)}"${p.edit ? ` ${this._on(() => this._openChip(st, p))}` : ""}>${esc(p.text)}</button>`;
+    }).join("");
     const ib = (label, sym, f, off) => `<button type="button" class="ib" aria-label="${label}"${off ? " disabled" : ` ${this._on(f)}`}>${sym}</button>`;
     const err = st.ids.map((id) => this._rowErrors?.[id]).filter(Boolean).join(" ");
     // a WHEN, IF or THEN keyword opens what kind of step it is
@@ -2391,14 +2491,14 @@ class RoomwisePage extends HTMLElement {
         <div class="form">
           ${this._numField("The other sensor within", "form/window_s", "s", { aria: "The other sensor within, seconds", min: 1, step: 5, hint: esc(seen) })}
           ${this._numField("Bottom sensor counts within", "form/max_m", "m", { aria: "Bottom sensor counts within, metres", step: 0.1, int: false, hint: "Farther is someone walking past on the 1st floor. 0 m: any distance." })}
-        </div></div></section>
+        </div>${this._extras(ctx, "sensors")}</div></section>
       <section><div class="sl">The stairs <span class="est">— evening and night, both directions</span></div><div class="band">
         <div class="row tall"><div class="grow"><div>Lights</div>${this._chips("form/lights", { cls: "lt", role: "light", add: "+ light" })}</div></div>
         <div class="form">
           ${evNight}
           ${this._numField("Off after you’ve left", "form/off_after_s", "s", { aria: "Off after you have left, seconds" })}
           ${this._numField("Only one end saw someone: off after", "form/one_end_s", "s", { aria: "Only one end saw someone: off after, seconds" })}
-        </div></div></section>
+        </div>${this._extras(ctx, "stairs")}</div></section>
       <section><div class="sl">Going down <span class="est">— also a light on the 1st floor</span></div><div class="band">
         ${downPicked ? `<div class="row tall"><div class="grow"><div>Lights</div>${this._chips("form/down_lights", { cls: "lt", role: "light", add: "+ light" })}</div></div>`
           : `<div class="row tall"><div class="grow"><div>Lights</div><div class="sub">Not picked. The stairs work without it: going down just lights the stairs.</div>${this._pickerFor("form/down_lights")}</div><button type="button" class="btn sm" ${this._on(() => this._openPick("form/down_lights", "light", true))}>Pick a light</button></div>`}
@@ -2406,8 +2506,8 @@ class RoomwisePage extends HTMLElement {
           ${this._pctPair("Evening · night", ["form/down_evening_pct", "form/down_night_pct"], [60, 40], ["1st floor evening brightness", "1st floor night brightness"])}
           ${this._numField("On for", "form/down_for_s", "min", { aria: "On for, minutes", scale: 60, min: 1 })}
           ${this._field("Longer while someone is seen by", keepDd, { hint: "Or nobody: just the minutes." })}
-        </div></div></section>
-      ${periods.form}${this._replaces([periods.line], ctx)}`;
+        </div>${this._extras(ctx, "down")}</div></section>
+      ${this._extras(ctx)}${periods.form}${this._replaces([periods.line], ctx)}`;
   }
 
   // Fan ----------------------------------------------------------------------------------------------
@@ -2461,7 +2561,7 @@ class RoomwisePage extends HTMLElement {
           ${this._field("Count down from", startDd, { extra: this._pickerFor("form/start_event") })}
           ${this._field("The light on again", backDd)}
         </div></div></section>
-      ${this._replaces([], ctx)}`;
+      ${this._extras(ctx)}${this._replaces([], ctx)}`;
   }
 
   // Gentle curtains -----------------------------------------------------------------------------------
@@ -2512,7 +2612,7 @@ class RoomwisePage extends HTMLElement {
         </div>
         ${this._togRow("Gently by tilt too", "A tilt asked of the gentle cover goes there gently as well.", f.tilt_gentle === true, () => { f.tilt_gentle = !f.tilt_gentle; this._render(); })}
       </div></section>
-      ${this._replaces(["“Open gently” and “Close gently” can also be used as a step in any automation, e.g. at a wake-up time.",
+      ${this._extras(ctx)}${this._replaces(["“Open gently” and “Close gently” can also be used as a step in any automation, e.g. at a wake-up time.",
         "Replaces the Gentle Cover module for this room; it is switched off for the room when this is switched on."], ctx, { gentle: true })}`;
   }
 
@@ -2670,7 +2770,7 @@ class RoomwisePage extends HTMLElement {
         ${lights}
       </div>
       <div class="small" style="margin-top:10px">Remembers each light’s step and direction itself — no helpers. Shared by every switch that controls the light, and kept through a restart.</div></section>
-      ${this._replaces(["A light turned off here counts as turned off by hand, so a motion light leaves it off until the room is empty."], ctx)}`;
+      ${this._extras(ctx)}${this._replaces(["A light turned off here counts as turned off by hand, so a motion light leaves it off until the room is empty."], ctx)}`;
   }
 
   _switchName(d) {
@@ -2751,7 +2851,7 @@ class RoomwisePage extends HTMLElement {
         ${this._togRow("Treat it as nobody there", this._fromLine(["overrides/guard", "overrides/guard_min"], [h.guard, h.guard_min]), ovOn("guard"), () => { this._draft.overrides.guard = !ovOn("guard"); this._render(); }, "Treat a silent sensor as nobody there")}
         <div class="${ovOn("guard") ? "form" : "form dim"}">${this._numField("Silent for", "overrides/guard_min", "min", { aria: "Silent for, minutes", min: 1, fallback: h.guard_min })}</div>
       </div></section>
-      ${periods.form}${this._replaces([periods.line], ctx)}`;
+      ${this._extras(ctx)}${periods.form}${this._replaces([periods.line], ctx)}`;
   }
 
   // The house: Settings -----------------------------------------------------------------------------------
@@ -3182,6 +3282,7 @@ class RoomwisePage extends HTMLElement {
   /** An entity's name: from the automation's names, a picker's candidates, Home Assistant, else its id. */
   _name(eid) {
     if (!eid) return "";
+    if (eid === "persistent") return "Home Assistant";
     const d = this._details[this._s.route.aid];
     const fromCand = Object.values(this._cand).flatMap((c) => c?.entities || []).find((e) => e.entity_id === eid);
     return d?.names?.[eid] || fromCand?.name || this._hass?.states?.[eid]?.attributes?.friendly_name || eid;
@@ -3327,11 +3428,16 @@ class RoomwisePage extends HTMLElement {
 
   /** A recipe's Settings: the drawn ones have their own layout; the rest share the field renderer. */
   _recipeForm(rid, ctx = {}) {
+    ctx.rid = rid;
+    ctx.info = this._infoFor(rid, ctx);
+    ctx.used = new Set();
     if (rid === "staircase") return this._stairForm(ctx);
     if (rid === "fan") return this._fanForm(ctx);
     if (rid === "gentle_curtains") return this._gentleForm(ctx);
     if (rid === "wall_switch") return this._switchForm(ctx);
     if (rid === "motion_light") return this._motionForm(ctx);
+    // any other recipe — a Library one, or one made by hand: its own sections, a field per input
+    if (ctx.info?.sections?.length) return this._inputsForm(ctx.info, ctx);
     const words = GENERIC_FORMS[rid];
     if (words) return this._genericForm(words, ctx);
     return "";
@@ -3377,6 +3483,346 @@ class RoomwisePage extends HTMLElement {
       : a.kind === "addon_restart" ? `<div class="form" style="padding:12px 0 0">${this._textField("Add-on", `${path}/params/addon`, { hint: "Its slug, as in the add-on’s address." })}</div>`
         : this._chips(`${path}/targets`, { cls: "lt", adds: [{ role: "plug", label: "+ switch" }, { role: "light", label: "+ light" }] });
     return `<div class="row tall"><div class="grow"><div>${esc(f.label)}</div><div style="margin-top:6px">${dd}</div>${more}</div></div>`;
+  }
+
+  // ---- Settings from the recipe: its sections, a field per input by its kind -----------------------
+
+  /** What the form is drawn from: the automation's detail, or for a new one what recipe/get says. */
+  _infoFor(rid, ctx) {
+    const d = ctx.detail;
+    if (d && Array.isArray(d.sections)) return d;
+    this._finfo = this._finfo || {};
+    if (!(rid in this._finfo) && this._hass) {
+      this._finfo[rid] = null;
+      this._hass.callWS({ type: "roomwise/recipe/get", recipe_id: rid }).then((res) => {
+        const byKey = Object.fromEntries((res.inputs || []).map((i) => [i.key, i]));
+        this._finfo[rid] = { sections: (res.sections || []).map((s) => ({ ...s, inputs: (s.inputs || []).map((k) => byKey[k]).filter(Boolean) })),
+          inputs: res.inputs || [], new_inputs: [], recipe_from: null, also: {} };
+        this._render();
+      }).catch(() => { this._finfo[rid] = { sections: [], inputs: [] }; });
+    }
+    return this._finfo[rid];
+  }
+
+  /** The inputs a bespoke 0.1 form doesn't draw, in one section (`sec`) or, left over, as sections of their own. */
+  _extras(ctx, sec = null) {
+    const info = ctx.info;
+    if (!info?.sections?.length || !this._draft?.form) return "";
+    const known = new Set(BESPOKE_KEYS[ctx.rid] || []);
+    const pick = (s) => this._shown(s.inputs, ctx).filter((i) => !known.has(i.key) && !ctx.used.has(i.key));
+    if (sec != null) {
+      const s = info.sections.find((x) => x.key === sec);
+      const list = s ? pick(s) : [];
+      list.forEach((i) => ctx.used.add(i.key));
+      return this._inputsHtml(list, ctx);
+    }
+    return info.sections.map((s) => {
+      const list = pick(s);
+      list.forEach((i) => ctx.used.add(i.key));
+      return list.length ? this._sectionHtml(s, this._inputsHtml(list, ctx)) : "";
+    }).join("");
+  }
+
+  /** A section's inputs that show: not the second of a pair, not one the page sets by itself. */
+  _shown(inputs, ctx) {
+    const all = ctx.info.inputs || [];
+    const seconds = new Set(all.map((i) => i.pair).filter(Boolean));
+    const hidden = new Set((HIDDEN_INPUTS[ctx.rid] || (() => []))(this._draft.form || {}));
+    return (inputs || []).filter((i) => !seconds.has(i.key) && !hidden.has(i.key));
+  }
+
+  _sectionHtml(s, inner) {
+    return `<section><div class="sl">${esc(s.title)}${s.sub ? ` <span class="est">— ${esc(s.sub)}</span>` : ""}</div><div class="band">${inner}</div></section>`;
+  }
+
+  /** The form from the recipe's sections (any recipe without a 0.1 form of its own). */
+  _inputsForm(info, ctx) {
+    const d = ctx.detail;
+    const helpers = (d?.made_for_ha || []).filter((h) => h.enabled);
+    let madeDrawn = false;
+    const out = info.sections.map((s) => {
+      let inner = this._inputsHtml(this._shown(s.inputs, ctx), ctx);
+      if (d && (s.key === "made" || s.title === "Made for Home Assistant") && helpers.length) {
+        const onoff = s.inputs.filter((i) => i.kind === "on/off").map((i) => i.key);
+        inner = this._madeFields(d, onoff) + inner;
+        madeDrawn = true;
+      }
+      return inner ? this._sectionHtml(s, inner) : "";
+    }).join("");
+    const made = d && helpers.length && !madeDrawn
+      ? this._sectionHtml({ title: "Made for Home Assistant", sub: "other automations and dashboards can use it" }, this._madeFields(d, [])) : "";
+    return out + made;
+  }
+
+  /** Rows stand alone; fields gather into a .form grid between them, as the canvas does. */
+  _inputsHtml(list, ctx) {
+    let html = "", fields = [];
+    const flush = () => { if (fields.length) html += `<div class="form">${fields.join("")}</div>`; fields = []; };
+    for (const i of list) {
+      const out = this._inputHtml(i, ctx);
+      if (out.row) { flush(); html += out.row; } else if (out.field) fields.push(out.field);
+    }
+    flush();
+    return html;
+  }
+
+  /** One input, drawn by its kind; one the recipe gained since this automation was saved says "New". */
+  _inputHtml(i, ctx) {
+    const info = ctx.info;
+    const path = `form/${i.key}`;
+    const isNew = (info.new_inputs || []).includes(i.key);
+    const nb = isNew ? ' <span class="nb">New</span>' : "";
+    const label = esc(i.label || human(i.key));
+    const help = i.help ? esc(i.help) : "";
+    const newField = (html) => (isNew ? html.replace('<span class="fl">', '<span class="fl" style="display:flex;align-items:center;gap:8px">') : html);
+    if (ENTITY_KINDS[i.kind]) {
+      const v = getAt(this._draft, path);
+      const bits = [];
+      const st = v ? this._hass?.states?.[v] : null;
+      if (st && i.kind === "sensor" && st.state !== "" && Number.isFinite(Number(st.state))) {
+        bits.push(`now ${Number(st.state).toLocaleString("en-US")}${st.attributes?.unit_of_measurement ? ` ${st.attributes.unit_of_measurement}` : ""}`);
+      }
+      if (v && info.also?.[v]) bits.push(info.also[v]);
+      if (i.help) bits.push(lowerFirst(i.help).replace(/\.$/, ""));
+      const title = `${label}${i.optional ? ' <span class="small">· optional</span>' : ""}${nb}`;
+      return { row: this._entityRow(title, path, roleOf(i), { sub: bits.map(esc).join(" · "), optional: i.optional, empty: i.help || "Not picked" }) };
+    }
+    if (LIST_KINDS[i.kind]) {
+      const [, cls, add] = LIST_KINDS[i.kind];
+      return { row: `<div class="row tall"><div class="grow"><div>${label}${nb}</div>${help ? `<div class="sub">${help}</div>` : ""}${this._chips(path, { cls, role: roleOf(i), add })}${ferrHtml(this._fieldErrFor(path))}</div></div>` };
+    }
+    if (i.kind === "on/off") {
+      const v = getAt(this._draft, path);
+      const on = v == null ? i.default === true : !!v;
+      return { row: this._togRow(`${label}${nb}`, help, on, () => { setAt(this._draft, path, !on); this._render(); }, i.label || human(i.key)) };
+    }
+    if (KIND_UNITS[i.kind] !== undefined) {
+      const house = (x) => (typeof x?.default === "string" && x.default.startsWith("house.") ? getAt(this._houseNow(), x.default.slice(6).replace(/\./g, "/")) : null);
+      const pair = i.pair ? (info.inputs || []).find((x) => x.key === i.pair) : null;
+      const one = (x, aria) => this._num(`form/${x.key}`, { label: aria, int: !["metres", "price"].includes(x.kind), step: x.kind === "metres" ? 0.1 : x.kind === "percent" ? 5 : 1,
+        min: x.least ?? 0, max: x.kind === "percent" ? 100 : null, fallback: house(x) });
+      const unit = (x) => (KIND_UNITS[x.kind] ? `<span class="small">${esc(KIND_UNITS[x.kind])}</span>` : "");
+      const both = pair ? [i, pair] : [i];
+      const controls = pair && KIND_UNITS[pair.kind] === KIND_UNITS[i.kind]
+        ? `${one(i, i.label || human(i.key))}${one(pair, pair.label || human(pair.key))}${unit(i)}`
+        : both.map((x) => `${one(x, x.label || human(x.key))}${unit(x)}`).join("");
+      const linked = both.filter((x) => house(x) != null);
+      const extra = linked.length ? this._fromLine(linked.map((x) => `form/${x.key}`), linked.map(house)) : "";
+      return { field: newField(this._field(`${label}${nb}`, controls, { hint: help, path, extra })) };
+    }
+    if (i.kind === "text") {
+      const v = getAt(this._draft, path);
+      return { field: newField(this._field(`${label}${nb}`, `<input class="inp" data-field="${esc(path)}" data-text value="${esc(v ?? "")}" aria-label="${label}" style="width:100%">`, { hint: help, path })) };
+    }
+    if (i.kind === "choice") {
+      const v = getAt(this._draft, path) ?? i.default;
+      const opts = (i.options || []).map((o) => ({ label: human(o), on: o === v, pick: () => setAt(this._draft, path, o) }));
+      return { field: newField(this._field(`${label}${nb}`, this._ddHtml(`dd:${path}`, v ? human(v) : "Pick one", opts, i.label || human(i.key)), { hint: help, path })) };
+    }
+    if (i.kind === "action") return { row: this._actionRow({ label: i.label || human(i.key) }, path) };
+    // the structured kinds (lights by time of day, covers, a trigger, …) are set on Steps
+    return { row: `<div class="row tall"><div class="grow"><div>${label}${nb}</div><div class="sub">${help || "Set on Steps"}</div></div></div>` };
+  }
+
+  /** "Made for Home Assistant" on Settings: each helper's name and entity id (a new id asks first). */
+  _madeFields(d, onoff) {
+    const list = (d.made_for_ha || []).filter((h) => h.enabled && !onoff.some((k) => String(h.key).startsWith(`${k}_`)));
+    return list.map((h) => {
+      const [dom, ...rest] = String(h.id).split(".");
+      const obj = rest.join(".");
+      const ask = this._renameAsk?.key === h.key ? `<div class="confirm-row" role="alertdialog" aria-label="Rename"><span class="grow"><b>${esc(this._renameAsk.confirm)}</b>${
+        (this._renameAsk.used || []).length ? ` Used in ${esc(this._renameAsk.used.join(", "))}.` : ""}</span><button type="button" class="btn sm quiet" ${this._on(() => { this._renameAsk = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(() => this._renameId(h.key, this._renameAsk.objectId, true))}>Rename</button></div>` : "";
+      const err = this._renameErr?.key === h.key ? ferrHtml(this._renameErr.text) : "";
+      const kept = h.key === "cycle" && d.switch_on ? `<span class="hint">Kept from the Appliance Cycle entry, so its history carries on.</span>` : "";
+      return `<div class="form"><div class="field"><span class="fl">${esc(human(h.key))} ${esc(h.sub || "")} · name</span><input class="inp" data-hname="${esc(h.id)}" value="${esc(h.name)}" aria-label="${esc(human(h.key))} name"></div><div class="field"><span class="fl">Entity id</span><div class="idbox"><span>${esc(dom)}.</span><input data-hid="${esc(h.key)}" value="${esc(obj)}" aria-label="Entity id"></div>${err}${kept}</div></div>${ask}`;
+    }).join("");
+  }
+
+  /** helper/rename: asked first (where it is used), then with `confirm: true`. */
+  async _renameId(key, objectId, confirm = false) {
+    const d = this._details[this._s.route.aid];
+    if (!d) return;
+    const res = await this._ws({ type: "roomwise/helper/rename", automation_id: d.id, key, object_id: objectId, confirm });
+    this._renameErr = null;
+    this._renameAsk = null;
+    if (res?.errors) this._renameErr = { key, text: res.errors.object_id };
+    else if (res?.confirm) this._renameAsk = { key, objectId, ...res };
+    else if (res) await this._loadDetail();
+    this._render();
+  }
+
+  /** A helper's name: Home Assistant's own name for the entity. */
+  async _renameName(eid, name) {
+    await this._ws({ type: "config/entity_registry/update", entity_id: eid, name: String(name).trim() || null });
+    this._loadDetail();
+  }
+
+  /** "Open in Home Assistant": its more-info dialog. */
+  _moreInfo(eid) {
+    this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: eid }, bubbles: true, composed: true }));
+  }
+
+  /** The foot of a recipe-linked automation's Settings. */
+  _recipeFoot(d) {
+    const rf = d?.recipe_from;
+    if (!rf) return "";
+    return `<div class="replaces">Made from your <b>${esc(rf.name)}</b> recipe · <button type="button" class="lnk" data-act="go" data-v="${esc(hashOf({ rid: rf.id, tab: "Settings" }))}">edit the recipe</button> · a change there updates every automation made from it.</div>`;
+  }
+
+  // ---- Now: Made for Home Assistant, an appliance's cycle -------------------------------------------
+
+  _madeBand(d) {
+    const list = (d.made_for_ha || []).filter((h) => h.enabled);
+    if (!list.length) return "";
+    const rows = list.map((h) => `<div class="ent"><div class="nm">${esc(h.name)}<small>${esc(h.kinds || h.sub || "")}</small></div><span class="mono">${esc(h.id)}</span><div class="st">${esc(h.state || "—")}${h.unit ? `<small>${esc(h.unit)}</small>` : ""}</div><button type="button" class="btn sm quiet" ${this._on(() => this._moreInfo(h.id))}>Open in Home Assistant</button></div>`).join("");
+    return `<section><div class="sl">Made for Home Assistant <span class="est">— lives as long as this automation</span></div><div class="band">${rows}</div></section>`;
+  }
+
+  _cycleHtml(d) {
+    const c = d.cycle;
+    const states = [["idle", "Idle"], ["running", "Running"], ["finished", "Finished"]];
+    const cyc = `<div class="cyc" aria-label="Cycle: ${states.map(([k]) => (k === c.state ? `${k} (now)` : k)).join(", ")}">${states.map(([k, w]) => (k === c.state ? `<span class="on">${w}</span>` : `<span>${w}</span>`)).join("")}</div>`;
+    const chart = c.points ? `<div class="pwc" role="img" aria-label="${esc(c.aria)}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="0" x2="100" y1="${Number(c.idle_y)}" y2="${Number(c.idle_y)}" stroke="var(--muted)" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"></line><polyline points="${esc(c.points)}" fill="none" stroke="var(--c-fan)" stroke-width="2" vector-effect="non-scaling-stroke"></polyline></svg><div class="pwx"><span>${esc(c.start)}</span><span>${esc(c.idle)}</span><span>${esc(c.now)}</span></div></div>` : "";
+    const pw = (d.pw || []).length ? `<div class="pw">${d.pw.map((f) => `<div><span class="k">${esc(f.k)}</span><span class="v">${esc(f.v)}</span></div>`).join("")}</div>` : "";
+    return cyc + chart + pw;
+  }
+
+  // ---- Steps: a chip's own popover — change it here, or make it a setting of the recipe -------------
+
+  _mkOpen(st, p, idx) {
+    const key = `${st.ids.join("+")}|${idx}`;
+    if (this._mk?.key === key) { this._mk = null; this._render(); return; }
+    const d = this._details[this._s.route.aid];
+    const e = p.edit;
+    const fedKey = d?.chip_inputs?.[`${e.id}/${e.path}`];
+    const fedI = (d?.inputs || []).find((i) => i.key === fedKey);
+    this._chipEdit = null;
+    this._pick = null;
+    this._mk = { key, st, edit: e, opt: null, setting: !!d?.recipe_id, label: "", help: "", section: fedI?.section || d?.sections?.[0]?.key || null,
+      first: String(fedI?.label || p.text).split(" ")[0] };
+    if (e.kind === "number") this._mk.label = fedI?.label || "";
+    this._render();
+  }
+
+  _mkOpt(k, st, p) {
+    const m = this._mk;
+    if (k === "pick") { this._mk = null; this._openChip(m.st, p); return; }
+    m.opt = m.opt === k ? null : k;
+    const trig = m.edit.path.replace(/\/entity$/, "");
+    const base = this._rowPath(m.edit.id);
+    if (m.opt === "within") {
+      m.label = `${m.first} sensor counts within`;
+      if (getAt(this._draft, `${base}/${trig}/within_m`) == null) setAt(this._draft, `${base}/${trig}/within_m`, 1.5);
+      this._candidates("distance");
+    } else if (m.opt === "for") {
+      m.label = `${m.first} sensor sees someone for`;
+      if (getAt(this._draft, `${base}/${trig}/for_s`) == null) setAt(this._draft, `${base}/${trig}/for_s`, 5);
+    }
+    this._render();
+  }
+
+  /** The field the popover changes: a number chip's own value, or what an option adds to a sensor. */
+  _mkField() {
+    const m = this._mk;
+    const e = m.edit;
+    if (e.kind === "number") return { path: e.path, label: m.label || "Value", unit: e.unit || "", kind: UNIT_KINDS[e.unit] || "number", int: e.int !== false, scale: e.scale || 1, min: e.min ?? 0, max: e.max ?? null };
+    const trig = e.path.replace(/\/entity$/, "");
+    if (m.opt === "within") return { path: `${trig}/within_m`, label: "Only within", unit: "m", kind: "metres", int: false, scale: 1, step: 0.1, distance: `${trig}/distance` };
+    if (m.opt === "for") return { path: `${trig}/for_s`, label: "For", unit: "s", kind: "seconds", int: true, scale: 1, step: 5 };
+    return null;
+  }
+
+  _mkPop(d, p) {
+    const m = this._mk;
+    const e = m.edit;
+    const name = d.recipe_from?.name || this._recipeName(d.recipe_id);
+    const fedKey = d.chip_inputs?.[`${e.id}/${e.path}`];
+    const fedI = (d.inputs || []).find((i) => i.key === fedKey);
+    const head = `<div class="ph">${esc(p.text)}${fedI ? `<small>${esc(fedI.label || human(fedKey))} · comes from the recipe’s “${esc(fedI.label || human(fedKey))}” setting</small>` : ""}</div>`;
+    const trigger = e.kind === "entity" && /^triggers\/\d+\/entity$/.test(e.path);
+    const o = (k, text) => `<button type="button" class="po${m.opt === k ? " on" : ""}" ${this._on(() => this._mkOpt(k, null, p))}>${text}</button>`;
+    const opts = trigger ? `<div>${o("pick", "Pick another sensor")}${o("within", "Count it only within a distance")}${o("for", "Only once it has seen someone for a while")}</div>` : "";
+    const f = this._mkField();
+    if (!f) return `<div class="pop" role="dialog" aria-label="${esc(p.text)}">${head}${opts}</div>`;
+    const base = this._rowPath(e.id);
+    const field = `<div class="field"><span class="fl">${esc(f.label)}</span><div class="inpu">${this._num(`${base}/${f.path}`, { label: `${f.label}, ${f.kind}`, int: f.int, scale: f.scale, step: f.step || 1, min: f.min ?? 0, max: f.max ?? null })}<span class="small">${esc(f.unit)}</span></div></div>`;
+    let dist = "";
+    if (f.distance) {
+      const cur = getAt(this._draft, `${base}/${f.distance}`);
+      const list = this._cand.distance?.entities || [];
+      dist = `<div class="field"><span class="fl">Distance from</span>${this._ddHtml(`dd:mk-distance`, cur ? this._name(cur) : "Not picked", [
+        { label: "Not picked", on: !cur, pick: () => setAt(this._draft, `${base}/${f.distance}`, null) },
+        ...list.map((x) => ({ label: x.name, on: x.entity_id === cur, pick: () => setAt(this._draft, `${base}/${f.distance}`, x.entity_id) }))], "Distance from")}</div>`;
+    }
+    // a value the recipe already fills from a setting can only change here (the setting is on Settings)
+    const settable = !!d.recipe_id && !d.chip_inputs?.[`${e.id}/${f.path}`];
+    const secs = d.sections || [];
+    const sec = secs.find((s) => s.key === m.section);
+    const more = settable ? `<label class="chk wide"><input type="checkbox" data-mkset${m.setting ? " checked" : ""}><span>Make it a setting of the recipe<small>Every automation made from it gets this field in Settings</small></span></label>${m.setting
+      ? `<div class="field"><span class="fl">Label</span><input class="inp" data-mk="label" value="${esc(m.label)}" aria-label="Label"></div><div class="field"><span class="fl">Section</span>${this._ddHtml("dd:mk-section", sec ? sec.title : "None", secs.map((s) => ({ label: s.title, on: s.key === m.section, pick: () => { m.section = s.key; } })), "Section")}</div><div class="field wide"><span class="fl">Help line</span><input class="inp" data-mk="help" value="${esc(m.help)}" aria-label="Help line"></div>` : ""}` : "";
+    const toRecipe = settable && m.setting;
+    const add = toRecipe ? `<button type="button" class="btn primary" ${this._on(() => this._mkSave(d, f, "recipe"))}>Add to the ${esc(name)} recipe</button>` : "";
+    const own = `<button type="button" class="btn${toRecipe ? " quiet" : " primary"}" ${this._on(() => this._mkSave(d, f, "own"))}>Only this automation · it becomes your own copy</button>`;
+    const lib = toRecipe && d.recipe_from?.library ? `<span class="small">${esc(name)} came from the Library, so this first makes it yours to change and keeps this automation linked. Library updates never overwrite yours.</span>` : "";
+    return `<div class="pop" role="dialog" aria-label="${esc(p.text)}">${head}${opts}<div class="pf">${field}${dist}${more}</div><div class="pa">${add}${own}${lib}</div></div>`;
+  }
+
+  /** automation/make_setting: `recipe` (asked first when other automations change: the recipe's
+   * Settings shows the question), or `own` (this one becomes its own copy with the value). */
+  async _mkSave(d, f, to) {
+    const m = this._mk;
+    const base = this._rowPath(m.edit.id);
+    const value = getAt(this._draft, `${base}/${f.path}`);
+    if (value == null) { this._error = "Set a value first."; this._render(); return; }
+    const label = String(m.label || f.label).trim();
+    const msg = { type: "roomwise/automation/make_setting", automation_id: d.id, row_id: m.edit.id, path: f.path, value, to,
+      input: { key: keyFrom(label, d.inputs), kind: f.kind, label, section: m.section || null, help: String(m.help || "").trim() } };
+    const distance = f.distance ? getAt(this._draft, `${base}/${f.distance}`) : undefined;
+    const res = await this._ws(msg);
+    if (!res) return;
+    if (res.errors) { this._error = Object.values(res.errors)[0]; this._render(); return; }
+    this._mk = null;
+    if (to === "own") {
+      // the sensor's distance rides along: the automation is its own copy now, so it's set on its rows
+      if (distance !== undefined && distance !== null) {
+        await this._ws({ type: "roomwise/automation/make_setting", automation_id: d.id, row_id: msg.row_id, path: f.distance, value: distance, to: "own", input: msg.input });
+      }
+      this._draft = null;
+      this._editFor = null;
+      await this._loadDetail();
+      return;
+    }
+    const rid = d.recipe_id;
+    this._mkAsk = res.confirm ? { msg, res, rid, aid: d.id } : null;
+    delete this._details[d.id];
+    this._draft = null;
+    this._editFor = null;
+    this._go(hashOf({ rid, tab: "Settings" }));
+  }
+
+  /** On the recipe's Settings after "Add to the … recipe": the save's question, when others change. */
+  _mkAskRow() {
+    const a = this._mkAsk;
+    if (!a || a.rid !== this._s.route.rid) return "";
+    return `<div class="confirm-row" role="alertdialog" aria-label="Save"><span class="grow">${esc(a.res.confirm).replace(/^(.+?\?)/, "<b>$1</b>")}</span><button type="button" class="btn sm quiet" ${this._on(() => { this._mkAsk = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(async () => {
+      const res = await this._ws({ ...a.msg, confirm: true });
+      if (!res) return;
+      this._mkAsk = null;
+      await this._loadRecipe(a.rid);
+      this._loadRecipes(true);
+    })}>${esc(a.res.button || "Save")}</button></div>`;
+  }
+
+  /** A popover that would stick out past the screen's right edge moves left (a chip near the edge, on a phone). */
+  _placePops() {
+    const vw = window.innerWidth || document.documentElement.clientWidth;
+    for (const el of this._root.querySelectorAll(".anchor > .pop, .say .pop")) {
+      el.style.transform = "";
+      const r = el.getBoundingClientRect();
+      let shift = Math.min(0, vw - 8 - r.right);
+      if (r.left + shift < 8) shift = 8 - r.left;
+      if (shift) el.style.transform = `translateX(${Math.round(shift)}px)`;
+    }
   }
 
   // ---- one recipe: Settings, Steps, Words, File (#r/<id>/<tab>) --------------------------------------
@@ -3483,10 +3929,11 @@ class RoomwisePage extends HTMLElement {
     // "Save Staircase? 1 automation uses it: Staircase. …": the question and the names bold, as drawn
     const ask = rc.ask ? `<div class="confirm-row" role="alertdialog" aria-label="Save"><span class="grow">${esc(rc.ask.confirm)
       .replace(/^(Save .+?\?)/, "<b>$1</b>").replace(/(uses? it: )(.+?)(\.(?: |$))/, "$1<b>$2</b>$3")}</span><button type="button" class="btn sm quiet" ${this._on(() => { rc.ask = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(() => this._recipeSave(true))}>${esc(rc.ask.button || "Save")}</button></div>` : "";
+    const mkAsk = this._mkAskRow();
     if (rc.ed && r.tab !== "File" && rc.text === rc.ed.opened) { clearTimeout(rc.ed.checkT); rc.ed = null; }
-    if (r.tab === "File" || !rc.model) return `<main>${ask}${this._recipeFile()}</main>`;
+    if (r.tab === "File" || !rc.model) return `<main>${mkAsk}${ask}${this._recipeFile()}</main>`;
     const body = r.tab === "Steps" ? this._recipeSteps() : r.tab === "Words" ? this._recipeWords() : this._recipeSettings();
-    return `<main>${ask}${body}</main>`;
+    return `<main>${mkAsk}${ask}${body}</main>`;
   }
 
   // -- Settings: one band per section, a row per input ----------------------------------------------

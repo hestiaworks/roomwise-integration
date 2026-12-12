@@ -318,7 +318,8 @@ COPY_37 = [
     '"BLOCK · more", "stuck sensor, button clicks, brightness steps, appliance finished, recovery"',
     'role="menu" aria-label="Add a step"', 'role="menuitem"', 'aria-label="${label}"', '"Move up", "↑"', '"Move down", "↓"',
     '"Remove", "✕"', '<span class="grip" aria-hidden="true"',
-    '<div class="confirm-row" style="box-shadow:none;border:1px solid var(--line)"><span class="grow">${esc(d.recipe_note)}</span></div>',
+    # 0.2 Task 23: the banner says what a chip offers now ("Staircase · Steps · make it a setting")
+    '<div class="confirm-row" style="box-shadow:none;border:1px solid var(--line)"><span class="grow">Made from the <b>${esc(name)}</b> recipe.',
 ]
 
 
@@ -629,3 +630,65 @@ def test_editor_checks_as_you_type_and_completes():
                  'class="ed"', 'class="gut"', 'class="errl"', 'class="ac" role="listbox"', 'role="option"',
                  "CHECK_AFTER_MS = 300", "ArrowDown", "ArrowUp", "Escape", "value-changed"):
         assert here in js, here
+
+
+# --- 0.2 Task 23: Settings from the recipe, Make it a setting, Made for Home Assistant, Washing machine
+
+DECLS_23 = [
+    ".kw.mk{background:var(--raised);color:var(--c-fan);box-shadow:inset 3px 0 0 var(--c-fan)}",
+    ".ent{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) auto;align-items:center;gap:8px 16px;padding:12px 20px}",
+    ".ent .nm{font:600 14px/1.3 Barlow;min-width:0}",
+    ".ent .nm small{display:block;font:400 12px/1.4 Barlow;color:var(--muted);margin-top:2px}",
+    ".ent .st{font:500 14px/1.3 Barlow;text-align:right}",
+    ".ent .st small{display:block;font:400 12px/1.4 Barlow;color:var(--muted)}",
+    ".ent.head{padding:8px 20px;font:600 11px/1 Barlow;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}",
+    ".idbox{display:flex;align-items:center;gap:0;border:1px solid var(--line);border-radius:2px;background:var(--canvas);height:36px;min-width:0}",
+    ".idbox span{padding:0 0 0 10px;font:400 13px/1 'Roboto Mono',monospace;color:var(--muted);white-space:nowrap}",
+    ".idbox input{flex:1;min-width:0;height:34px;border:0;background:transparent;color:var(--ink);font:400 13px/1 'Roboto Mono',monospace;padding:0 10px 0 0}",
+    ".pw{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line)}",
+    ".pw > div{background:var(--surface);padding:12px 20px;display:flex;flex-direction:column;gap:4px}",
+    ".pw .k{font:400 12px/1.3 Barlow;color:var(--muted)}", ".pw .v{font:600 18px/1.2 Barlow}",
+    ".cyc{display:flex;align-items:center;gap:0;padding:4px 20px 16px}",
+    ".cyc span{flex:1;text-align:center;padding:8px 4px;font:600 12px/1 Barlow;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line);background:var(--canvas)}",
+    ".cyc span + span{border-left:0}",
+    ".cyc span.on{background:var(--c-fan);border-color:var(--c-fan);color:var(--on-accent)}",
+    ".pwc{padding:4px 20px 16px}", ".pwc svg{display:block;width:100%;height:90px}",
+    ".pwx{display:flex;justify-content:space-between;font:400 12px/1 Barlow;color:var(--muted);padding:6px 0 0}",
+    " .ent{grid-template-columns:minmax(0,1fr) auto}",
+    " .ent .mono,.ent.head span:nth-child(2),.ent.head span:nth-child(3){display:none}",
+    " .pw{grid-template-columns:minmax(0,1fr)}",
+]
+COPY_23 = [
+    "Pick another sensor", "Count it only within a distance", "Only once it has seen someone for a while", "Only within",
+    "Distance from", "Make it a setting of the recipe", "Every automation made from it gets this field in Settings",
+    ">Label<", ">Section<", ">Help line<", "Add to the ${esc(name)} recipe", "Only this automation · it becomes your own copy",
+    "${esc(name)} came from the Library, so this first makes it yours to change and keeps this automation linked. Library updates never overwrite yours.",
+    "Made from the <b>${esc(name)}</b> recipe. Click any chip to change it here, or to make it a setting of the recipe.",
+    "Every chip offers the same two choices: change it here only (your own copy, as today), or make it a setting of the recipe so the form shows it.",
+    "Made from your <b>${esc(rf.name)}</b> recipe · ", ">edit the recipe</button>", " · a change there updates every automation made from it.",
+    "Made for Home Assistant", "— lives as long as this automation", "Open in Home Assistant",
+    "other automations and dashboards can use it", "Entity id", "Kept from the Appliance Cycle entry, so its history carries on.",
+    "Deleting this automation removes its sensors from Home Assistant; you’re asked first and shown where they’re used.",
+    "blocks that can make something list it under “MAKES”",   # Energy so far, … : the block's words (view)
+    "[\"idle\", \"Idle\"], [\"running\", \"Running\"], [\"finished\", \"Finished\"]", 'class="nb">New</span>',
+]
+
+
+def test_automation_screens_declarations_and_copy():
+    js = PAGE.read_text()
+    for d in DECLS_23:
+        assert d in own_css(js), d
+    for c in COPY_23:
+        assert c in js, c
+
+
+def test_automation_screens_talk_to_the_websocket():
+    js = PAGE.read_text()
+    for here in ('type: "roomwise/automation/make_setting", automation_id', 'this._mkSave(d, f, "recipe")', 'this._mkSave(d, f, "own")',
+                 'type: "roomwise/helper/rename", automation_id', "object_id", 'type: "config/entity_registry/update"',
+                 '"hass-more-info"', "d.sections", "info.new_inputs", "d.recipe_from", "d.chip_inputs", "info.also", "d.cycle",
+                 "d.switch_on", 'class="cyc"', 'class="pwc" role="img"', 'class="pw"', 'class="ent"', 'class="idbox"',
+                 "_placePops", "confirm: true"):
+        assert here in js, here
+    # the cycle sensor's `optional: $power` is not an on/off: no toggle is drawn for a helper itself
+    assert "h.optional ? this._tog" not in js

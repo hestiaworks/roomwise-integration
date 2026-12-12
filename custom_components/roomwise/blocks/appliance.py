@@ -226,7 +226,8 @@ class Appliance:
                 d.tick(ctx.now)
         else:
             d.tick(ctx.now)
-        mem: dict[str, Any] = {"cycle": d.snapshot(), "monthly": monthly}
+        mem: dict[str, Any] = {"cycle": d.snapshot(), "monthly": monthly,
+                               **_chart_memory(memory, before, d, inp, settings, ctx)}
         due = next_check(d, ctx.now)
         timers = (Timer(CHECK, due),) if due is not None else ()
         cancel = (CHECK,) if due is None else ()
@@ -302,6 +303,14 @@ class Appliance:
     @staticmethod
     def _live_own(settings: Mapping, memory: Mapping, ctx: Ctx) -> Mapping[str, Any]:
         d = detector(settings, memory, ctx)
+        currency = str(settings.get("currency") or CURRENCY)
+        last = memory.get("last") or {}
+        began, ended = _moment(last.get("started"), ctx.tz), _moment(last.get("finished"), ctx.tz)
+        facts = [("Energy so far", f"{d.energy_kwh:.2f} kWh" if d.energy_kwh is not None else "—"),
+                 ("Cost so far", f"{d.cost:.2f} {currency}" if d.cost is not None else "—"),
+                 ("Last cycle", _minutes(int((ended - began) / timedelta(minutes=1))) if began and ended else "—")]
+        chart = {"state": d.state, "power": [list(x) for x in memory.get("power") or ()],
+                 "idle_w": _setting(settings, "idle_w")}
         watts = _reading(ctx, settings.get("power"))
         drawing = f"drawing {watts:,.0f} W" if watts is not None else ""
         if d.state == RUNNING and d.started_at is not None:
@@ -314,7 +323,39 @@ class Appliance:
                                          f"{d.energy_kwh:.2f} kWh" if d.energy_kwh is not None else "") if p)
         else:
             hero, sub = "Not running", drawing or "Tells you when a cycle starts or finishes"
-        return {"live": hero, "live_sub": sub, "hero": hero, "hero_sub": sub}
+        return {"live": hero, "live_sub": sub, "hero": hero, "hero_sub": sub, "cycle": chart, "pw": facts}
+
+
+# The power chart on Washing machine · Now: the plug's readings since the cycle started, at least
+# 30 s apart, at most this many (the oldest go first); kept after it finishes until the next starts.
+CHART_POINTS = 240
+CHART_EVERY = timedelta(seconds=30)
+
+
+def _chart_memory(memory: Mapping, before: str, d: CycleDetector, inp: Input, settings: Mapping, ctx: Ctx) -> dict:
+    """`power`: [[iso, W], …] of the cycle on show; `last`: the last finished cycle's start and end."""
+    samples = [list(x) for x in memory.get("power") or ()]
+    last = dict(memory.get("last") or {})
+    if before != RUNNING and d.state == RUNNING:
+        busy = d.snapshot().get("busy_since")
+        first = [x for x in samples if busy and x[0] >= busy]
+        samples = first[-1:] if first else []
+    if before == RUNNING and d.state == FINISHED and d.started_at is not None and d.finished_at is not None:
+        last = {"started": d.started_at.isoformat(), "finished": d.finished_at.isoformat()}
+    reading = None
+    if inp.kind in ("trigger", "state") and inp.new is not None and inp.entity == settings.get("power"):
+        reading = inp.new.number()
+    elif inp.kind == "start":
+        reading = _reading(ctx, settings.get("power"))
+    busy_now = d.state == RUNNING or d.snapshot().get("busy_since") is not None
+    if reading is not None and busy_now:
+        when = _moment(samples[-1][0], ctx.tz) if samples else None
+        if when is None or ctx.now - when >= CHART_EVERY:
+            samples.append([ctx.now.isoformat(), round(reading, 1) if reading % 1 else int(reading)])
+    out: dict[str, Any] = {"power": samples[-CHART_POINTS:]}
+    if last:
+        out["last"] = last
+    return out
 
 
 def _minutes(n: int) -> str:

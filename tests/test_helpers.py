@@ -276,7 +276,8 @@ async def test_made_lists_every_helper(hass, hass_ws_client, hass_admin_user, rw
                             "state": "off", "sub": "binary sensor · House", "automation_id": None}]  # 0.2: the health sensor
     detail = await ask(ws, {"type": "roomwise/automation/get", "automation_id": "hall_counter"})
     assert detail["result"]["made_for_ha"] == [{"key": "count", "name": "Hall counter count", "id": COUNT,
-                                                "state": "0", "sub": "sensor", "optional": False, "enabled": True}]
+                                                "state": "0", "sub": "sensor", "optional": False, "enabled": True,
+                                                "kinds": "sensor, with counted", "unit": None}]  # 0.2 Task 23: Now's words
 
 
 async def test_automation_with_only_a_helper(hass, rw_helper_only):     # a block row first, no WHEN

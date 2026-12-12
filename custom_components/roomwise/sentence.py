@@ -493,9 +493,9 @@ def _row_step(r: Row, names: Mapping[str, str], house_steps) -> tuple[list[Part]
 
 
 def _makes_parts(r: Row) -> list[Part]:
-    """A helper the block above fills: its name, then the entity id Home Assistant knows it by."""
+    """A helper the block above fills, as drawn: the entity id Home Assistant knows it by, then what it is."""
     s = r.settings
-    return [C(str(s.get("name") or s.get("key") or "")), W(f"as {s.get('id') or ''}")]
+    return [C(str(s.get("id") or s.get("name") or s.get("key") or ""), "fn"), W("its state and attributes, for Home Assistant")]
 
 
 _KW = {"when": ("WHEN", "when"), "if": ("IF", "if"), "then": ("THEN", "then"), "block": ("BLOCK", "blk"),

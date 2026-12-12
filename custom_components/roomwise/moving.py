@@ -242,23 +242,7 @@ def cycle_id(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Automatio
     return _cycle_sensor(hass, r.id) if r is not None else None
 
 
-def switch_on_words(a: Automation, cycle_id: str | None) -> dict[str, str] | None:
-    """The switch-on question and foot line of an automation replacing an Appliance Cycle entry (the
-    canvas's words); None for any other."""
-    entries = [r for r in a.replaces if r.kind == APPLIANCE_CYCLE]
-    if not entries:
-        return None
-    titles = [r.name.removeprefix("Appliance Cycle · ") for r in entries]
-    named = " and ".join(f"“{t}”" for t in titles)
-    takes = f" and Roomwise takes over {cycle_id}" if cycle_id else ""
-    question = (f"Switch on {a.name}? This turns off the Appliance Cycle entr{'y' if len(entries) == 1 else 'ies'} "
-                f"{named}{takes}. Same entity id, so its history, dashboards and other automations carry on. "
-                "The cycle running now is picked up where it is.")
-    parts = [f"the Appliance Cycle entr{'y' if len(entries) == 1 else 'ies'} {named}"]
-    olds = [r.name for r in a.replaces if r.kind == "automation"]
-    if olds:
-        parts.append(f"the old automation{'s' if len(olds) > 1 else ''} " + " and ".join(f"“{n}”" for n in olds))
-    return {"question": question, "foot": "Replaces " + " and ".join(parts)}
+from .importer import switch_on_words  # noqa: E402 - pure: the page's view says the same words
 
 
 KINDS: dict[str, _Kind] = {

@@ -41,7 +41,7 @@ const only = opt("only", "");
 
 // The canvas's screens: the address they open at, and what the page is told after it loads.
 const WHO = { "Bath fan": "bath_fan", "Staircase": "staircase_lights", "Staircase switch": "staircase_down_switch",
-  "Toilet fan": "toilet_fan", "Gentle curtains": "gentle_curtains" };
+  "Toilet fan": "toilet_fan", "Gentle curtains": "gentle_curtains", "Washing machine": "washing_machine" };
 const TOP = { "Now": "#now", "Automations": "#automations", "Automations · running now": "#automations",
   "Automations · Relations": "#automations", "New automation": "#new", "Activity": "#activity",
   "Activity · why open": "#activity", "Settings": "#settings",
@@ -89,7 +89,10 @@ for (const [name, ctx] of sizes) {
   await p.goto(`http://preview.roomwise/roomwise${hash}`, { waitUntil: "load" });
   await p.waitForTimeout(1000);
   for (const sel of clicks) {
-    await p.evaluate((s) => { const t = document.querySelector("roomwise-page").shadowRoot.querySelector(s); if (!t) throw new Error("no " + s); t.scrollIntoView({ block: "center" }); t.click(); }, sel);
+    // "text=Hallway Motion Sensor": the first button with exactly those words
+    await p.evaluate((s) => { const root = document.querySelector("roomwise-page").shadowRoot;
+      const t = s.startsWith("text=") ? [...root.querySelectorAll("button")].find((b) => b.textContent.trim() === s.slice(5)) : root.querySelector(s);
+      if (!t) throw new Error("no " + s); t.scrollIntoView({ block: "center" }); t.click(); }, sel);
     await p.waitForTimeout(450);
   }
   const report = await p.evaluate(() => {

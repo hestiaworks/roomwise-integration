@@ -148,6 +148,7 @@ class ConfigStore:
         self.recipes_added = False  # the first start of 0.2 copied the used recipes to My recipes
         self.dismissed_updates: dict[str, int] = {}  # recipe id → the Library version "Keep mine" passed over
         self.helpers_seen: dict[str, dict] = {}
+        self.new_inputs: dict[str, list[str]] = {}  # automation id → inputs its recipe gained since it was last saved
         self.appliance_entries: dict[str, str] = {}
 
     async def async_load(self) -> None:
@@ -167,6 +168,7 @@ class ConfigStore:
         self.recipes_added = bool(data.get("recipes_added", False))
         self.dismissed_updates = dict(data.get("dismissed_updates") or {})
         self.helpers_seen = deepcopy(dict(data.get("helpers_seen") or {}))
+        self.new_inputs = {k: list(v) for k, v in dict(data.get("new_inputs") or {}).items()}
         self.appliance_entries = dict(data.get("appliance_entries") or {})
 
     def _data(self) -> dict[str, Any]:
@@ -183,6 +185,7 @@ class ConfigStore:
             "recipes_added": self.recipes_added,
             "dismissed_updates": dict(self.dismissed_updates),
             "helpers_seen": deepcopy(self.helpers_seen),
+            "new_inputs": {k: list(v) for k, v in self.new_inputs.items()},
             "appliance_entries": dict(self.appliance_entries),
         }
 

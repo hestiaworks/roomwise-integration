@@ -906,3 +906,19 @@ async def test_check_of_a_good_text_gives_the_tabs_its_model(hass, rw_stairs, ha
     text = text.replace("name: Staircase", "name: Stairs", 1)
     r = (await ask(ws, {"type": "roomwise/recipe/check", "recipe_id": "staircase", "text": text}))["result"]
     assert r["problems"] == [] and r["model"]["name"] == "Stairs" and r["steps"]
+
+
+# --- 0.2 Task 23: an input added to the recipe is "New" on Settings until the automation is saved ----
+
+async def test_a_new_recipe_input_is_new_until_each_automation_is_saved(hass, hass_ws_client, hass_admin_user, rw_two_stairs):
+    msg = {"type": "roomwise/automation/make_setting", "automation_id": STAIRS.id, "row_id": "stairs.when",
+           "path": "triggers/0/to", "value": "on", "to": "recipe",
+           "input": {"key": "bottom_to", "kind": "text", "label": "Bottom counts at", "section": "sensors"}}
+    ws = await ws_now(hass, hass_ws_client, hass_admin_user)
+    assert (await ask(ws, msg))["result"]["ok"] is True
+    config = rw_two_stairs.config
+    assert config.new_inputs == {"landing": ["bottom_to"]}   # the one it was made from set it itself
+    landing = config.automations["landing"]
+    r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": "landing", "name": landing.name,
+                       "area_id": landing.area_id, "form": dict(landing.recipe.form)})
+    assert r["result"] == {"ok": True} and config.new_inputs == {}
