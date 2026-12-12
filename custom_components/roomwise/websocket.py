@@ -8,6 +8,8 @@
   `names`), `disable`, `edit_steps`, `delete` (one that makes helpers asks first: `{confirm, used}`);
   `steps/view` words rows being edited.
 - Helpers: `helper/rename` (a helper's entity id; asked first), `made` (every helper Roomwise makes).
+- The electricity tariff: `tariff/get`, `tariff/save` (`{errors: {zones}}` or `{ok}`), `tariff/enable`
+  (error `old_on` with the old ones' `names`, as an automation's), `tariff/disable`.
 - Settings: `house/get`, `house/save`, `lights/save` (a dimmable light's own steps and start-low).
 - `recipes` (My recipes, the Library, and the New automation tiles with each recipe's fields for a
   draft), `activity`, `trips`.
@@ -43,7 +45,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from . import activity, moving, recipes, trips, usage, view, zigbee
+from . import activity, electricity, moving, recipes, trips, usage, view, zigbee
 from .const import DOMAIN
 from .house import HouseSettings, validate_house
 from .model import Automation, Replaced, row_from_dict, row_to_dict, validate_rows
@@ -53,6 +55,7 @@ from .recipes.compile import template_rows
 from .recipes import apply
 from .recipes.fileformat import Input, complete, form_sections, parse
 from .recipes.kinds import KINDS
+from .tariff_zones import Tariff
 
 ERR_NOT_LOADED = "not_loaded"
 ERR_CLOSED = "closed"
@@ -489,6 +492,55 @@ def _delete_words(a: Automation, made: list[dict]) -> str:
     return f"Delete {a.name}? Its {kind}s {listed} are removed from Home Assistant."
 
 
+# --- The electricity tariff ------------------------------------------------------------------
+
+@_command({"type": "tariff/get"}, is_async=False)
+def ws_tariff_get(hass, connection, msg, co) -> None:
+    """`{tariff, now: {zone, price, until, next}, bars, problems, entities}`."""
+    connection.send_result(msg["id"], co.electricity.view())
+
+
+@_command({"type": "tariff/save", vol.Required("tariff"): dict})
+async def ws_tariff_save(hass, connection, msg, co) -> None:
+    """Zones, meters and currency: `{errors: {zones: [words]}}` while the zones don't cover every
+    minute once, else `{ok}` (switched on or off as it was)."""
+    try:
+        t = Tariff.from_dict(msg["tariff"])
+    except (KeyError, TypeError, ValueError) as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"Not a tariff: {err}")
+        return
+    if errors := await co.electricity.async_save(t):
+        connection.send_result(msg["id"], {"errors": {"zones": errors}})
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@_command({"type": "tariff/enable", vol.Optional("turn_old_off", default=False): bool})
+async def ws_tariff_enable(hass, connection, msg, co) -> None:
+    try:
+        await electricity.async_enable_tariff(hass, co, msg["turn_old_off"])
+    except moving.OldStillOn as err:
+        out = messages.error_message(msg["id"], moving.OLD_ON,
+                                     f"{_and(err.names)} {'is' if len(err.names) == 1 else 'are'} still on")
+        out["error"]["names"] = err.names
+        connection.send_message(messages.message_to_json_bytes(out))
+        return
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, str(err))
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@_command({"type": "tariff/disable", vol.Optional("turn_old_on", default=False): bool})
+async def ws_tariff_disable(hass, connection, msg, co) -> None:
+    try:
+        await electricity.async_disable_tariff(hass, co, msg["turn_old_on"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, str(err))
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
 # --- Helpers -------------------------------------------------------------------------------
 
 _OBJECT_ID = re.compile(r"[a-z0-9_]+")
@@ -910,7 +962,8 @@ def ws_listen(hass, connection, msg, co) -> None:
 COMMANDS = (ws_subscribe, ws_get, ws_save, ws_quick, ws_create, ws_enable, ws_disable, ws_steps_view, ws_edit_steps,
             ws_delete, ws_house_get, ws_house_save, ws_light_save, ws_recipes, ws_activity, ws_trips, ws_candidates,
             ws_buttons, ws_listen, ws_recipe_get, ws_recipe_check, ws_recipe_complete, ws_recipe_add, ws_recipe_new,
-            ws_recipe_save, ws_recipe_update, ws_make_setting, ws_helper_rename, ws_made)
+            ws_recipe_save, ws_recipe_update, ws_make_setting, ws_helper_rename, ws_made,
+            ws_tariff_get, ws_tariff_save, ws_tariff_enable, ws_tariff_disable)
 
 
 @callback

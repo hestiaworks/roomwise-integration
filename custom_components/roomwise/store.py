@@ -30,6 +30,7 @@ from .engine import RunState
 from .holds import HoldBook
 from .house import HouseSettings
 from .model import Automation, automation_from_dict, automation_to_dict
+from .tariff_zones import Tariff
 
 STORE_VERSION = 1
 STORE_MINOR_VERSION = 2  # `roomwise`; the runtime and history stores stay at 1
@@ -129,7 +130,7 @@ class ConfigStore:
         # (`takeover.py`); key "cover": a gentle cover's switch-over (0.1's `cover_ids`)
         self.taken_ids: dict[str, dict[str, dict[str, str]]] = {}
         self.engine: dict = {}  # engine settings (typed later)
-        self.tariff: dict = {}  # the electricity tariff (typed later)
+        self.tariff = Tariff()  # the electricity tariff (a house setting; off until switched on)
         self.recipes_cache: dict[str, str] = {}  # recipe id → the last text of its file that compiled
         self.recipes_added = False  # the first start of 0.2 copied the used recipes to My recipes
         self.dismissed_updates: dict[str, int] = {}  # recipe id → the Library version "Keep mine" passed over
@@ -148,7 +149,7 @@ class ConfigStore:
         self.gentle_rooms = dict(data.get("gentle_rooms") or {})
         self.taken_ids = {k: {kk: dict(vv) for kk, vv in v.items()} for k, v in (data.get("taken_ids") or {}).items()}
         self.engine = deepcopy(dict(data.get("engine") or {}))
-        self.tariff = deepcopy(dict(data.get("tariff") or {}))
+        self.tariff = Tariff.from_dict(data.get("tariff") or {})
         self.recipes_cache = dict(data.get("recipes_cache") or {})
         self.recipes_added = bool(data.get("recipes_added", False))
         self.dismissed_updates = dict(data.get("dismissed_updates") or {})
@@ -164,7 +165,7 @@ class ConfigStore:
             "gentle_rooms": dict(self.gentle_rooms),
             "taken_ids": {k: {kk: dict(vv) for kk, vv in v.items()} for k, v in self.taken_ids.items() if v},
             "engine": deepcopy(self.engine),
-            "tariff": deepcopy(self.tariff),
+            "tariff": self.tariff.to_dict(),
             "recipes_cache": dict(self.recipes_cache),
             "recipes_added": self.recipes_added,
             "dismissed_updates": dict(self.dismissed_updates),

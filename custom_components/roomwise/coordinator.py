@@ -85,6 +85,7 @@ from .engine import EngineInput, RunState
 from .gentle import block as gentle
 from .gentle import mover
 from .gentle.room_moves import RoomMoves
+from .electricity import Electricity
 from .helpers import HelperHub
 from .holds import HoldBook
 from .importer import Imported
@@ -242,6 +243,7 @@ class RoomwiseCoordinator:
         self._cover_unsub: Callable[[], None] | None = None
         self.book = RecipeBook(hass, config)  # My recipes (loaded by the entry's setup, before any import)
         self.helpers = HelperHub(hass, self)  # the entities automations make (sensor/binary_sensor platforms)
+        self.electricity = Electricity(hass, self)  # the electricity tariff (a house setting)
         self._recipes_unsub: Callable[[], None] | None = None
 
     @property
@@ -331,6 +333,7 @@ class RoomwiseCoordinator:
         self._stop_unsub = self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._on_ha_stop)
         self._arm_period()
         self._old_unsub = moving.watch_old(self.hass, self)
+        await self.electricity.async_start()
         self._cover_unsub = mover.watch_commands(self.hass, self._cover_command)
         # Everything that came due while Home Assistant was down fires first, late, in one
         # due order across automations; no timer is armed until it is done, or an overdue
@@ -375,6 +378,7 @@ class RoomwiseCoordinator:
                 unsub()
                 setattr(self, name, None)
         self._watching, self._timer_at, self._time_at = frozenset(), None, None
+        self.electricity.stop()
 
     async def _on_ha_start(self, _event: Event) -> None:
         self._ha_start_unsub = None  # a once-listener is gone once it has run
@@ -455,6 +459,15 @@ class RoomwiseCoordinator:
                 self._data_failed = what
         return self._data
 
+    @property
+    def states_view(self) -> Mapping[str, Reading]:
+        """Home Assistant's states as readings (what blocks read)."""
+        return self._states
+
+    def notify(self) -> None:
+        """A change from outside the coordinator (a house setting): listeners and the page told."""
+        self._notify()
+
     def _notify(self, soon: bool = False) -> None:
         """After a change: listeners told now; the page now, or after a run (several can come in a
         second: a distance sensor, a press) once within `PAGE_DELAY`."""
@@ -525,12 +538,14 @@ class RoomwiseCoordinator:
             except Exception:  # noqa: BLE001 - a bad old automation must never stop Roomwise
                 _LOGGER.exception("Could not import the old automation %s (%s); left as it is",
                                   config.get("alias"), config.get("id"))
+        new_ids: list[str] = []
         for imp in found:
             a = imp.automation
             aid, n = a.id, 2
             while aid in self.config.automations:
                 aid, n = f"{a.id}_{n}", n + 1
             self.config.automations[aid] = replace(a, id=aid)
+            new_ids.append(aid)
             self.config.imported.add(imp.ha_id)
             for light, value in (imp.seed.get("lights") or {}).items():
                 # a light another switch already set up keeps its step and direction
@@ -540,6 +555,8 @@ class RoomwiseCoordinator:
                 self.runtime.runs[aid] = replace(run, memory={**run.memory, **{k: dict(v) for k, v in memory.items()}})
             _LOGGER.info("Imported %s as %s (switched off)%s", imp.alias, aid,
                          f"; inputs ignored: {', '.join(imp.ignored_inputs)}" if imp.ignored_inputs else "")
+        # an imported Tariff sync: the tariff setting is offered what it copies (and its meters)
+        self.electricity.offer_import(new_ids)
         if found:
             await self.config.async_save()
             await self.runtime.async_save_now()
@@ -1111,7 +1128,7 @@ class RoomwiseCoordinator:
         tz = dt_util.get_default_time_zone()
         period = periods.period_at(now, self._starts(h), self._sun_for, tz)
         return Ctx(now=now, period=period, states=self._states, house=h, names=self._names,
-                   area=area, tz=tz)
+                   area=area, tz=tz, tariff=self.electricity.now(now))
 
     def ctx(self, now: datetime, a: Automation | None = None) -> Ctx:
         """The context blocks read; with an automation, its own house settings and its room."""

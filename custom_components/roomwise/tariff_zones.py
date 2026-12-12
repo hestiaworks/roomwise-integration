@@ -60,17 +60,20 @@ class Tariff:
     meters: tuple[str, ...] = ()      # utility meters' tariff selects, set to the zone's name
     currency: str = "UAH"
     replaces: tuple[Replaced, ...] = ()
+    paused_reason: str | None = None  # "old_on": switched off because an old one it replaces came back on
 
     def to_dict(self) -> dict[str, Any]:
         return {"enabled": self.enabled, "zones": [z.to_dict() for z in self.zones], "meters": list(self.meters),
                 "currency": self.currency,
-                "replaces": [{"kind": r.kind, "id": r.id, "name": r.name} for r in self.replaces]}
+                "replaces": [{"kind": r.kind, "id": r.id, "name": r.name} for r in self.replaces],
+                "paused_reason": self.paused_reason}
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> Tariff:
         return cls(bool(d.get("enabled", False)), tuple(Zone.from_dict(z) for z in d.get("zones") or ()),
                    tuple(d.get("meters") or ()), str(d.get("currency") or "UAH"),
-                   tuple(Replaced(r["kind"], r["id"], r["name"]) for r in d.get("replaces") or ()))
+                   tuple(Replaced(r["kind"], r["id"], r["name"]) for r in d.get("replaces") or ()),
+                   d.get("paused_reason"))
 
 
 # --- Minutes ---------------------------------------------------------------------------------

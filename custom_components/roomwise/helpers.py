@@ -53,6 +53,7 @@ class Provider:
 
     specs: Callable[[], list[HelperSpec]]
     value: Callable[[str], HelperValue | None]
+    available: Callable[[], bool] = lambda: True
 
 
 class HelperHub:
@@ -115,8 +116,8 @@ class HelperHub:
             return None
 
     def available(self, automation_id: str) -> bool:
-        if automation_id in self._providers:
-            return True
+        if (provider := self._providers.get(automation_id)) is not None:
+            return provider.available()
         a = self.co.config.automations.get(automation_id)
         return a is not None and a.enabled
 

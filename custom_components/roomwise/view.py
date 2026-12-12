@@ -408,7 +408,8 @@ def _problems(co, now: datetime, ctx, autos) -> list[dict]:
     found = problems.evaluate(
         autos, co.rows_of, co.runtime.runs, ctx.states, now, ctx.names, co.buttons_heard is not False,
         co.known(), house=co.config.house, failed=co.failed, cover_ids=_covers(co.config.taken_ids),
-        broken=getattr(co, "broken", None), recipe_files=_recipe_files(co))
+        broken=getattr(co, "broken", None), recipe_files=_recipe_files(co),
+        extra=el.problems() if (el := getattr(co, "electricity", None)) is not None else ())
     by_id = {a.id: a.name for a in autos}
     return [{"key": p.key, "severity": p.severity, "title": p.title, "detail": p.detail,
              "automation_id": p.automation_id, "automation": by_id.get(p.automation_id or "", ""),
@@ -566,6 +567,7 @@ def build_data(co, now: datetime) -> dict:
         "relations": relations,
         "day_line": day_line_view(co.config.house, co.sun_for, now, tz),
         "made": _made(co),
+        "tariff": el.view() if (el := getattr(co, "electricity", None)) is not None else None,
     }
 
 

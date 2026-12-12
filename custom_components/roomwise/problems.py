@@ -170,14 +170,15 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
              failed: Mapping[str, tuple[datetime, str]] | None = None,
              cover_ids: Mapping[str, Mapping[str, str]] | None = None,
              broken: Mapping[str, str] | None = None,
-             recipe_files: Mapping[str, tuple[str, list]] | None = None) -> list[Problem]:
+             recipe_files: Mapping[str, tuple[str, list]] | None = None,
+             extra: list[Problem] | tuple[Problem, ...] = ()) -> list[Problem]:
     """What is wrong now, critical first. `rows_of` gives an automation's rows as it runs them;
     `mqtt_ok` is `coordinator.buttons_heard is not False`; `failed` is `coordinator.failed`;
     `cover_ids` is the gentle covers' records in `ConfigStore.taken_ids` (automation id → `{own, old}`; a
     record is rightly there only while its automation is on);
     `broken` is `coordinator.broken` (automations skipped because they can't run as set up);
     `recipe_files` is {recipe id: (its name, the file's errors)} for My recipes files that can't be
-    used now (`RecipeBook.broken`)."""
+    used now (`RecipeBook.broken`); `extra` are the house settings' own (`tariff_problems`)."""
     house = house or HouseSettings()
     out: list[Problem] = []
     owned: list[tuple[Automation, tuple[Row, ...]]] = []
@@ -197,6 +198,7 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
         buttons = buttons or (a.enabled and _has_buttons(rows))
     for rid, (name, found) in (recipe_files or {}).items():
         out.append(recipe_file_problem(rid, name, found))
+    out += list(extra)
     if buttons and not mqtt_ok:
         out.append(Problem("mqtt", "warning", MQTT_TITLE,
                            "Presses on the wall switches are not seen until MQTT is connected.", None, None))
@@ -208,6 +210,36 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
                            "Home Assistant did not do it. This stays here until a later call to "
                            f"{_name(names, entity)} works.", next((a.id for a in owners if a.enabled), None), at))
     return sorted(out, key=lambda p: _SEVERITY.index(p.severity))
+
+
+TARIFF = "Electricity tariff"
+
+
+def tariff_problems(zones, meters: Mapping[str, tuple[str, tuple[str, ...]]], *, paused_by: str | None = None,
+                    needs_removal: tuple[str, ...] = (), own_ids: Mapping[str, str] | None = None) -> list[Problem]:
+    """The Electricity tariff's problems: a utility meter whose tariff select has no option for a
+    zone (`meters`: select → (its name, its options)), the setting paused because the old one it
+    replaces was turned on again, an old entity Roomwise can't take the id of (a YAML one)."""
+    out: list[Problem] = []
+    if paused_by is not None:
+        what, _, sentence = old_back_on(paused_by, TARIFF)
+        out.append(Problem("old_on:tariff", "warning", what, sentence, None, None))
+    for meter, (name, options) in meters.items():
+        have = {str(o).casefold() for o in options}
+        for z in zones:
+            if z.name.casefold() not in have:
+                listed = ", ".join(str(o) for o in options) or "none"
+                out.append(Problem(
+                    f"tariff_meter:{meter}:{z.name}", "warning", f"{name} has no “{z.name}” tariff",
+                    f"Its tariffs are {listed}, so it can’t follow the {z.name} zone. Give the zone one of "
+                    f"those names, or add “{z.name}” to the meter’s tariffs.", None, None))
+    for eid in needs_removal:
+        own = (own_ids or {}).get(eid)
+        out.append(Problem(
+            f"tariff_yaml:{eid}", "warning", f"Remove ‘{eid}’ from your YAML, then take it over",
+            f"It is written in YAML, so Roomwise can’t give it another id. Roomwise’s own is "
+            f"{own or 'waiting'} until then; switch the tariff off and on again once it is gone.", None, None))
+    return out
 
 
 def recipe_file_problem(recipe_id: str, name: str, found: list) -> Problem:
