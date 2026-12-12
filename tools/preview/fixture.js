@@ -12270,46 +12270,79 @@ window.RW_FIXTURE = {
  "book": {
   "mine": [
    {
+    "id": "ha_start",
+    "name": "After Home Assistant starts",
+    "sub": "not used yet",
+    "update": false,
+    "used_by": []
+   },
+   {
     "id": "appliance",
     "name": "Appliance finished",
     "sub": "used by 1 automation",
-    "update": false
+    "update": false,
+    "used_by": [
+     "Washing machine"
+    ]
    },
    {
     "id": "fan",
     "name": "Fan",
     "sub": "used by 2 automations",
-    "update": false
+    "update": false,
+    "used_by": [
+     "Bath fan",
+     "Toilet fan"
+    ]
    },
    {
     "id": "gentle_curtains",
     "name": "Gentle curtains",
     "sub": "used by 1 automation",
-    "update": false
+    "update": false,
+    "used_by": [
+     "Gentle curtains"
+    ]
    },
    {
     "id": "motion_light",
     "name": "Motion light",
     "sub": "used by 4 automations",
-    "update": false
+    "update": false,
+    "used_by": [
+     "Toilet light",
+     "Hallway light",
+     "Wardrobe light",
+     "Pantry light"
+    ]
    },
    {
     "id": "watchdog",
     "name": "Sensor watchdog",
     "sub": "used by 1 automation",
-    "update": false
+    "update": false,
+    "used_by": [
+     "Silent battery sensors"
+    ]
    },
    {
     "id": "staircase",
     "name": "Staircase",
     "sub": "used by 1 automation",
-    "update": true
+    "update": true,
+    "used_by": [
+     "Staircase lights"
+    ]
    },
    {
     "id": "wall_switch",
     "name": "Wall switch",
     "sub": "used by 2 automations",
-    "update": false
+    "update": false,
+    "used_by": [
+     "Staircase Down Switch",
+     "Bathroom switches"
+    ]
    }
   ],
   "library": [
@@ -12317,7 +12350,7 @@ window.RW_FIXTURE = {
     "id": "ha_start",
     "name": "After Home Assistant starts",
     "sub": "Home Assistant starts → wait 5 min → do something",
-    "added": false
+    "added": true
    },
    {
     "id": "appliance",
@@ -14959,23 +14992,23 @@ window.RW_FIXTURE = {
      "area": "bathroom"
     },
     {
+     "entity_id": "light.fixture_counter_led",
+     "name": "Kitchen Sink LED",
+     "area": null
+    },
+    {
+     "entity_id": "light.fixture_rail_led",
+     "name": "Handrail LED",
+     "area": null
+    },
+    {
      "entity_id": "light.hallway_led",
      "name": "Hallway LED",
      "area": "hallway"
     },
     {
-     "entity_id": "light.fixture_rail_led",
-     "name": "Handrail LED",
-     "area": "staircase"
-    },
-    {
      "entity_id": "light.kitchen_led",
      "name": "Kitchen LED",
-     "area": "kitchen"
-    },
-    {
-     "entity_id": "light.fixture_counter_led",
-     "name": "Kitchen Sink LED",
      "area": "kitchen"
     },
     {
@@ -16270,6 +16303,10 @@ window.RW_FIXTURE = {
     "roomwise/automation/create": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
     "roomwise/recipes": () => ({ tiles: F.recipes, ...F.book }),
     "roomwise/recipe/add": (m) => ({ id: m.recipe_id }),
+    "roomwise/recipe/remove": (m) => {
+      const r = F.book.mine.find((x) => x.id === m.recipe_id);
+      return m.confirm ? { ok: true } : { confirm: `Remove ‘${r.name}’ from My recipes? Its file is deleted. A Library recipe can be added again.`, used: r.used_by };
+    },
     "roomwise/recipe/get": (m) => F.recipe_get[m.recipe_id] || F.recipe_get.staircase,
     "roomwise/recipe/dump": (m) => { const r = F.recipe_get[m.recipe_id] || F.recipe_get.staircase; return { ...r, model: m.model }; },
     "roomwise/recipe/save": (m) => (m.confirm ? { ok: true } : { confirm: "Save Staircase? 1 automation uses it: Staircase lights. It gets the new setting at its default, 1.5 m, and keeps everything you set before.", count: 1, button: "Save and update 1 automation" }),

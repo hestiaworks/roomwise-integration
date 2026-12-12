@@ -633,6 +633,10 @@ button.kw{width:100%;padding:0;border:0;cursor:pointer}
  .lib{grid-template-columns:minmax(0,1fr)}
  .lib .acts{grid-row:auto;grid-column:1}
 }
+/* 0.2.1: a Library row's two buttons and My recipes' three wrap on a phone; the + New recipe panel */
+.lib .acts{flex-wrap:wrap}
+.newrec .form{padding:20px 20px 16px}
+.newrec .rwadd{padding:0 20px 20px}
 /* 0.2: helpers — Made for Home Assistant, the washing machine's cycle */
 .kw.mk{background:var(--raised);color:var(--c-fan);box-shadow:inset 3px 0 0 var(--c-fan)}
 .ent{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) auto;align-items:center;gap:8px 16px;padding:12px 20px}
@@ -1210,7 +1214,7 @@ class RoomwisePage extends HTMLElement {
     // Import: which list, what came back, the ticked ones, the rows whose preview is open
     this._imp = { show: "new", data: null, sel: new Set(), open: new Set(), busy: false };
     // Recipes: the update panel open (its recipe id and what recipe/get said), "+ New recipe"'s form
-    this._rec = { upd: null, update: null, add: null };
+    this._rec = { upd: null, update: null, add: null, rm: null, fresh: {} };
     // The recipe on show (#r/<id>/<tab>): what recipe/get said, the model its tabs edit, the text it dumps to
     this._rc = null;
     this._cand = {};
@@ -2042,6 +2046,7 @@ class RoomwisePage extends HTMLElement {
     const button = a.button || (/^Delete /.test(a.confirm) ? "Delete" : "Save");
     return `<div class="confirm-row" role="alertdialog" aria-label="${esc(button)}"><span class="grow">${esc(a.confirm).replace(/^(.+?\?)/, "<b>$1</b>")}${used}</span><button type="button" class="btn sm quiet" ${this._on(() => { this._saveAsk = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(async () => { this._saveAsk = null; await a.go(); this._render(); })}>${esc(button)}</button></div>`;
   }
+
 
   /** The foot of every automation's Settings: Delete, asked first in a confirm-row. */
   _deleteSection(d) {
@@ -3340,21 +3345,57 @@ class RoomwisePage extends HTMLElement {
     const mine = b.mine.map((r) => {
       const open = rc.upd === r.id;
       const upd = r.update ? `<button type="button" class="upd" aria-expanded="${open}" ${this._on(() => this._openUpdate(open ? null : r.id))}>Update available</button>` : "";
-      return `<div class="lib"><b>${esc(r.name)}</b><div class="say ro"><span class="w">${esc(r.sub)}</span></div><div class="acts">${upd}<button type="button" class="btn sm" data-act="go" data-v="#r/${esc(encodeURIComponent(r.id))}/settings">Edit</button></div></div>${open ? this._updatePanel(r) : ""}`;
+      // never removed while an automation links to it: the button is off and the row says who
+      const users = r.used_by || [];
+      const sub = users.length ? `Used by ${andList(users)} — delete or change those first.` : r.sub;
+      const asked = rc.rm && rc.rm.id === r.id;
+      const remove = `<button type="button" class="btn sm quiet"${users.length ? " disabled" : ` aria-expanded="${!!asked}" ${this._on(() => this._askRemove(r.id))}`}>Remove</button>`;
+      return `<div class="lib"><b>${esc(r.name)}</b><div class="say ro"><span class="w">${esc(sub)}</span></div><div class="acts">${upd}<button type="button" class="btn sm" data-act="go" data-v="#r/${esc(encodeURIComponent(r.id))}/settings">Edit</button>${remove}</div></div>${open ? this._updatePanel(r) : ""}${asked ? this._removeRow(r) : ""}`;
     }).join("");
-    const lib = b.library.map((r) => `<div class="lib"><b>${esc(r.name)}</b><div class="say ro"><span class="w">${esc(r.sub)}</span></div><div class="acts">${r.added
-      ? `<button type="button" class="btn sm" disabled>Added</button>`
-      : `<button type="button" class="btn sm" ${this._on(() => this._addRecipe(r.id))}>Add</button>`}</div></div>`).join("");
+    const lib = b.library.map((r) => {
+      const copy = rc.fresh[r.id];
+      const make = r.added && copy ? `<button type="button" class="btn sm" data-act="go" data-v="#new/${esc(encodeURIComponent(copy))}">Make an automation from it</button>` : "";
+      return `<div class="lib"><b>${esc(r.name)}</b><div class="say ro"><span class="w">${esc(r.sub)}</span></div><div class="acts">${r.added
+        ? `<button type="button" class="btn sm" disabled>Added</button>${make}`
+        : `<button type="button" class="btn sm" ${this._on(() => this._addRecipe(r.id))}>Add to My recipes</button>`}</div></div>`;
+    }).join("");
     return `<main>
       <section><div class="sl">My recipes <span class="est">— every recipe your automations use; all of them can be changed</span></div><div class="band">${mine}<div class="rwadd"><button type="button" class="btn sm" aria-expanded="${!!rc.add}" ${this._on(() => { rc.add = rc.add ? null : { name: "", from: null, err: "" }; this._render(); })}>+ New recipe</button><span class="small">from scratch, or from an automation’s own steps</span></div>${rc.add ? this._newRecipeForm() : ""}</div></section>
-      <section><div class="sl">Library <span class="est">— recipes that come with Roomwise; later, shared ones too</span></div><div class="band">${lib}</div></section>
+      <section><div class="sl">Library <span class="est">— recipes that come with Roomwise; later, shared ones too</span></div><div class="band"><div class="quiet-line">Recipes are templates. An automation is made from one with New automation.</div>${lib}</div></section>
       <div class="replaces">Recipes your automations used at the update to 0.2 were added to My recipes by themselves. “Update available”: the Library’s version improved; you see what changed and decide.</div>
     </main>`;
   }
 
   async _addRecipe(libraryId) {
     const res = await this._ws({ type: "roomwise/recipe/add", recipe_id: libraryId });
-    if (res) await this._loadRecipes(true);
+    if (!res) return;
+    this._rec.fresh[libraryId] = res.id;  // the row offers "Make an automation from it"
+    await this._loadRecipes(true);
+  }
+
+  /** "Remove" on a My recipes row: the server's question first (`{confirm, used}`); one an
+   *  automation links to is drawn with its button off (the list is read again). */
+  async _askRemove(id) {
+    if (this._rec.rm?.id === id) { this._rec.rm = null; this._render(); return; }
+    const res = await this._ws({ type: "roomwise/recipe/remove", recipe_id: id });
+    if (!res) return;
+    if ((res.used || []).length) { this._rec.rm = null; await this._loadRecipes(true); return; }
+    this._rec.rm = { id, confirm: res.confirm };
+    this._render();
+  }
+
+  _removeRow(r) {
+    const q = this._rec.rm.confirm || "";
+    return `<div class="confirm-row" role="alertdialog" aria-label="Remove ${esc(r.name)}"><span class="grow">${esc(q).replace(/^(.+?\?)/, "<b>$1</b>")}</span><button type="button" class="btn sm quiet" ${this._on(() => { this._rec.rm = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(() => this._removeRecipe(r.id))}>Remove</button></div>`;
+  }
+
+  /** Confirmed: the file is deleted and the recipe forgotten; the lists and New automation's tiles follow. */
+  async _removeRecipe(id) {
+    const res = await this._ws({ type: "roomwise/recipe/remove", recipe_id: id, confirm: true });
+    this._rec.rm = null;
+    if (res && this._rc && this._rc.rid === id) this._rc = null;
+    for (const [lib, copy] of Object.entries(this._rec.fresh)) if (copy === id) delete this._rec.fresh[lib];
+    await this._loadRecipes(true);
   }
 
   /** "+ New recipe": a name, and what it starts from — nothing, or an automation's own steps. */
@@ -3362,9 +3403,14 @@ class RoomwisePage extends HTMLElement {
     const a = this._rec.add;
     const own = this._cards().filter((c) => !c.recipe_id);
     const from = own.find((c) => c.id === a.from);
-    const dd = this._ddHtml("dd:newrecipe", from ? from.name : "From scratch", [{ label: "From scratch", on: !from, pick: () => { a.from = null; } },
-      ...own.map((c) => ({ label: c.name, on: c.id === a.from, pick: () => { a.from = c.id; if (!a.name) a.name = c.name; } }))], "Starts from");
-    return `<div class="form"><div class="field"><span class="fl">Name</span><div class="inpu"><input class="inp" data-rname value="${esc(a.name)}" aria-label="Name" style="width:100%">${ferrHtml(a.err)}</div></div><div class="field"><span class="fl">Starts from</span><div class="inpu">${dd}</div></div></div><div class="rwadd" style="padding-top:0"><button type="button" class="btn sm quiet" ${this._on(() => { this._rec.add = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(() => this._newRecipe())}>Make it</button></div>`;
+    // "Starts from" is a choice only when there is one: with no automation of its own steps it is a hint
+    const starts = own.length
+      ? `<div class="field"><span class="fl">Starts from</span><span class="hint">From scratch: an empty recipe. From an automation: a copy of its steps, which you can turn into settings.</span><div class="inpu">${
+        this._ddHtml("dd:newrecipe", from ? from.name : "From scratch", [{ label: "From scratch", on: !from, pick: () => { a.from = null; } },
+          ...own.map((c) => ({ label: c.name, on: c.id === a.from, pick: () => { a.from = c.id; if (!a.name) a.name = c.name; } }))], "Starts from")}</div></div>`
+      : `<div class="field"><span class="fl">Starts from</span><span class="hint">To start from an automation’s own steps, make one with Your own steps first.</span></div>`;
+    // one panel (no divider inside): the buttons line up with the fields' left edge and sit in its padding
+    return `<div class="newrec"><div class="form"><div class="field"><span class="fl">Name</span><div class="inpu"><input class="inp" data-rname value="${esc(a.name)}" aria-label="Name" style="width:100%">${ferrHtml(a.err)}</div></div>${starts}</div><div class="rwadd"><button type="button" class="btn sm quiet" ${this._on(() => { this._rec.add = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(() => this._newRecipe())}>Make it</button></div></div>`;
   }
 
   async _newRecipe() {

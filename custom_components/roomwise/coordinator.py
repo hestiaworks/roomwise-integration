@@ -733,6 +733,13 @@ class RoomwiseCoordinator:
         self.recipes_changed()
         return problems, changed
 
+    async def async_remove_recipe(self, recipe_id: str) -> None:
+        """One of My recipes removed (`book.async_remove`: raises `RecipeInUse` while an automation
+        links to it); the page's lists and New automation's tiles follow."""
+        await self.book.async_remove(recipe_id)
+        self._deferred.pop(recipe_id, None)
+        self.recipes_changed()
+
     async def async_apply_recipe(self, old, new, forms: Mapping[str, Mapping] | None = None) -> None:
         """`_apply_recipe` under the automations' locks."""
         async with self._recipe_locks(new.id):

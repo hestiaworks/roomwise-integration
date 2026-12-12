@@ -650,7 +650,8 @@ async def test_recipes_lists_mine_and_the_library(hass, rw_stairs, hass_ws_clien
     ws = await hass_ws_client(hass)
     r = (await ask(ws, {"type": "roomwise/recipes"}))["result"]
     mine = {x["id"]: x for x in r["mine"]}
-    assert mine["staircase"] == {"id": "staircase", "name": "Staircase", "sub": "used by 1 automation", "update": False}
+    assert mine["staircase"] == {"id": "staircase", "name": "Staircase", "sub": "used by 1 automation", "update": False,
+                                 "used_by": [STAIRS.name]}
     lib = {x["id"]: x for x in r["library"]}
     assert lib["staircase"]["added"] is True and lib["fan"]["added"] is False and lib["fan"]["sub"]
     assert {"staircase", "fan", "motion_light"} <= {t["id"] for t in r["tiles"]}

@@ -323,13 +323,17 @@ def recipe_tiles() -> list:
 def recipe_book() -> dict:
     """`roomwise/recipes`' My recipes and Library: every recipe the made-up house uses is in My
     recipes (as at the update to 0.2); the Staircase has a Library update waiting."""
-    used: dict[str, int] = {}
+    users: dict[str, list[str]] = {}
     for a in automations():
         if a.recipe is not None:
-            used[a.recipe.id] = used.get(a.recipe.id, 0) + 1
+            users.setdefault(a.recipe.id, []).append(a.name)
     word = lambda n: f"used by {n} automation{'s' if n != 1 else ''}"  # noqa: E731
-    mine = [{"id": rid, "name": LIBRARY[rid].name, "sub": word(n), "update": rid == "staircase"} for rid, n in used.items()]
-    library = [{"id": rid, "name": r.name, "sub": " ".join(p.text for p in words.tile(r)), "added": rid in used}
+    mine = [{"id": rid, "name": LIBRARY[rid].name, "sub": word(len(names)), "update": rid == "staircase", "used_by": names}
+            for rid, names in users.items()]
+    # 0.2.1: one added from the Library and not used yet, so its row can be removed
+    spare = next(rid for rid in sorted(LIBRARY) if rid not in users)
+    mine.append({"id": spare, "name": LIBRARY[spare].name, "sub": "not used yet", "update": False, "used_by": []})
+    library = [{"id": rid, "name": r.name, "sub": " ".join(p.text for p in words.tile(r)), "added": rid in users or rid == spare}
                for rid, r in LIBRARY.items()]
     by_name = lambda x: x["name"].lower()  # noqa: E731
     return {"mine": sorted(mine, key=by_name), "library": sorted(library, key=by_name)}
@@ -514,6 +518,10 @@ FIXTURE_HASS = """(() => {
     "roomwise/automation/create": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
     "roomwise/recipes": () => ({ tiles: F.recipes, ...F.book }),
     "roomwise/recipe/add": (m) => ({ id: m.recipe_id }),
+    "roomwise/recipe/remove": (m) => {
+      const r = F.book.mine.find((x) => x.id === m.recipe_id);
+      return m.confirm ? { ok: true } : { confirm: `Remove ‘${r.name}’ from My recipes? Its file is deleted. A Library recipe can be added again.`, used: r.used_by };
+    },
     "roomwise/recipe/get": (m) => F.recipe_get[m.recipe_id] || F.recipe_get.staircase,
     "roomwise/recipe/dump": (m) => { const r = F.recipe_get[m.recipe_id] || F.recipe_get.staircase; return { ...r, model: m.model }; },
     "roomwise/recipe/save": (m) => (m.confirm ? { ok: true } : { confirm: "Save Staircase? 1 automation uses it: Staircase lights. It gets the new setting at its default, 1.5 m, and keeps everything you set before.", count: 1, button: "Save and update 1 automation" }),

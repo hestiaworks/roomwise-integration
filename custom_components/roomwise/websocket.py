@@ -54,7 +54,7 @@ from .coordinator import RecipeBusy
 from .house import EngineSettings, HouseSettings, resolve, validate_engine, validate_house
 from .model import Automation, Replaced, row_from_dict, row_to_dict, validate_rows
 from .helper_specs import unique_id
-from .recipe_book import FOLDER
+from .recipe_book import FOLDER, RecipeInUse
 from .recipes import kinds_buttons, words
 from .recipes.compile import build_rows, template_rows
 from .recipes import apply, edit
@@ -66,6 +66,7 @@ from .tariff_zones import check as check_zones
 ERR_NOT_LOADED = "not_loaded"
 ERR_CLOSED = "closed"
 ERR_BUSY = "busy"
+ERR_IN_USE = "in_use"
 NO_NAME = "Give it a name."
 ACTIVITY_DAYS = 14
 _RECIPE_ID = vol.Match(r"^[a-z0-9_]+$")  # a file name under /config/roomwise/recipes/, never a path
@@ -832,7 +833,8 @@ def ws_recipes(hass, connection, msg, co) -> None:
     recipes, then the Library's not added yet (choosing one copies it to My recipes)."""
     book = co.book
     updates = book.updates()
-    mine = [{"id": rid, "name": r.name, "sub": _used_words(len(_used_by(co, rid))), "update": rid in updates}
+    mine = [{"id": rid, "name": r.name, "sub": _used_words(len(_used_by(co, rid))), "update": rid in updates,
+             "used_by": _used_by(co, rid)}
             for rid, r in sorted(book.mine.items(), key=lambda x: x[1].name.lower())]
     added = {r.from_[0] for r in book.mine.values() if r.from_ is not None} | set(book.mine)
     library = [{"id": rid, "name": r.name, "sub": " ".join(p.text for p in words.tile(r)), "added": rid in added}
@@ -971,6 +973,34 @@ async def ws_recipe_new(hass, connection, msg, co) -> None:
     rid = await co.book.async_new(msg["name"], rows)
     co.recipes_changed()
     connection.send_result(msg["id"], {"id": rid})
+
+
+@_command({"type": "recipe/remove", vol.Required("recipe_id"): _RECIPE_ID,
+           vol.Optional("confirm", default=False): bool})
+async def ws_recipe_remove(hass, connection, msg, co) -> None:
+    """One of My recipes removed: `{confirm, used}` first (`used`: the automations that link to it —
+    then it can't be removed); with `confirm: true` its file is deleted and it is forgotten,
+    `{ok}`, or the error `in_use` while any automation links to it."""
+    book, rid = co.book, msg["recipe_id"]
+    if not book.has(rid):
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"There is no recipe {rid} in My recipes")
+        return
+    if not msg["confirm"]:
+        r = book.mine.get(rid)
+        library = rid in recipes.LIBRARY or (r is not None and r.from_ is not None)
+        question = f"Remove ‘{r.name if r is not None else rid}’ from My recipes? Its file is deleted."
+        connection.send_result(msg["id"], {"confirm": question + (" A Library recipe can be added again." if library else ""),
+                                           "used": book.users(rid)})
+        return
+    try:
+        await co.async_remove_recipe(rid)
+    except RecipeInUse as err:
+        connection.send_error(msg["id"], ERR_IN_USE, str(err))
+        return
+    except OSError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, f"The file can’t be deleted: {err}")
+        return
+    connection.send_result(msg["id"], {"ok": True})
 
 
 @_command({"type": "recipe/save", vol.Required("recipe_id"): _RECIPE_ID, vol.Required("text"): str,
@@ -1241,7 +1271,7 @@ def ws_listen(hass, connection, msg, co) -> None:
 
 COMMANDS = (ws_subscribe, ws_get, ws_save, ws_quick, ws_create, ws_enable, ws_disable, ws_steps_view, ws_edit_steps,
             ws_delete, ws_house_get, ws_house_save, ws_light_save, ws_recipes, ws_activity, ws_trips, ws_candidates,
-            ws_buttons, ws_listen, ws_recipe_get, ws_recipe_dump, ws_recipe_check, ws_recipe_complete, ws_recipe_add, ws_recipe_new,
+            ws_buttons, ws_listen, ws_recipe_get, ws_recipe_dump, ws_recipe_check, ws_recipe_complete, ws_recipe_add, ws_recipe_new, ws_recipe_remove,
             ws_recipe_save, ws_recipe_update, ws_make_setting, ws_helper_rename, ws_helper_remove, ws_made, ws_unused,
             ws_tariff_get, ws_tariff_save, ws_tariff_enable, ws_tariff_disable, ws_engine_get, ws_engine_save,
             ws_import_list, ws_import_run)

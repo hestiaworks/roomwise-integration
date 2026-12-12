@@ -22,6 +22,7 @@ over (`ConfigStore.dismissed_updates`), until the Library has a newer one.
 
 from __future__ import annotations
 
+import asyncio
 import difflib
 import json
 import logging
@@ -46,6 +47,15 @@ FOLDER = ("roomwise", "recipes")
 SUFFIX = ".yaml"
 MISSING = "The file is gone. Roomwise keeps running the last good version; save the recipe on the page to write it again."
 ID = re.compile(r"[a-z0-9_]+")
+
+
+class RecipeInUse(Exception):
+    """A recipe automations link to can't be removed."""
+
+    def __init__(self, names: list[str]) -> None:
+        self.names = names
+        listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+        super().__init__(f"Used by {listed} — delete or change those first.")
 
 
 @dataclass(frozen=True)
@@ -125,6 +135,9 @@ class RecipeBook:
         self.incoming: dict[str, RecipeFile] = {}  # a changed file that reads and builds, not taken yet
         self.folder_error: str | None = None  # why /config/roomwise/recipes/ can't be read, if it can't
         self.bad_names: list[str] = []  # files in the folder whose name isn't a recipe id: passed over
+        # a check reads in the executor and takes on the loop; a removal waits for it (and it for a
+        # removal), so a file read just before it was deleted never comes back
+        self._lock = asyncio.Lock()
 
     # ---- where ---------------------------------------------------------------------------
 
@@ -237,16 +250,17 @@ class RecipeBook:
     async def async_check(self) -> bool:
         """The files read again where they changed (mtime); True when any recipe, any file's
         problems, or what waits in `incoming` changed."""
-        had_error = self.folder_error
-        found = await self.hass.async_add_executor_job(self._read_changed)
-        if not found:
-            return had_error != self.folder_error
-        before, problems = dict(self.mine), {k: list(v) for k, v in self.problems.items()}
-        incoming = dict(self.incoming)
-        if self._take(found):
-            await self.config.async_save()
-        self.use()
-        return self.mine != before or self.problems != problems or self.incoming != incoming
+        async with self._lock:
+            had_error = self.folder_error
+            found = await self.hass.async_add_executor_job(self._read_changed)
+            if not found:
+                return had_error != self.folder_error
+            before, problems = dict(self.mine), {k: list(v) for k, v in self.problems.items()}
+            incoming = dict(self.incoming)
+            if self._take(found):
+                await self.config.async_save()
+            self.use()
+            return self.mine != before or self.problems != problems or self.incoming != incoming
 
     def _used(self) -> set[str]:
         return {a.recipe.id for a in self.config.automations.values() if a.recipe is not None}
@@ -452,6 +466,38 @@ class RecipeBook:
             raise ValueError(f"A new recipe can't be written: {problems[0].text}")
         await self._async_put(r, text, problems)
         return rid
+
+    # ---- removing ------------------------------------------------------------------------------
+
+    def has(self, recipe_id: str) -> bool:
+        """One of My recipes: it runs, or its file was read (a broken one too)."""
+        return recipe_id in self.mine or recipe_id in self.texts or recipe_id in self._mtimes
+
+    def users(self, recipe_id: str) -> list[str]:
+        """The names of the automations that link to the recipe."""
+        return [a.name for a in self.config.automations.values() if a.recipe is not None and a.recipe.id == recipe_id]
+
+    def _unlink(self, recipe_id: str) -> None:
+        """Executor: the file (and a half-written one beside it) deleted."""
+        path = self.path(recipe_id)
+        path.unlink(missing_ok=True)
+        path.with_name(path.name + ".tmp").unlink(missing_ok=True)
+
+    async def async_remove(self, recipe_id: str) -> None:
+        """The recipe out of My recipes: its file deleted (in the executor) and forgotten here and in
+        the store's cache. Raises `RecipeInUse` while any automation links to it: nothing changes.
+        The Library's recipe of the same id (if any) is what `RECIPES` holds again, and nothing
+        copies it back unless an automation links to it (`async_ensure`)."""
+        async with self._lock:
+            if names := self.users(recipe_id):
+                raise RecipeInUse(names)
+            await self.hass.async_add_executor_job(self._unlink, recipe_id)
+            for held in (self.mine, self.texts, self.problems, self.incoming, self._mtimes):
+                held.pop(recipe_id, None)
+            self.config.recipes_cache.pop(recipe_id, None)
+            self.config.dismissed_updates.pop(recipe_id, None)
+            await self.config.async_save()
+            self.use()
 
     # ---- updates -----------------------------------------------------------------------------
 

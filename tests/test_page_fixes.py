@@ -87,3 +87,44 @@ def test_no_save_swallows_a_question():
                 assert "confirm" in body, (m.group(1), cmd)
     send = src[src.index("  async _mkSend("):]
     assert "res.confirm" in send[:send.index("\n  }\n")]   # make_setting built in _mkSave, sent here
+
+
+def _body(src: str, head: str) -> str:
+    start = src.index(head)
+    return src[start:src.index("\n  }\n", start)]
+
+
+def test_my_recipes_rows_can_be_removed():
+    """0.2.1: a quiet Remove on each My recipes row, asked first; off with "Used by …" when in use."""
+    src = PAGE.read_text(encoding="utf-8")
+    screen = _body(src, "  _recipesScreen() {")
+    assert 'class="btn sm quiet"${users.length ? " disabled"' in screen and ">Remove</button>" in screen
+    assert "`Used by ${andList(users)} — delete or change those first.`" in screen
+    ask = _body(src, "  async _askRemove(id) {")
+    assert '_ws({ type: "roomwise/recipe/remove", recipe_id: id })' in ask and "res.confirm" in ask
+    go = _body(src, "  async _removeRecipe(id) {")
+    assert "confirm: true" in go and "this._loadRecipes(true)" in go
+    assert 'class="confirm-row" role="alertdialog" aria-label="Remove' in _body(src, "  _removeRow(r) {")
+
+
+def test_library_rows_say_what_adding_does():
+    """0.2.1 (owner): "Add to My recipes", a line that recipes are templates, and after adding
+    "Make an automation from it" to New automation's form for the copy."""
+    src = PAGE.read_text(encoding="utf-8")
+    screen = _body(src, "  _recipesScreen() {")
+    assert ">Add to My recipes</button>" in screen and ">Added</button>" in screen
+    assert '<div class="quiet-line">Recipes are templates. An automation is made from one with New automation.</div>' in screen
+    assert 'data-v="#new/${esc(encodeURIComponent(copy))}">Make an automation from it</button>' in screen
+    assert "this._rec.fresh[libraryId] = res.id;" in _body(src, "  async _addRecipe(libraryId) {")
+
+
+def test_new_recipe_panel_is_one_panel_and_starts_from_is_explained():
+    """0.2.1 (owner): the buttons sat on the band's divider, right of the fields; "Starts from" with
+    only "From scratch" in it confused."""
+    src = PAGE.read_text(encoding="utf-8")
+    form = _body(src, "  _newRecipeForm() {")
+    assert 'return `<div class="newrec"><div class="form">' in form and 'style="padding-top:0"' not in form
+    assert ".newrec .form{padding:20px 20px 16px}" in src and ".newrec .rwadd{padding:0 20px 20px}" in src
+    assert "own.length\n      ? " in form
+    assert "To start from an automation’s own steps, make one with Your own steps first." in form
+    assert "From scratch: an empty recipe. From an automation: a copy of its steps, which you can turn into settings." in form
