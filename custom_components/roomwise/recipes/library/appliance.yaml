@@ -16,7 +16,7 @@ inputs:
   own_cycle:      {type: on/off, default: true, label: Detects its own cycle, section: plug,
                    help: "Off: it reads its Appliance Cycle sensor."}
   start_w:        {type: watts, default: 10, label: Running above · for, pair: start_min, section: cycle,
-                   help: "Standby on this plug is 1–2 W."}
+                   help: "Standby on most plugs is a few watts."}
   start_min:      {type: minutes, default: 2, section: cycle}
   idle_w:         {type: watts, default: 5, label: Finished below · for, pair: finish_min, section: cycle,
                    help: "Long enough that a pause mid-wash doesn’t count."}

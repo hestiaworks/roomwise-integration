@@ -92,3 +92,9 @@ def test_the_recipe_runs_as_an_automation():
     r = run(a, [cycle("idle", "running"), cycle("running", "finished", at("19:20"), WASH_ATTRS)])
     assert cmds(r) == [("notify", ("notify.phone",), {
         "title": "Washing machine", "message": "🧺 Washing machine finished · 1 h 42 min · 0.90 kWh · 4.32 UAH"})]
+
+
+def test_the_running_hint_fits_any_plug():
+    """Decided in the final review: the Library's hint named one plug's standby."""
+    help_ = next(i.help for i in RECIPES["appliance"].file.inputs if i.key == "start_w")
+    assert help_ == "Standby on most plugs is a few watts."
