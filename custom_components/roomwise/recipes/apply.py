@@ -1,0 +1,268 @@
+"""A recipe edit reaching the automations made from it; "Make it a setting". Pure module.
+
+Saving a recipe changes every automation linked to it, as a blueprint does: `plan_change` says
+which ones and how (settings added, removed or reset, rows dropped), `confirm_text` asks in the
+canvas's words, `blocked` refuses an edit that would drop a power-cycle mid-way, and
+`apply_change` gives each automation its new form — values set before are kept while their input
+remains with the same kind and the value still fits; new inputs start at their defaults; removed
+inputs' values go; a value that no longer fits goes back to the default.
+
+`make_setting` turns a literal in a recipe's steps into a new input: the input is added and the
+value at that row path becomes `$key` (a trigger option not written yet, such as a distance limit
+the chip's popover offers, is added with it). Row paths are the sentence chips' edit paths
+(`triggers/1/within_m`, `action/brightness/night`, `condition/entity`, `settings/window_s`);
+a trigger's index counts the step's triggers as the file writes them.
+"""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any
+
+from ..house import HouseSettings, resolve
+from ..model import ACTION_KINDS, Automation, RecipeLink
+from .compile import build_rows
+from .fileformat import CONDITION_KINDS, TRIGGER_KINDS, Input, RecipeFile, dump, house_key
+from .kinds import validate_value
+from .words import number_words
+
+if TYPE_CHECKING:
+    from ..engine import RunState
+
+
+@dataclass(frozen=True)
+class Change:
+    automations: tuple[str, ...]   # the automations linked to the recipe
+    added: tuple[str, ...]         # input keys the new version adds
+    removed: tuple[str, ...]       # input keys it no longer has
+    reset: tuple[str, ...]         # input keys whose value some automation can't keep
+    dropped_rows: tuple[str, ...]  # row ids some automation no longer has
+
+
+def _default(i: Input) -> Any:
+    return None if house_key(i.default) else copy.deepcopy(i.default)
+
+
+def _keeps(old: Input | None, new: Input, value: Any) -> bool:
+    return old is not None and old.kind == new.kind and validate_value(new.kind, value, new.least) is None
+
+
+def _form(old: RecipeFile, new: RecipeFile, form: Mapping) -> tuple[dict, list[str]]:
+    """The form for the new version, and the keys whose value went back to the default."""
+    before = {i.key: i for i in old.inputs}
+    out: dict[str, Any] = {}
+    reset: list[str] = []
+    for i in new.inputs:
+        if i.key in form and _keeps(before.get(i.key), i, form[i.key]):
+            out[i.key] = copy.deepcopy(form[i.key])
+            continue
+        out[i.key] = _default(i)
+        if i.key in before and i.key in form and form[i.key] != out[i.key]:
+            reset.append(i.key)
+    return out, reset
+
+
+def apply_change(old: RecipeFile, new: RecipeFile, a: Automation) -> Automation:
+    """The automation as the new version of its recipe makes it (its link follows the file's version)."""
+    if a.recipe is None:
+        return a
+    form, _ = _form(old, new, a.recipe.form)
+    return replace(a, recipe=RecipeLink(a.recipe.id, new.version, form))
+
+
+def _ids(rows) -> set[str]:
+    out: set[str] = set()
+    for r in rows:
+        out.add(r.id)
+        for sub in r.branches.values():
+            out |= _ids(sub)
+    return out
+
+
+def rows_dropped(old: RecipeFile, new: RecipeFile, a: Automation, house: HouseSettings) -> set[str]:
+    """The row ids this automation has now and won't have under the new version."""
+    if a.recipe is None:
+        return set()
+    h = resolve(house, a.overrides)
+    before = build_rows(old, a.recipe.form, h, a.name)
+    after = build_rows(new, apply_change(old, new, a).recipe.form, h, a.name)
+    return _ids(before) - _ids(after)
+
+
+def plan_change(old: RecipeFile, new: RecipeFile, automations: Mapping[str, Automation],
+                house: HouseSettings) -> Change:
+    linked = {aid: a for aid, a in automations.items() if a.recipe is not None and a.recipe.id == new.id}
+    have, now = [i.key for i in old.inputs], [i.key for i in new.inputs]
+    reset: list[str] = []
+    dropped: set[str] = set()
+    for a in linked.values():
+        reset += [k for k in _form(old, new, a.recipe.form)[1] if k not in reset]
+        dropped |= rows_dropped(old, new, a, house)
+    return Change(tuple(linked), tuple(k for k in now if k not in have), tuple(k for k in have if k not in now),
+                  tuple(reset), tuple(sorted(dropped)))
+
+
+# --- Words ------------------------------------------------------------------------------------
+
+def _and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _value_words(i: Input) -> str:
+    if house_key(i.default):
+        return "as in Settings"
+    v = i.default
+    if isinstance(v, bool):
+        return "on" if v else "off"
+    if v is None or v == "" or v == [] or v == {}:
+        return "not set"
+    return number_words(i.kind, v)
+
+
+def _label(i: Input) -> str:
+    return i.label or i.key.replace("_", " ")
+
+
+def confirm_text(name: str, change: Change, new: RecipeFile, names: Mapping[str, str]) -> str:
+    """"Save Staircase? 1 automation uses it: Staircase. It gets the new setting at its default,
+    1.5 m, and keeps everything you set before." (n automations: "…use it: A, B and C. They get …")."""
+    n = len(change.automations)
+    who = _and([names.get(aid, aid) for aid in change.automations])
+    one = n == 1
+    head = f"Save {name}? {n} automation{'' if one else 's'} use{'s' if one else ''} it: {who}."
+    inputs = {i.key: i for i in new.inputs}
+    added = [inputs[k] for k in change.added if k in inputs]
+    they, keep = ("It", "keeps") if one else ("They", "keep")
+    if len(added) == 1:
+        body = f" {they} {'gets' if one else 'get'} the new setting at its default, {_value_words(added[0])}, and {keep} everything you set before."
+    elif added:
+        body = (f" {they} {'gets' if one else 'get'} the new settings at their defaults, "
+                f"{_and([_value_words(i) for i in added])}, and {keep} everything you set before.")
+    else:
+        body = f" {they} {keep} everything you set before."
+    tail = "".join(f" · {_label(inputs[k])} goes back to {_value_words(inputs[k])}: the old value doesn’t fit."
+                   for k in change.reset if k in inputs)
+    return head + body + tail
+
+
+def confirm_button(change: Change) -> str:
+    n = len(change.automations)
+    return f"Save and update {n} automation{'' if n == 1 else 's'}"
+
+
+def blocked(change: Change, runs: Mapping[str, RunState], names: Mapping[str, str] | None = None) -> str | None:
+    """Why the edit can't be saved now: a row it drops is a power-cycle with its plug off (only its
+    memory brings the plug back on)."""
+    for aid in change.automations:
+        run = runs.get(aid)
+        if run is None:
+            continue
+        for rid in change.dropped_rows:
+            mem = run.memory.get(rid)
+            if isinstance(mem, Mapping) and mem.get("in_progress"):
+                return f"{(names or {}).get(aid, aid)} is in the middle of a power-cycle; save again when it has finished."
+    return None
+
+
+# --- Make it a setting --------------------------------------------------------------------------
+
+_TRIGGER_BACK = {"from_": "from", "for_s": "for", "within_m": "within"}
+_ACTION_BACK = {"after_s": "after", "for_s": "for"}
+
+
+def _find(steps: list, row_id: str) -> dict | None:
+    for step in steps:
+        if step.get("id") == row_id:
+            return step
+        for sub in (step.get("branches") or {}).values():
+            if (found := _find(sub, row_id)) is not None:
+                return found
+    return None
+
+
+def _head(spec: Mapping, kinds) -> str:
+    return next(k for k in spec if k in kinds)
+
+
+def _where(step: dict, parts: list[str]) -> tuple[dict, list[str]]:
+    """The mapping in the step and the keys inside it that a row path points at."""
+    first, rest = parts[0], parts[1:]
+    if first == "triggers":
+        spec = step["when"][int(rest[0])]
+        field, more = rest[1], rest[2:]
+        if field in ("entity", "button", "at"):
+            key = _head(spec, TRIGGER_KINDS)
+        elif field == "within_s" and "within_s" not in spec:
+            key = "within"
+        else:
+            key = _TRIGGER_BACK.get(field, field)
+        return spec, [key, *more]
+    if first == "action":
+        spec = step["then"]
+        field, more = rest[0], rest[1:]
+        if field == "targets":
+            return spec, [_head(spec, ACTION_KINDS)]
+        if field == "params":
+            return spec, more
+        return spec, [_ACTION_BACK.get(field, field), *more]
+    if first == "condition":
+        spec = step["if"]
+        field = rest[0]
+        if field in ("entity", "periods", "triggers"):
+            return spec, [_head(spec, CONDITION_KINDS)]
+        return spec, ["is" if field == "is_" else field]
+    if first == "settings":
+        if "block" in step and rest[0] != "holds":
+            return step.setdefault("with", {}), rest
+        return step.setdefault("settings", {}), rest
+    raise KeyError(f"No step value at {'/'.join(parts)}")
+
+
+def make_setting(r: RecipeFile, row_id: str, path: str, value: Any, new_input: Input) -> RecipeFile:
+    """The recipe with a new input and `$key` where the row path held a value (`value`, which is
+    also the input's default when it gives none)."""
+    if any(i.key == new_input.key for i in r.inputs):
+        raise ValueError(f"There’s already a setting “{new_input.key}”.")
+    steps = copy.deepcopy([dict(s) for s in r.steps])
+    step = _find(steps, row_id)
+    if step is None:
+        raise KeyError(f"There is no step {row_id}")
+    spec, keys = _where(step, [p for p in path.split("/") if p])
+    for k in keys[:-1]:
+        spec = spec.setdefault(k, {})
+    spec[keys[-1]] = f"${new_input.key}"
+    if new_input.default is None and value is not None:
+        new_input = replace(new_input, default=copy.deepcopy(value))
+    out = replace(r, inputs=(*r.inputs, new_input), steps=tuple(steps))
+    return replace(out, text=dump(out))
+
+
+_JSON = {"from_": "from", "is_": "is"}
+
+
+def set_row_value(rows, row_id: str, path: str, value: Any):
+    """The rows with the value at one row's edit path set (an own copy's "change it here only")."""
+    from ..model import row_from_dict, row_to_dict
+
+    def walk(items: list[dict]) -> bool:
+        for d in items:
+            if d["id"] == row_id:
+                keys = [_JSON.get(p, p) for p in path.split("/") if p]
+                spot: Any = d
+                for k in keys[:-1]:
+                    spot = spot[int(k)] if isinstance(spot, list) else spot.setdefault(k, {})
+                if isinstance(spot, list):
+                    spot[int(keys[-1])] = copy.deepcopy(value)
+                else:
+                    spot[keys[-1]] = copy.deepcopy(value)
+                return True
+            if any(walk(sub) for sub in (d.get("branches") or {}).values()):
+                return True
+        return False
+
+    dicts = [row_to_dict(r) for r in rows]
+    if not walk(dicts):
+        raise KeyError(f"There is no step {row_id}")
+    return tuple(row_from_dict(d) for d in dicts)

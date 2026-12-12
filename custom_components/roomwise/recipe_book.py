@@ -227,6 +227,14 @@ class RecipeBook:
         else:
             self.problems.pop(rid, None)
 
+    def defer(self, recipe_id: str, old: RecipeFile) -> None:
+        """A changed file not taken now (it would drop a power-cycle mid-way): the old version keeps
+        running and the file is read again at the next check."""
+        self.mine[recipe_id] = old
+        self.config.recipes_cache[recipe_id] = old.text
+        self._mtimes.pop(recipe_id, None)
+        self.use()
+
     def use(self) -> None:
         """`RECIPES` becomes My recipes, plus the Library's for the ids without a My copy."""
         recipes.use({**{k: v for k, v in recipes.LIBRARY.items() if k not in self.mine}, **self.mine})
@@ -347,7 +355,12 @@ class RecipeBook:
         return copy_text(recipes.LIBRARY[r.from_[0]], recipe_id, r.name if r.name != recipes.LIBRARY[r.from_[0]].name else None)
 
     async def async_take_update(self, recipe_id: str) -> None:
+        """The Library's version written (the coordinator's `async_save_recipe` also moves the
+        automations; this is the file alone)."""
         await self.async_save(recipe_id, self.update_text(recipe_id))
+        await self.async_take_update_done(recipe_id)
+
+    async def async_take_update_done(self, recipe_id: str) -> None:
         if self.config.dismissed_updates.pop(recipe_id, None) is not None:
             await self.config.async_save()
 

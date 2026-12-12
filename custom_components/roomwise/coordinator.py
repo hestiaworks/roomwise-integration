@@ -73,6 +73,8 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml
 
 from . import blocks, engine, importer, moving, periods, recipes, view, zigbee
+from .recipes import apply
+from .recipes.compile import build_rows as compile_rows
 from .activity import Entry, entry_of
 from .blocks import steps
 from .blocks.recovery import TRIES as PLUG_TRIES
@@ -635,11 +637,105 @@ class RoomwiseCoordinator:
 
     async def async_check_recipes(self) -> bool:
         """My recipes files read again where they changed; the automations made from a changed
-        one run it from now on. True when anything changed."""
-        if self._stopped or not await self.book.async_check():
+        one follow it from now on (`async_apply_recipe`). One that would drop a power-cycle with
+        its plug off waits: the old version runs until a later check finds the cycle done.
+        True when anything changed."""
+        if self._stopped:
             return False
+        before = dict(self.book.mine)
+        if not await self.book.async_check():
+            return False
+        for rid, new in list(self.book.mine.items()):
+            old = before.get(rid)
+            if old is None or old == new:
+                continue
+            if why := self.recipe_blocked(old, new):
+                _LOGGER.info("Roomwise: %s.yaml changed; taken once this is over: %s", rid, why)
+                self.book.defer(rid, old)
+                continue
+            await self.async_apply_recipe(old, new)
         self.recipes_changed()
         return True
+
+    def recipe_blocked(self, old, new) -> str | None:
+        """Why a new version of a recipe can't be taken now (a power-cycle it drops is mid-way)."""
+        change = apply.plan_change(old, new, self.config.automations, self.config.house)
+        return apply.blocked(change, self.runtime.runs, {aid: a.name for aid, a in self.config.automations.items()})
+
+    def recipe_changes(self, old, new, forms: Mapping[str, Mapping] | None = None, *,
+                       rows_only: bool = False) -> list[str]:
+        """The automations a new version of the recipe would change (their form or their rows;
+        `rows_only`: their rows)."""
+        out = []
+        for aid, a in self.config.automations.items():
+            if a.recipe is None or a.recipe.id != new.id:
+                continue
+            a2 = self._relinked(old, new, a, (forms or {}).get(aid))
+            h = resolve(self.config.house, a.overrides)
+            if (a2 != a and not rows_only) or compile_rows(old, a.recipe.form, h, a.name) != compile_rows(new, a2.recipe.form, h, a.name):
+                out.append(aid)
+        return out
+
+    @staticmethod
+    def _relinked(old, new, a: Automation, values: Mapping | None) -> Automation:
+        a2 = apply.apply_change(old, new, a)
+        if values:
+            a2 = replace(a2, recipe=replace(a2.recipe, form={**a2.recipe.form, **values}))
+        return a2
+
+    async def async_save_recipe(self, recipe_id: str, text: str,
+                                forms: Mapping[str, Mapping] | None = None) -> tuple[list, list[str]]:
+        """A recipe's text written (only if it compiles; a failed write raises and changes nothing)
+        and its automations moved to it: (the text's problems, the automations changed). `forms`:
+        values some automations get on top (Make it a setting: the one it was made from keeps its value)."""
+        old = self.book.mine.get(recipe_id)
+        problems = await self.book.async_save(recipe_id, text)
+        new = self.book.mine.get(recipe_id)
+        changed: list[str] = []
+        if old is not None and new is not None and new.text == text:
+            changed = self.recipe_changes(old, new, forms)
+            await self.async_apply_recipe(old, new, forms)
+        self.recipes_changed()
+        return problems, changed
+
+    async def async_apply_recipe(self, old, new, forms: Mapping[str, Mapping] | None = None) -> None:
+        """Every automation made from the recipe follows its new version: its form keeps what still
+        fits (`apply.apply_change`). A row the new version drops has its timers and timed actions
+        cancelled and its holds let go — nothing is turned off."""
+        for aid in [aid for aid, a in self.config.automations.items() if a.recipe is not None and a.recipe.id == new.id]:
+            async with self._lock(aid):
+                a = self.config.automations.get(aid)
+                if a is None or a.recipe is None or a.recipe.id != new.id:
+                    continue
+                a2 = self._relinked(old, new, a, (forms or {}).get(aid))
+                h = resolve(self.config.house, a.overrides)
+                before = compile_rows(old, a.recipe.form, h, a.name)
+                after = compile_rows(new, a2.recipe.form, h, a.name)
+                gone = {r.id for r in _walk(before)} - {r.id for r in _walk(after)}
+                if gone:
+                    self._drop_rows(aid, before, after, gone)
+                self.config.automations[aid] = a2
+                self._rows.pop(aid, None)
+        await self.config.async_save()
+        await self.runtime.async_save_now()
+
+    def _drop_rows(self, aid: str, before, after, gone: set[str]) -> None:
+        """Rows that went: their memory, timers and timed actions forgotten, and the holds on lights
+        only they switched let go (nothing is sent)."""
+        def targets(rows, only=None) -> set[str]:
+            return {t for r in _walk(rows) if r.action is not None and (only is None or r.id in only)
+                    for t in r.action.targets}
+
+        theirs = targets(before, gone) - targets(after)
+        run = self.runtime.runs.get(aid)
+        if run is not None:
+            self.runtime.runs[aid] = replace(
+                run, memory={k: v for k, v in run.memory.items() if k not in gone},
+                timers={k: t for k, t in run.timers.items() if k.split(":", 1)[0] not in gone},
+                pending={k: p for k, p in run.pending.items() if k.removeprefix("act:") not in theirs})
+        for light in theirs:
+            if aid in self.holds.holders(light):
+                self.holds.release(light, aid)
 
     def recipes_changed(self) -> None:
         """The recipes in use changed: every automation's rows are built again."""

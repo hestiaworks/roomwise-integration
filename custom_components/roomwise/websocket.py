@@ -10,7 +10,9 @@
 - `recipes` (My recipes, the Library, and the New automation tiles with each recipe's fields for a
   draft), `activity`, `trips`.
 - One recipe: `recipe/get`, `check` (the editor's problems), `complete` (what fits at the cursor),
-  `add` (a Library recipe to My recipes), `new` (from scratch or an automation's steps).
+  `add` (a Library recipe to My recipes), `new` (from scratch or an automation's steps), `save`
+  (its automations follow; asked first), `update` (take the Library's version, or keep mine);
+  `automation/make_setting` ("Make it a setting": this one only, or in the recipe).
 - Pickers: `candidates {role}` (entities for a field, the areas, Zigbee2MQTT switches),
   `switch/buttons`, `switch/listen` (each press on a switch, as it happens).
 
@@ -45,10 +47,13 @@ from .model import Automation, Replaced, row_from_dict, row_to_dict, validate_ro
 from .recipe_book import FOLDER
 from .recipes import kinds_buttons, words
 from .recipes.compile import template_rows
-from .recipes.fileformat import complete, form_sections, parse
+from .recipes import apply
+from .recipes.fileformat import Input, complete, form_sections, parse
+from .recipes.kinds import KINDS
 
 ERR_NOT_LOADED = "not_loaded"
 ERR_CLOSED = "closed"
+ERR_BUSY = "busy"
 NO_NAME = "Give it a name."
 ACTIVITY_DAYS = 14
 
@@ -610,6 +615,110 @@ async def ws_recipe_new(hass, connection, msg, co) -> None:
     connection.send_result(msg["id"], {"id": rid})
 
 
+@_command({"type": "recipe/save", vol.Required("recipe_id"): str, vol.Required("text"): str,
+           vol.Optional("confirm", default=False): bool})
+async def ws_recipe_save(hass, connection, msg, co) -> None:
+    """The recipe's text saved, and every automation made from it updated. `{problems}` when the
+    text has an error (nothing written); `{confirm, count, button}` first when automations would
+    change and `confirm` is false; the error `busy` while a power-cycle it drops is mid-way;
+    else `{ok, changed, problems}` (`problems`: warnings)."""
+    await _save_recipe(connection, msg, co, msg["recipe_id"], msg["text"], msg["confirm"])
+
+
+async def _save_recipe(connection, msg, co, rid: str, text: str, confirm: bool,
+                       forms: Mapping[str, Mapping] | None = None, ask: set[str] | None = None) -> bool:
+    """`ask`: only these automations' changes need the confirm, and only a change of their rows
+    (Make it a setting: the others get the value they had as the new setting's default)."""
+    new, problems = parse(text, rid)
+    if new is None:
+        connection.send_result(msg["id"], {"problems": [_problem(p) for p in problems]})
+        return False
+    old = co.book.mine.get(rid)
+    if old is not None:
+        names = {aid: a.name for aid, a in co.config.automations.items()}
+        change = apply.plan_change(old, new, co.config.automations, co.config.house)
+        moved = [aid for aid in co.recipe_changes(old, new, forms, rows_only=ask is not None)
+                 if ask is None or aid in ask]
+        if moved and not confirm:
+            connection.send_result(msg["id"], {"confirm": apply.confirm_text(new.name, change, new, names),
+                                               "count": len(change.automations),
+                                               "button": apply.confirm_button(change)})
+            return False
+        if why := apply.blocked(change, co.runtime.runs, names):
+            connection.send_error(msg["id"], ERR_BUSY, why)
+            return False
+    try:
+        problems, changed = await co.async_save_recipe(rid, text, forms)
+    except OSError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, f"The file can’t be written: {err}")
+        return False
+    connection.send_result(msg["id"], {"ok": True, "changed": changed, "problems": [_problem(p) for p in problems]})
+    return True
+
+
+@_command({"type": "recipe/update", vol.Required("recipe_id"): str, vol.Required("take"): bool})
+async def ws_recipe_update(hass, connection, msg, co) -> None:
+    """"Take it" (the Library's version written, its automations updated; the page has shown what
+    changes and what would be lost) or "Keep mine" (this Library version passed over)."""
+    rid = msg["recipe_id"]
+    if rid not in co.book.updates():
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"{rid} has no update")
+        return
+    if not msg["take"]:
+        await co.book.async_keep_mine(rid)
+        co.recipes_changed()
+        connection.send_result(msg["id"], {"ok": True})
+        return
+    if await _save_recipe(connection, msg, co, rid, co.book.update_text(rid), True):
+        await co.book.async_take_update_done(rid)
+
+
+_KEY = vol.Match(r"^[a-z][a-z0-9_]*$")
+
+
+@_command({"type": "automation/make_setting", vol.Required("automation_id"): str, vol.Required("row_id"): str,
+           vol.Required("path"): str, vol.Required("value"): object,
+           vol.Required("input"): {vol.Required("key"): _KEY, vol.Required("kind"): vol.In(list(KINDS)),
+                                   vol.Optional("label", default=""): str, vol.Optional("section"): vol.Any(str, None),
+                                   vol.Optional("help", default=""): str},
+           vol.Required("to"): vol.In(["recipe", "own"]), vol.Optional("confirm", default=False): bool})
+async def ws_make_setting(hass, connection, msg, co) -> None:
+    """"Make it a setting" on a Steps chip. `own`: this automation becomes its own copy with the new
+    value (the recipe and the others don't change). `recipe`: the recipe gets the value as a new
+    setting (saved as `recipe/save` does: `confirm` when other automations change); this automation
+    keeps its link and gets `value` in its form, the others the default."""
+    if (a := _automation(connection, msg, co)) is None:
+        return
+    if msg["to"] == "own":
+        own = recipes.edit_steps(a, co.config.house) if a.recipe is not None else a
+        try:
+            rows = apply.set_row_value(own.rows, msg["row_id"], msg["path"], msg["value"])
+        except (KeyError, IndexError, ValueError, TypeError) as err:
+            connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"Nothing to change there: {err}")
+            return
+        if await _store(connection, msg, co, replace(own, rows=rows), _row_errors(rows, co)):
+            connection.send_result(msg["id"], {"ok": True})
+        return
+    if a.recipe is None:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"{a.name} has its own steps, not a recipe")
+        return
+    if a.recipe.id not in co.book.mine:
+        await co.book.async_ensure([a.recipe.id])
+    i = msg["input"]
+    new_input = Input(i["key"], i["kind"], None, i["label"], i["help"], i.get("section"))
+    try:
+        r = apply.make_setting(co.book.mine[a.recipe.id], msg["row_id"], msg["path"], msg["value"], new_input)
+    except ValueError as err:
+        connection.send_result(msg["id"], {"errors": {"input": str(err)}})
+        return
+    except (KeyError, IndexError, TypeError) as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"Nothing to make a setting of there: {err}")
+        return
+    others = {aid for aid, x in co.config.automations.items() if aid != a.id}
+    await _save_recipe(connection, msg, co, a.recipe.id, r.text, msg["confirm"],
+                       forms={a.id: {i["key"]: msg["value"]}}, ask=others)
+
+
 @_command({"type": "activity", vol.Optional("day"): str, vol.Optional("everything", default=False): bool},
           is_async=False)
 def ws_activity(hass, connection, msg, co) -> None:
@@ -733,7 +842,8 @@ def ws_listen(hass, connection, msg, co) -> None:
 
 COMMANDS = (ws_subscribe, ws_get, ws_save, ws_quick, ws_create, ws_enable, ws_disable, ws_steps_view, ws_edit_steps,
             ws_delete, ws_house_get, ws_house_save, ws_light_save, ws_recipes, ws_activity, ws_trips, ws_candidates,
-            ws_buttons, ws_listen, ws_recipe_get, ws_recipe_check, ws_recipe_complete, ws_recipe_add, ws_recipe_new)
+            ws_buttons, ws_listen, ws_recipe_get, ws_recipe_check, ws_recipe_complete, ws_recipe_add, ws_recipe_new,
+            ws_recipe_save, ws_recipe_update, ws_make_setting)
 
 
 @callback

@@ -680,3 +680,181 @@ async def test_recipe_add_and_new(hass, rw_stairs, hass_ws_client):
     r = await ask(ws, {"type": "roomwise/recipe/new", "name": "Landing", "from_automation": STAIRS.id})
     assert r["result"] == {"id": "landing"} and rw_stairs.coordinator.book.mine["landing"].steps[0]["id"] == "stairs.when"
     assert (await ask(ws, {"type": "roomwise/recipe/new", "name": " "}))["result"] == {"errors": {"name": "Give it a name."}}
+
+
+# --- editing a recipe reaches its automations -------------------------------------------------
+
+async def ws_now(hass, hass_ws_client, hass_admin_user):
+    """A client whose token is made at the (frozen) time now: these tests move the clock by hours."""
+    from pytest_homeassistant_custom_component.common import CLIENT_ID
+
+    refresh = await hass.auth.async_create_refresh_token(hass_admin_user, CLIENT_ID)
+    return await hass_ws_client(hass, hass.auth.async_create_access_token(refresh))
+
+
+def _without_down_branch(text: str) -> str:
+    """The staircase file with no "down" branch (the kitchen light going down goes)."""
+    lines = text.splitlines(keepends=True)
+    start = next(i for i, x in enumerate(lines) if x.strip() == "down:")
+    end = next(i for i in range(start + 1, len(lines)) if lines[i].strip().startswith("one_end:"))
+    return "".join(lines[:start] + lines[end:])
+
+
+@pytest.fixture
+async def rw_stairs_running(hass, hass_storage, freezer):
+    """The e2e staircase at night, just after someone went down: the kitchen light on, held, its
+    timed off pending."""
+    from .test_e2e_staircase import _start as stairs_start, at_night, down_trip, staircase
+
+    rt = await stairs_start(hass, hass_storage, freezer, staircase())
+    at_night(freezer)
+    await down_trip(hass, freezer)
+    aid = next(iter(rt.config.automations))
+    assert "act:light.kitchen_led" in rt.runtime.runs[aid].pending
+    assert aid in rt.coordinator.holds.holders("light.kitchen_led")
+    hass.data["roomwise_test_calls"].clear()
+    return rt
+
+
+async def test_dropped_row_cancels_timers_and_releases_holds(hass, hass_ws_client, hass_admin_user, rw_stairs_running):
+    from .conftest import calls
+
+    rt = rw_stairs_running
+    aid = next(iter(rt.config.automations))
+    text = _without_down_branch(rt.coordinator.book.texts["staircase"])
+    ws = await ws_now(hass, hass_ws_client, hass_admin_user)
+    r = await ask(ws, {"type": "roomwise/recipe/save", "recipe_id": "staircase", "text": text, "confirm": True})
+    assert r["result"]["ok"] is True and r["result"]["changed"] == [aid]
+    run = rt.runtime.runs[aid]
+    assert "act:light.kitchen_led" not in run.pending and "act:light.staircase_led" in run.pending  # the stairs' off stays
+    assert rt.coordinator.holds.holders("light.kitchen_led") == () and calls(hass, "light", "turn_off") == []
+    assert aid in rt.coordinator.holds.holders("light.staircase_led")
+    assert "down" not in rt.coordinator.rows_of(rt.config.automations[aid])[-1].branches
+
+
+async def test_save_without_confirm_asks_first(hass, hass_ws_client, hass_admin_user, rw_stairs):
+    book = rw_stairs.coordinator.book
+    v1 = book.texts["staircase"]
+    v2 = v1.replace("  window_s:", "  extra_s:          {type: seconds, default: 5, label: Extra, section: stairs}\n  window_s:", 1)
+    ws = await ws_now(hass, hass_ws_client, hass_admin_user)
+    r = (await ask(ws, {"type": "roomwise/recipe/save", "recipe_id": "staircase", "text": v2, "confirm": False}))["result"]
+    assert r["count"] == 1 and r["confirm"].startswith("Save Staircase?") and r["button"] == "Save and update 1 automation"
+    assert book.path("staircase").read_text(encoding="utf-8") == v1
+    r = (await ask(ws, {"type": "roomwise/recipe/save", "recipe_id": "staircase", "text": v2, "confirm": True}))["result"]
+    assert r["ok"] is True and book.path("staircase").read_text(encoding="utf-8") == v2
+    assert rw_stairs.config.automations[STAIRS.id].recipe.form["extra_s"] == 5
+
+
+async def test_save_with_a_problem_writes_nothing(hass, hass_ws_client, hass_admin_user, rw_stairs):
+    ws = await ws_now(hass, hass_ws_client, hass_admin_user)
+    r = (await ask(ws, {"type": "roomwise/recipe/save", "recipe_id": "staircase", "text": "recipe: staircase\nname: [",
+                        "confirm": True}))["result"]
+    assert r["problems"][0]["line"] == 2 and "ok" not in r
+
+
+async def test_save_refused_while_a_power_cycle_it_drops_is_mid_way(hass, hass_ws_client, hass_admin_user, hass_storage, freezer):
+    from .test_upgrade import load_fixture, saved_at
+
+    load_fixture(hass_storage, "0_1")
+    freezer.move_to(saved_at("0_1"))
+    rt = await start(hass)
+    rt.runtime.runs["fixture_boiler_recovery"].memory["recovery.block"]["in_progress"] = True
+    text = rt.coordinator.book.texts["recovery"]
+    cut = text.index("  - id: recovery.block")
+    without = text[:cut] + text[text.index("words:"):]
+    ws = await ws_now(hass, hass_ws_client, hass_admin_user)
+    r = await ask(ws, {"type": "roomwise/recipe/save", "recipe_id": "recovery", "text": without, "confirm": True})
+    assert r["error"]["code"] == "busy" and r["error"]["message"].startswith("Boiler recovery is in the middle of a power-cycle")
+    assert rt.coordinator.book.texts["recovery"] == text
+
+
+async def test_a_hand_edit_waits_for_a_power_cycle(hass, hass_storage, freezer):
+    import os
+
+    from .test_upgrade import load_fixture, saved_at
+
+    load_fixture(hass_storage, "0_1")
+    freezer.move_to(saved_at("0_1"))
+    rt = await start(hass)
+    co = rt.coordinator
+    rt.runtime.runs["fixture_boiler_recovery"].memory["recovery.block"]["in_progress"] = True
+    text = co.book.texts["recovery"]
+    cut = text.index("  - id: recovery.block")
+    path = co.book.path("recovery")
+    path.write_text(text[:cut] + text[text.index("words:"):], encoding="utf-8")
+    t = path.stat().st_mtime + 5
+    os.utime(path, (t, t))
+    await co.async_check_recipes()
+    assert any(r.id == "recovery.block" for r in co.rows_of(rt.config.automations["fixture_boiler_recovery"]))
+    rt.runtime.runs["fixture_boiler_recovery"].memory["recovery.block"]["in_progress"] = False
+    await co.async_check_recipes()
+    assert not any(r.id == "recovery.block" for r in co.rows_of(rt.config.automations["fixture_boiler_recovery"]))
+
+
+async def test_update_take_and_keep(hass, hass_ws_client, hass_admin_user, rw_stairs, monkeypatch):
+    from custom_components.roomwise.recipes import LIBRARY
+    from custom_components.roomwise.recipes.fileformat import parse
+
+    lib = LIBRARY["staircase"]
+    v2, _ = parse(lib.text.replace(f"version: {lib.version}", f"version: {lib.version + 1}"), "staircase")
+    monkeypatch.setitem(LIBRARY, "staircase", v2)
+    ws = await ws_now(hass, hass_ws_client, hass_admin_user)
+    assert {x["id"]: x["update"] for x in (await ask(ws, {"type": "roomwise/recipes"}))["result"]["mine"]}["staircase"]
+    assert (await ask(ws, {"type": "roomwise/recipe/update", "recipe_id": "staircase", "take": False}))["result"] == {"ok": True}
+    assert rw_stairs.coordinator.book.updates() == {}
+    rw_stairs.config.dismissed_updates.clear()
+    r = (await ask(ws, {"type": "roomwise/recipe/update", "recipe_id": "staircase", "take": True}))["result"]
+    assert r["ok"] is True and rw_stairs.coordinator.book.mine["staircase"].from_ == ("staircase", lib.version + 1)
+    assert rw_stairs.config.automations[STAIRS.id].recipe.version == lib.version + 1
+
+
+@pytest.fixture
+async def rw_two_stairs(hass, hass_storage, freezer):
+    other = replace(STAIRS, id="landing", name="Landing")
+    config_storage(hass_storage, STAIRS, other)
+    freezer.move_to(T0)
+    for sensor in ("binary_sensor.stairs_bottom", "binary_sensor.stairs_top"):
+        hass.states.async_set(sensor, "off")
+    return await start(hass)
+
+
+async def test_make_setting_own_copy_leaves_recipe(hass, hass_ws_client, hass_admin_user, rw_two_stairs):
+    book = rw_two_stairs.coordinator.book
+    before = book.path("staircase").read_text(encoding="utf-8")
+    ws = await ws_now(hass, hass_ws_client, hass_admin_user)
+    r = await ask(ws, {"type": "roomwise/automation/make_setting", "automation_id": STAIRS.id, "row_id": "stairs.when",
+                       "path": "triggers/1/within_m", "value": 1.5, "to": "own",
+                       "input": {"key": "top_max_m", "kind": "metres", "label": "Top sensor counts within"}})
+    assert r["result"] == {"ok": True}
+    a = rw_two_stairs.config.automations[STAIRS.id]
+    assert a.recipe is None and a.made_from == "staircase" and a.rows[0].triggers[1].within_m == 1.5
+    assert rw_two_stairs.config.automations["landing"].recipe is not None
+    assert book.path("staircase").read_text(encoding="utf-8") == before
+
+
+async def test_make_setting_in_the_recipe(hass, hass_ws_client, hass_admin_user, rw_two_stairs):
+    book = rw_two_stairs.coordinator.book
+    msg = {"type": "roomwise/automation/make_setting", "automation_id": STAIRS.id, "row_id": "stairs.when",
+           "path": "triggers/0/to", "value": "on", "to": "recipe",
+           "input": {"key": "bottom_to", "kind": "text", "label": "Bottom counts at", "section": "sensors"}}
+    ws = await ws_now(hass, hass_ws_client, hass_admin_user)
+    r = (await ask(ws, msg))["result"]
+    assert r["ok"] is True  # the other one's rows don't change (it gets "on" as its default): nothing to ask
+    autos = rw_two_stairs.config.automations
+    assert autos[STAIRS.id].recipe.form["bottom_to"] == "on" and autos["landing"].recipe.form["bottom_to"] == "on"
+    assert "$bottom_to" in book.path("staircase").read_text(encoding="utf-8")
+    r = (await ask(ws, msg))["result"]
+    assert r["errors"]["input"].startswith("There’s already a setting")
+
+
+async def test_make_setting_in_the_recipe_asks_when_others_change(hass, hass_ws_client, hass_admin_user, rw_two_stairs):
+    msg = {"type": "roomwise/automation/make_setting", "automation_id": STAIRS.id, "row_id": "stairs.when",
+           "path": "triggers/0/from_", "value": "unavailable", "to": "recipe",
+           "input": {"key": "bottom_from", "kind": "text", "label": "Bottom counts from", "section": "sensors"}}
+    ws = await ws_now(hass, hass_ws_client, hass_admin_user)
+    r = (await ask(ws, msg))["result"]
+    assert r["count"] == 2 and "Landing" in r["confirm"]  # Landing's bottom trigger would change: asked first
+    r = (await ask(ws, {**msg, "confirm": True}))["result"]
+    autos = rw_two_stairs.config.automations
+    assert r["ok"] is True and autos[STAIRS.id].recipe.form["bottom_from"] == "unavailable"
+    assert rw_two_stairs.coordinator.rows_of(autos["landing"])[0].triggers[0].from_ == "unavailable"
