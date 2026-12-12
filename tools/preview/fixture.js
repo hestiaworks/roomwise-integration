@@ -1454,6 +1454,8 @@ window.RW_FIXTURE = {
    "aria": "Night until 07:58, day 07:58 to 16:02, evening 16:02 to 23:00, night from 23:00",
    "text": "Night until 07:58 · Day 07:58–16:02 · Evening 16:02–23:00 · Night from 23:00"
   },
+  "made": [],
+  "tariff": null,
   "house": {
    "day": {
     "kind": "sunrise",
@@ -1724,7 +1726,7 @@ window.RW_FIXTURE = {
        "cls": "chip num",
        "edit": {
         "id": "stairs.when",
-        "path": "settings/within_m",
+        "path": "triggers/0/within_m",
         "kind": "number",
         "unit": "m",
         "scale": 1,
@@ -2127,7 +2129,9 @@ window.RW_FIXTURE = {
        "kind": "state",
        "entity": "binary_sensor.stairs_bottom",
        "to": "on",
-       "from": "off"
+       "from": "off",
+       "within_m": 2.6,
+       "distance": "sensor.stairs_bottom_distance"
       },
       {
        "kind": "state",
@@ -2135,10 +2139,7 @@ window.RW_FIXTURE = {
        "to": "on",
        "from": "off"
       }
-     ],
-     "settings": {
-      "within_m": 2.6
-     }
+     ]
     },
     {
      "id": "stairs.if",
@@ -2178,6 +2179,8 @@ window.RW_FIXTURE = {
       "b": "binary_sensor.stairs_top",
       "a_distance": "sensor.stairs_bottom_distance",
       "a_max_m": 2.6,
+      "b_distance": null,
+      "b_max_m": 1.5,
       "window_s": 30,
       "did": {
        "up": {
@@ -2321,6 +2324,8 @@ window.RW_FIXTURE = {
     "top": "binary_sensor.stairs_top",
     "bottom_distance": "sensor.stairs_bottom_distance",
     "max_m": 2.6,
+    "top_distance": null,
+    "top_max_m": 1.5,
     "window_s": 30,
     "lights": [
      "light.staircase_led",
@@ -2361,6 +2366,18 @@ window.RW_FIXTURE = {
      "key": "max_m",
      "kind": "metres",
      "default": 2.6,
+     "house_key": null
+    },
+    {
+     "key": "top_distance",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "top_max_m",
+     "kind": "metres",
+     "default": 1.5,
      "house_key": null
     },
     {
@@ -2430,6 +2447,7 @@ window.RW_FIXTURE = {
      "house_key": null
     }
    ],
+   "made_for_ha": [],
    "house_from": [
     "evening_pct",
     "night_pct"
@@ -3099,6 +3117,7 @@ window.RW_FIXTURE = {
      "house_key": null
     }
    ],
+   "made_for_ha": [],
    "house_from": [
     "steps",
     "start_low"
@@ -3724,6 +3743,7 @@ window.RW_FIXTURE = {
      "house_key": null
     }
    ],
+   "made_for_ha": [],
    "house_from": []
   },
   "bathroom_switches": {
@@ -4319,6 +4339,7 @@ window.RW_FIXTURE = {
      "house_key": null
     }
    ],
+   "made_for_ha": [],
    "house_from": [
     "steps",
     "start_low"
@@ -4724,6 +4745,7 @@ window.RW_FIXTURE = {
      "house_key": null
     }
    ],
+   "made_for_ha": [],
    "house_from": []
   },
   "toilet_light": {
@@ -4997,6 +5019,7 @@ window.RW_FIXTURE = {
      "house_key": "brightness"
     }
    ],
+   "made_for_ha": [],
    "house_from": [
     "on_after_s",
     "off_after_s",
@@ -5274,6 +5297,7 @@ window.RW_FIXTURE = {
      "house_key": "brightness"
     }
    ],
+   "made_for_ha": [],
    "house_from": [
     "on_after_s",
     "off_after_s",
@@ -5562,6 +5586,7 @@ window.RW_FIXTURE = {
      "house_key": "brightness"
     }
    ],
+   "made_for_ha": [],
    "house_from": [
     "on_after_s",
     "off_after_s"
@@ -5910,6 +5935,7 @@ window.RW_FIXTURE = {
      "house_key": null
     }
    ],
+   "made_for_ha": [],
    "house_from": []
   },
   "pantry_light": {
@@ -6184,6 +6210,7 @@ window.RW_FIXTURE = {
      "house_key": "brightness"
     }
    ],
+   "made_for_ha": [],
    "house_from": [
     "on_after_s",
     "brightness"
@@ -6471,6 +6498,26 @@ window.RW_FIXTURE = {
       "watchdog.block"
      ],
      "at": ""
+    },
+    {
+     "kw": "MAKES",
+     "kw_cls": "kw mk",
+     "parts": [
+      {
+       "text": "Sensors silent",
+       "cls": "chip"
+      },
+      {
+       "text": "as binary_sensor.sensors_silent",
+       "cls": "w"
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "makes.silent"
+     ],
+     "at": ""
     }
    ],
    "rows": [
@@ -6526,6 +6573,20 @@ window.RW_FIXTURE = {
        "notify.phone"
       ]
      }
+    },
+    {
+     "id": "makes.silent",
+     "kind": "makes",
+     "settings": {
+      "key": "silent",
+      "block": "watchdog.block",
+      "value": "silent",
+      "domain": "binary_sensor",
+      "name": "Sensors silent",
+      "id": "binary_sensor.sensors_silent",
+      "optional": true,
+      "enabled": false
+     }
     }
    ],
    "recipe_note": "Made from the Sensor watchdog recipe. Change a step and this becomes your own copy; the recipe and other automations made from it don’t change.",
@@ -6545,7 +6606,8 @@ window.RW_FIXTURE = {
     "phone_message": "Check the disconnected sensors",
     "notify_targets": [
      "notify.phone"
-    ]
+    ],
+    "sensors_silent": false
    },
    "fields": [
     {
@@ -6591,8 +6653,15 @@ window.RW_FIXTURE = {
       "persistent"
      ],
      "house_key": null
+    },
+    {
+     "key": "sensors_silent",
+     "kind": "bool",
+     "default": false,
+     "house_key": null
     }
    ],
+   "made_for_ha": [],
    "house_from": []
   },
   "washing_machine": {
@@ -6642,50 +6711,6 @@ window.RW_FIXTURE = {
    "cdown": null,
    "steps": [
     {
-     "kw": "WHEN",
-     "kw_cls": "kw when",
-     "parts": [
-      {
-       "text": "Washing machine",
-       "cls": "chip sn",
-       "edit": {
-        "id": "appliance.when",
-        "path": "triggers/0/entity",
-        "kind": "entity",
-        "role": "sensor"
-       }
-      },
-      {
-       "text": "becomes running",
-       "cls": "w"
-      },
-      {
-       "text": "· or",
-       "cls": "w"
-      },
-      {
-       "text": "Washing machine",
-       "cls": "chip sn",
-       "edit": {
-        "id": "appliance.when",
-        "path": "triggers/1/entity",
-        "kind": "entity",
-        "role": "sensor"
-       }
-      },
-      {
-       "text": "becomes finished",
-       "cls": "w"
-      }
-     ],
-     "note": "",
-     "ind": false,
-     "ids": [
-      "appliance.when"
-     ],
-     "at": ""
-    },
-    {
      "kw": "BLOCK",
      "kw_cls": "kw blk",
      "parts": [
@@ -6712,8 +6737,8 @@ window.RW_FIXTURE = {
        "cls": "w"
       },
       {
-       "text": "Phone",
-       "cls": "chip",
+       "text": "someone",
+       "cls": "chip ph",
        "edit": {
         "id": "appliance.cycle",
         "path": "settings/targets",
@@ -6728,50 +6753,170 @@ window.RW_FIXTURE = {
       "appliance.cycle"
      ],
      "at": ""
+    },
+    {
+     "kw": "finished",
+     "kw_cls": "kw br",
+     "parts": [
+      {
+       "text": "then",
+       "cls": "w"
+      },
+      {
+       "text": "tell",
+       "cls": "w"
+      },
+      {
+       "text": "Phone",
+       "cls": "chip",
+       "edit": {
+        "id": "appliance.finished",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "notify"
+       }
+      }
+     ],
+     "note": "",
+     "ind": true,
+     "ids": [
+      "appliance.finished"
+     ],
+     "at": "appliance.cycle/finished"
+    },
+    {
+     "kw": "MAKES",
+     "kw_cls": "kw mk",
+     "parts": [
+      {
+       "text": "Washing machine cycle",
+       "cls": "chip"
+      },
+      {
+       "text": "as sensor.washing_machine_cycle",
+       "cls": "w"
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "makes.cycle"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "MAKES",
+     "kw_cls": "kw mk",
+     "parts": [
+      {
+       "text": "Washing machine monthly {zone|lower}",
+       "cls": "chip"
+      },
+      {
+       "text": "as sensor.washing_machine_monthly_{zone|slug}",
+       "cls": "w"
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "makes.monthly"
+     ],
+     "at": ""
     }
    ],
    "rows": [
-    {
-     "id": "appliance.when",
-     "kind": "when",
-     "triggers": [
-      {
-       "kind": "state",
-       "entity": "sensor.washer_cycle",
-       "to": "running",
-       "from": [
-        "idle",
-        "finished"
-       ]
-      },
-      {
-       "kind": "state",
-       "entity": "sensor.washer_cycle",
-       "to": "finished",
-       "from": "running"
-      }
-     ]
-    },
     {
      "id": "appliance.cycle",
      "kind": "block",
      "block": "appliance_cycle",
      "settings": {
       "sensor": "sensor.washer_cycle",
+      "power": null,
+      "energy": null,
+      "price": null,
+      "own_cycle": true,
+      "start_w": 10,
+      "start_min": 2,
+      "idle_w": 5,
+      "finish_min": 3,
+      "finished_min": 60,
+      "lockout_min": 5,
+      "monthly": false,
       "name": "Washing machine",
       "emoji": "🧺",
-      "currency": "UAH",
-      "targets": [
-       "notify.phone"
-      ],
-      "notify_start": false,
-      "notify_finish": true
+      "currency": "UAH"
+     },
+     "branches": {
+      "finished": [
+       {
+        "id": "appliance.finished",
+        "kind": "then",
+        "action": {
+         "kind": "notify",
+         "targets": [
+          "notify.phone"
+         ],
+         "params": {
+          "title": "{title}",
+          "message": "{message}"
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "makes.cycle",
+     "kind": "makes",
+     "settings": {
+      "key": "cycle",
+      "block": "appliance.cycle",
+      "value": "cycle",
+      "domain": "sensor",
+      "name": "Washing machine cycle",
+      "id": "sensor.washing_machine_cycle",
+      "optional": true,
+      "enabled": false,
+      "options": [
+       "idle",
+       "running",
+       "finished"
+      ]
+     }
+    },
+    {
+     "id": "makes.monthly",
+     "kind": "makes",
+     "settings": {
+      "key": "monthly",
+      "block": "appliance.cycle",
+      "value": "monthly",
+      "domain": "sensor",
+      "name": "Washing machine monthly {zone|lower}",
+      "id": "sensor.washing_machine_monthly_{zone|slug}",
+      "optional": true,
+      "enabled": false,
+      "each": "zone",
+      "device_class": "energy",
+      "unit": "kWh",
+      "state_class": "total"
      }
     }
    ],
    "recipe_note": "Made from the Appliance finished recipe. Change a step and this becomes your own copy; the recipe and other automations made from it don’t change.",
    "form": {
+    "power": null,
+    "energy": null,
+    "price": null,
     "cycle_sensor": "sensor.washer_cycle",
+    "own_cycle": true,
+    "start_w": 10,
+    "start_min": 2,
+    "idle_w": 5,
+    "finish_min": 3,
+    "finished_min": 60,
+    "lockout_min": 5,
     "appliance_name": "Washing machine",
     "emoji": "🧺",
     "currency": "UAH",
@@ -6779,13 +6924,74 @@ window.RW_FIXTURE = {
      "notify.phone"
     ],
     "notify_start": false,
-    "notify_finish": true
+    "notify_finish": true,
+    "monthly": false
    },
    "fields": [
+    {
+     "key": "power",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "energy",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "price",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
     {
      "key": "cycle_sensor",
      "kind": "entity",
      "default": null,
+     "house_key": null
+    },
+    {
+     "key": "own_cycle",
+     "kind": "bool",
+     "default": true,
+     "house_key": null
+    },
+    {
+     "key": "start_w",
+     "kind": "number",
+     "default": 10,
+     "house_key": null
+    },
+    {
+     "key": "start_min",
+     "kind": "number",
+     "default": 2,
+     "house_key": null
+    },
+    {
+     "key": "idle_w",
+     "kind": "number",
+     "default": 5,
+     "house_key": null
+    },
+    {
+     "key": "finish_min",
+     "kind": "number",
+     "default": 3,
+     "house_key": null
+    },
+    {
+     "key": "finished_min",
+     "kind": "number",
+     "default": 60,
+     "house_key": null
+    },
+    {
+     "key": "lockout_min",
+     "kind": "number",
+     "default": 5,
      "house_key": null
     },
     {
@@ -6823,8 +7029,15 @@ window.RW_FIXTURE = {
      "kind": "bool",
      "default": true,
      "house_key": null
+    },
+    {
+     "key": "monthly",
+     "kind": "bool",
+     "default": false,
+     "house_key": null
     }
    ],
+   "made_for_ha": [],
    "house_from": []
   }
  },
@@ -6852,9 +7065,69 @@ window.RW_FIXTURE = {
    ],
    "fields": [
     {
+     "key": "power",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "energy",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "price",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
      "key": "cycle_sensor",
      "kind": "entity",
      "default": null,
+     "house_key": null
+    },
+    {
+     "key": "own_cycle",
+     "kind": "bool",
+     "default": true,
+     "house_key": null
+    },
+    {
+     "key": "start_w",
+     "kind": "number",
+     "default": 10,
+     "house_key": null
+    },
+    {
+     "key": "start_min",
+     "kind": "number",
+     "default": 2,
+     "house_key": null
+    },
+    {
+     "key": "idle_w",
+     "kind": "number",
+     "default": 5,
+     "house_key": null
+    },
+    {
+     "key": "finish_min",
+     "kind": "number",
+     "default": 3,
+     "house_key": null
+    },
+    {
+     "key": "finished_min",
+     "kind": "number",
+     "default": 60,
+     "house_key": null
+    },
+    {
+     "key": "lockout_min",
+     "kind": "number",
+     "default": 5,
      "house_key": null
     },
     {
@@ -6891,6 +7164,12 @@ window.RW_FIXTURE = {
      "key": "notify_finish",
      "kind": "bool",
      "default": true,
+     "house_key": null
+    },
+    {
+     "key": "monthly",
+     "kind": "bool",
+     "default": false,
      "house_key": null
     }
    ]
@@ -7459,6 +7738,18 @@ window.RW_FIXTURE = {
      "house_key": null
     },
     {
+     "key": "top_distance",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "top_max_m",
+     "kind": "metres",
+     "default": 1.5,
+     "house_key": null
+    },
+    {
      "key": "window_s",
      "kind": "seconds",
      "default": 30,
@@ -7715,10 +8006,283 @@ window.RW_FIXTURE = {
       "persistent"
      ],
      "house_key": null
+    },
+    {
+     "key": "sensors_silent",
+     "kind": "bool",
+     "default": false,
+     "house_key": null
     }
    ]
   }
  ],
+ "book": {
+  "mine": [
+   {
+    "id": "appliance",
+    "name": "Appliance finished",
+    "sub": "used by 1 automation",
+    "update": false
+   },
+   {
+    "id": "fan",
+    "name": "Fan",
+    "sub": "used by 2 automations",
+    "update": false
+   },
+   {
+    "id": "gentle_curtains",
+    "name": "Gentle curtains",
+    "sub": "used by 1 automation",
+    "update": false
+   },
+   {
+    "id": "motion_light",
+    "name": "Motion light",
+    "sub": "used by 4 automations",
+    "update": false
+   },
+   {
+    "id": "watchdog",
+    "name": "Sensor watchdog",
+    "sub": "used by 1 automation",
+    "update": false
+   },
+   {
+    "id": "staircase",
+    "name": "Staircase",
+    "sub": "used by 1 automation",
+    "update": true
+   },
+   {
+    "id": "wall_switch",
+    "name": "Wall switch",
+    "sub": "used by 2 automations",
+    "update": false
+   }
+  ],
+  "library": [
+   {
+    "id": "ha_start",
+    "name": "After Home Assistant starts",
+    "sub": "Home Assistant starts → wait 5 min → do something",
+    "added": false
+   },
+   {
+    "id": "appliance",
+    "name": "Appliance finished",
+    "sub": "An appliance finishes → tell someone time, energy and cost",
+    "added": true
+   },
+   {
+    "id": "fan",
+    "name": "Fan",
+    "sub": "By hand, or when humidity rises 8 % within 10 min → fan on · off at +5 % above before, or 15 min after the light goes off",
+    "added": true
+   },
+   {
+    "id": "gentle_curtains",
+    "name": "Gentle curtains",
+    "sub": "curtains open over 20 min in short moves, slow at first · close over 10 min",
+    "added": true
+   },
+   {
+    "id": "motion_light",
+    "name": "Motion light",
+    "sub": "While a sensor sees someone → lights by time of day · off after nobody for 60 s",
+    "added": true
+   },
+   {
+    "id": "recovery",
+    "name": "Power-cycle recovery",
+    "sub": "A device looks stuck → power-cycle its plug at most 3 attempts",
+    "added": false
+   },
+   {
+    "id": "watchdog",
+    "name": "Sensor watchdog",
+    "sub": "A sensor unavailable for 2 h → tell someone",
+    "added": true
+   },
+   {
+    "id": "staircase",
+    "name": "Staircase",
+    "sub": "Evening and night: bottom sensor or top sensor → stair lights on · going down also a light below for 3 min",
+    "added": true
+   },
+   {
+    "id": "tariff",
+    "name": "Tariff sync",
+    "sub": "A tariff on → night off → day · selects",
+    "added": false
+   },
+   {
+    "id": "wall_switch",
+    "name": "Wall switch",
+    "sub": "Each button of a switch → toggle, on, off or brightness steps for lights",
+    "added": true
+   }
+  ]
+ },
+ "stairs_update": {
+  "recipe_id": "staircase",
+  "mine": 1,
+  "library": 2,
+  "changes": [
+   "A new setting: Top sensor counts within, 1.5 m.",
+   "The top sensor counts only within its distance."
+  ],
+  "diff": "--- staircase.yaml (yours)\n+++ staircase.yaml (Library)\n@@ -14,4 +14,7 @@\n   top_distance:     {type: sensor, label: Top sensor distance, optional: true, section: sensors}\n+  top_max_m:        {type: metres, default: 1.5, label: Top sensor counts within, section: sensors,\n+                     help: \"Farther is someone walking past upstairs, not going down.\"}\n",
+  "lost": []
+ },
+ "import_rows": [
+  {
+   "ha_id": "1000000000001",
+   "entity_id": "automation.hallway_motion_light",
+   "alias": "Hallway motion light",
+   "area_id": "hallway",
+   "becomes": "recipe",
+   "recipe": "motion_light",
+   "note": "blueprint: motion light · Hallway",
+   "why": "",
+   "preview": [
+    {
+     "text": "Someone seen → ",
+     "cls": ""
+    },
+    {
+     "text": "Hallway LED",
+     "cls": "k"
+    },
+    {
+     "text": " by time of day · off after ",
+     "cls": ""
+    },
+    {
+     "text": "60 s",
+     "cls": "k"
+    },
+    {
+     "text": " empty",
+     "cls": ""
+    }
+   ]
+  },
+  {
+   "ha_id": "1000000000002",
+   "entity_id": "automation.kitchen_switch",
+   "alias": "Kitchen switch",
+   "area_id": "kitchen",
+   "becomes": "recipe",
+   "recipe": "wall_switch",
+   "note": "3 buttons · Kitchen",
+   "why": "",
+   "preview": [
+    {
+     "text": "Top: toggle ",
+     "cls": ""
+    },
+    {
+     "text": "Kitchen LED",
+     "cls": "k"
+    }
+   ]
+  },
+  {
+   "ha_id": "1000000000003",
+   "entity_id": "automation.dryer_notify",
+   "alias": "Dryer notify",
+   "area_id": null,
+   "becomes": "recipe",
+   "recipe": "appliance",
+   "note": "blueprint: appliance notify · Utility Room",
+   "why": "",
+   "preview": [
+    {
+     "text": "Dryer",
+     "cls": "k"
+    },
+    {
+     "text": " finishes → tell ",
+     "cls": ""
+    },
+    {
+     "text": "Phone",
+     "cls": "k"
+    }
+   ]
+  },
+  {
+   "ha_id": "1000000000004",
+   "entity_id": "automation.morning_blinds",
+   "alias": "Morning blinds",
+   "area_id": "living_room",
+   "becomes": "own",
+   "recipe": null,
+   "note": "time 07:30 → cover open · Bedroom",
+   "why": "",
+   "preview": [
+    {
+     "text": "When at ",
+     "cls": ""
+    },
+    {
+     "text": "07:30",
+     "cls": "k"
+    },
+    {
+     "text": " → ",
+     "cls": ""
+    },
+    {
+     "text": "Bedroom Blinds",
+     "cls": "k"
+    },
+    {
+     "text": " open",
+     "cls": ""
+    }
+   ]
+  },
+  {
+   "ha_id": "1000000000005",
+   "entity_id": "automation.staircase_down_light",
+   "alias": "Staircase Down Light",
+   "area_id": "staircase",
+   "becomes": "already",
+   "recipe": null,
+   "note": "imported on 12 Dec as “Staircase”",
+   "why": "",
+   "preview": []
+  },
+  {
+   "ha_id": "1000000000006",
+   "entity_id": "automation.garage_fan",
+   "alias": "Garage fan",
+   "area_id": null,
+   "becomes": "unreadable",
+   "recipe": null,
+   "note": "",
+   "why": "a template condition Roomwise can’t read",
+   "preview": []
+  }
+ ],
+ "import_line": "34 automations in Home Assistant · 29 Roomwise can read · 3 already in Roomwise",
+ "recipe_get": {
+  "staircase": {
+   "update": {
+    "recipe_id": "staircase",
+    "mine": 1,
+    "library": 2,
+    "changes": [
+     "A new setting: Top sensor counts within, 1.5 m.",
+     "The top sensor counts only within its distance."
+    ],
+    "diff": "--- staircase.yaml (yours)\n+++ staircase.yaml (Library)\n@@ -14,4 +14,7 @@\n   top_distance:     {type: sensor, label: Top sensor distance, optional: true, section: sensors}\n+  top_max_m:        {type: metres, default: 1.5, label: Top sensor counts within, section: sensors,\n+                     help: \"Farther is someone walking past upstairs, not going down.\"}\n",
+    "lost": []
+   }
+  }
+ },
  "candidates": {
   "light": {
    "entities": [
@@ -8801,7 +9365,13 @@ window.RW_FIXTURE = {
     "roomwise/automation/save": () => ({ ok: true }),
     "roomwise/automation/delete": () => ({ ok: true, ids: [] }),
     "roomwise/automation/create": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
-    "roomwise/recipes": () => ({ tiles: F.recipes }),
+    "roomwise/recipes": () => ({ tiles: F.recipes, ...F.book }),
+    "roomwise/recipe/add": (m) => ({ id: m.recipe_id }),
+    "roomwise/recipe/get": (m) => F.recipe_get[m.recipe_id] || F.recipe_get.staircase,
+    "roomwise/recipe/new": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
+    "roomwise/recipe/update": () => ({ ok: true }),
+    "roomwise/import/list": (m) => ({ line: F.import_line, rows: m.show === "all" ? F.import_rows : F.import_rows.filter((r) => r.becomes !== "already") }),
+    "roomwise/import/run": (m) => ({ created: m.ids.map((_, i) => "imported_" + i) }),
     "roomwise/candidates": (m) => F.candidates[m.role],
     "roomwise/house/get": () => F.house,
     "roomwise/house/save": () => ({ ok: true }),

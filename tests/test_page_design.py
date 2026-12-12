@@ -472,3 +472,53 @@ def test_list_row_as_drawn():
                  'b class="nmlink"', 'class="amain" data-act="go"', 'part: "Settings" }))}">Settings</button>',
                  'class="btn sm primary"'):
         assert here in js, here
+
+
+# --- 0.2 Task 20: Import from Home Assistant, New automation, Recipes ---------------------------
+
+DECLS_20 = [
+    ".imp{display:grid;grid-template-columns:24px minmax(0,1.4fr) minmax(0,1fr) auto;align-items:center;gap:6px 14px;padding:12px 20px}",
+    ".imp input{width:18px;height:18px;margin:0;accent-color:var(--accent)}",
+    ".imp .nm{font:600 14px/1.3 Barlow}.imp .nm small{display:block;font:400 12px/1.4 Barlow;color:var(--muted);margin-top:2px}",
+    ".imp.dim2 .nm{color:var(--muted)}",
+    ".tagr{justify-self:start;padding:4px 8px;border-radius:2px;font:500 12px/1 Barlow;background:var(--ok-wash);color:var(--ok);white-space:nowrap}",
+    ".tagr.no{background:var(--raised);color:var(--muted)}.tagr.done{background:var(--wash);color:var(--accent-ink)}",
+    " .imp{grid-template-columns:24px minmax(0,1fr)}", " .imp .tagr,.imp .btn{grid-column:2}",
+    ".lib{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 16px;padding:14px 20px}",
+    ".lib b{font:600 15px/1.3 Barlow}", ".lib .say{grid-column:1}",
+    ".lib .acts{grid-row:1 / 3;grid-column:2;display:flex;gap:8px;align-items:center}",
+    ".upd{flex:none;padding:3px 8px;border-radius:999px;background:var(--ok-wash);color:var(--ok);font:600 11px/1 Barlow;letter-spacing:.06em}",
+    " .lib{grid-template-columns:minmax(0,1fr)}", " .lib .acts{grid-row:auto;grid-column:1}",
+    ".nb{flex:none;padding:3px 8px;border-radius:999px;background:var(--wash);color:var(--accent-ink);font:600 11px/1 Barlow;letter-spacing:.08em;text-transform:uppercase}",
+    ".rcard{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 16px;padding:14px 20px}",
+    ".rcard b{font:600 15px/1.3 Barlow}", ".rcard .say{grid-column:1 / 2}",
+    ".rcard .acts{grid-row:1 / 3;grid-column:2;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}",
+    " .rcard{grid-template-columns:minmax(0,1fr)}", " .rcard .acts{grid-row:auto;grid-column:1;justify-content:flex-start}",
+    ".legendline{display:flex;flex-wrap:wrap;gap:8px 20px;padding:12px 16px;font:400 12px/1.4 Barlow;color:var(--muted)}",
+]
+COPY_20 = [
+    'Import from Home Assistant <span class="est">— any time, the ones you pick; each comes in switched off</span>',
+    "becomes ", "already in Roomwise", "can’t be read", "Preview", "Import ",
+    "They arrive switched off; the old ones keep running until you switch each one on.", "Not imported yet",
+    'My recipes <span class="est">— every recipe your automations use; all of them can be changed</span>',
+    'Library <span class="est">— recipes that come with Roomwise; later, shared ones too</span>',
+    "Update available", "+ New recipe", "from scratch, or from an automation’s own steps",
+    "Recipes your automations used at the update to 0.2 were added to My recipes by themselves. “Update available”: the Library’s version improved; you see what changed and decide.",
+]
+
+
+def test_import_and_recipes_declarations_and_copy():
+    js = PAGE.read_text()
+    for d in DECLS_20:
+        assert d in own_css(js), d
+    for c in COPY_20:
+        assert c in js, c
+
+
+def test_import_and_recipes_talk_to_the_websocket():
+    js = PAGE.read_text()
+    for here in ('type: "roomwise/import/list", show', 'type: "roomwise/import/run", ids',
+                 'type: "roomwise/recipe/add", recipe_id', 'type: "roomwise/recipe/new", name',
+                 'type: "roomwise/recipe/update", recipe_id', '"#import"', '"#recipes"', "#r/", "From Home Assistant",
+                 "From the Library", 'class="imp', 'class="lib"', 'class="tagr', "Take it", "Keep mine"):
+        assert here in js, here

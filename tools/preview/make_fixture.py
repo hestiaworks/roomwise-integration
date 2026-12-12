@@ -29,8 +29,11 @@ from custom_components.roomwise.engine import RunState  # noqa: E402
 from custom_components.roomwise.house import HouseSettings  # noqa: E402
 from custom_components.roomwise.model import Action, Known, Replaced  # noqa: E402
 from custom_components.roomwise.periods import Sun  # noqa: E402
-from custom_components.roomwise.recipes import RECIPES, new_from_recipe, rows_of  # noqa: E402
+from custom_components.roomwise.recipes import LIBRARY, RECIPES, new_from_recipe, rows_of, words  # noqa: E402
 from custom_components.roomwise.view import automation_detail, build_data  # noqa: E402
+from custom_components.roomwise.recipes import ensure_library  # noqa: E402
+
+ensure_library()  # the Library's recipes, as Roomwise reads them at setup
 
 TZ = ZoneInfo("Europe/Kyiv")
 UTC = timezone.utc
@@ -221,7 +224,7 @@ class History:
 def coordinator(problems: bool):
     autos = automations()
     readings = states(problems)
-    config = SimpleNamespace(house=HOUSE, automations={a.id: a for a in autos}, cover_ids={})
+    config = SimpleNamespace(house=HOUSE, automations={a.id: a for a in autos}, cover_ids={}, taken_ids={})
     starts = {"day": HOUSE.day, "evening": HOUSE.evening, "night": HOUSE.night}
     room = lambda a: AREAS.get(a.area_id or "", "House")  # noqa: E731
 
@@ -274,6 +277,54 @@ def recipe_tiles() -> list:
             for r in RECIPES.values()]
 
 
+def recipe_book() -> dict:
+    """`roomwise/recipes`' My recipes and Library: every recipe the made-up house uses is in My
+    recipes (as at the update to 0.2); the Staircase has a Library update waiting."""
+    used: dict[str, int] = {}
+    for a in automations():
+        if a.recipe is not None:
+            used[a.recipe.id] = used.get(a.recipe.id, 0) + 1
+    word = lambda n: f"used by {n} automation{'s' if n != 1 else ''}"  # noqa: E731
+    mine = [{"id": rid, "name": LIBRARY[rid].name, "sub": word(n), "update": rid == "staircase"} for rid, n in used.items()]
+    library = [{"id": rid, "name": r.name, "sub": " ".join(p.text for p in words.tile(r)), "added": rid in used}
+               for rid, r in LIBRARY.items()]
+    by_name = lambda x: x["name"].lower()  # noqa: E731
+    return {"mine": sorted(mine, key=by_name), "library": sorted(library, key=by_name)}
+
+
+# `recipe/get`'s update for the Staircase (made up: the Library's version 2 adds the top sensor's limit)
+STAIRS_UPDATE = {
+    "recipe_id": "staircase", "mine": 1, "library": 2,
+    "changes": ["A new setting: Top sensor counts within, 1.5 m.", "The top sensor counts only within its distance."],
+    "diff": ("--- staircase.yaml (yours)\n+++ staircase.yaml (Library)\n@@ -14,4 +14,7 @@\n"
+             "   top_distance:     {type: sensor, label: Top sensor distance, optional: true, section: sensors}\n"
+             "+  top_max_m:        {type: metres, default: 1.5, label: Top sensor counts within, section: sensors,\n"
+             "+                     help: \"Farther is someone walking past upstairs, not going down.\"}\n"),
+    "lost": [],
+}
+
+# `import/list`: a made-up Home Assistant's automations, as the canvas draws the list
+IMPORT_ROWS = [
+    {"ha_id": "1000000000001", "entity_id": "automation.hallway_motion_light", "alias": "Hallway motion light", "area_id": "hallway",
+     "becomes": "recipe", "recipe": "motion_light", "note": "blueprint: motion light · Hallway", "why": "",
+     "preview": [{"text": "Someone seen → ", "cls": ""}, {"text": "Hallway LED", "cls": "k"}, {"text": " by time of day · off after ", "cls": ""}, {"text": "60 s", "cls": "k"}, {"text": " empty", "cls": ""}]},
+    {"ha_id": "1000000000002", "entity_id": "automation.kitchen_switch", "alias": "Kitchen switch", "area_id": "kitchen",
+     "becomes": "recipe", "recipe": "wall_switch", "note": "3 buttons · Kitchen", "why": "",
+     "preview": [{"text": "Top: toggle ", "cls": ""}, {"text": "Kitchen LED", "cls": "k"}]},
+    {"ha_id": "1000000000003", "entity_id": "automation.dryer_notify", "alias": "Dryer notify", "area_id": None,
+     "becomes": "recipe", "recipe": "appliance", "note": "blueprint: appliance notify · Utility Room", "why": "",
+     "preview": [{"text": "Dryer", "cls": "k"}, {"text": " finishes → tell ", "cls": ""}, {"text": "Phone", "cls": "k"}]},
+    {"ha_id": "1000000000004", "entity_id": "automation.morning_blinds", "alias": "Morning blinds", "area_id": "living_room",
+     "becomes": "own", "recipe": None, "note": "time 07:30 → cover open · Bedroom", "why": "",
+     "preview": [{"text": "When at ", "cls": ""}, {"text": "07:30", "cls": "k"}, {"text": " → ", "cls": ""}, {"text": "Bedroom Blinds", "cls": "k"}, {"text": " open", "cls": ""}]},
+    {"ha_id": "1000000000005", "entity_id": "automation.staircase_down_light", "alias": "Staircase Down Light", "area_id": "staircase",
+     "becomes": "already", "recipe": None, "note": "imported on 12 Dec as “Staircase”", "why": "", "preview": []},
+    {"ha_id": "1000000000006", "entity_id": "automation.garage_fan", "alias": "Garage fan", "area_id": None,
+     "becomes": "unreadable", "recipe": None, "note": "", "why": "a template condition Roomwise can’t read", "preview": []},
+]
+IMPORT_LINE = "34 automations in Home Assistant · 29 Roomwise can read · 3 already in Roomwise"
+
+
 # What `switch/buttons` would read from each made-up switch: four buttons, single and double.
 BUTTONS = {dev: {"topic": f"zigbee2mqtt/{name}/action", "buttons": [
     {"button": b, "click": c, "payload": f"{b.lower().replace(' ', '_')}_{c}", "label": f"{b} · {c}"}
@@ -289,7 +340,9 @@ def main() -> None:
     details = {aid: automation_detail(co, aid, NOW) for aid in co.config.automations}
     every = entries()
     act = {k: {"days": days(every, NOW, TZ, k == "all"), "foot": foot(every, k == "all")} for k in ("key", "all")}
-    blob = json.dumps({"activity": act, "data": data, "no_problems": quiet["problems"], "details": details, "recipes": recipe_tiles(),
+    blob = json.dumps({"activity": act, "data": data, "no_problems": quiet["problems"], "details": details, "recipes": recipe_tiles(), "book": recipe_book(),
+                       "stairs_update": STAIRS_UPDATE, "import_rows": IMPORT_ROWS, "import_line": IMPORT_LINE,
+                       "recipe_get": {"staircase": {"update": STAIRS_UPDATE}},
                        "candidates": candidates(), "buttons": BUTTONS,
                        "house": {"house": HOUSE.to_dict(), "lights": {"light.kitchen_led": {"steps": [10, 50, 100]}}}},
                       ensure_ascii=False, indent=1, default=str)
@@ -315,7 +368,13 @@ FIXTURE_HASS = """(() => {
     "roomwise/automation/save": () => ({ ok: true }),
     "roomwise/automation/delete": () => ({ ok: true, ids: [] }),
     "roomwise/automation/create": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
-    "roomwise/recipes": () => ({ tiles: F.recipes }),
+    "roomwise/recipes": () => ({ tiles: F.recipes, ...F.book }),
+    "roomwise/recipe/add": (m) => ({ id: m.recipe_id }),
+    "roomwise/recipe/get": (m) => F.recipe_get[m.recipe_id] || F.recipe_get.staircase,
+    "roomwise/recipe/new": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
+    "roomwise/recipe/update": () => ({ ok: true }),
+    "roomwise/import/list": (m) => ({ line: F.import_line, rows: m.show === "all" ? F.import_rows : F.import_rows.filter((r) => r.becomes !== "already") }),
+    "roomwise/import/run": (m) => ({ created: m.ids.map((_, i) => "imported_" + i) }),
     "roomwise/candidates": (m) => F.candidates[m.role],
     "roomwise/house/get": () => F.house,
     "roomwise/house/save": () => ({ ok: true }),

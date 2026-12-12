@@ -11,7 +11,7 @@
  *             "Bath fan · Steps", "Staircase · Now", "Staircase · Settings", "Staircase · Steps",
  *             "Staircase · Trips", "Staircase switch · Settings", "Toilet fan · Now",
  *             "Toilet fan · Settings", "Gentle curtains · Settings", "Activity",
- *             "Activity · why open", "Settings"
+ *             "Activity · why open", "Settings"; 0.2: "Automations · Import from Home Assistant", "Recipes"
  * --problems  One | None
  * --confirm   "Switching on Pantry light": the moving-over question under the Pantry light row
  * --expanded  an automation's name ("Bath fan"), opened in place on Automations
@@ -43,7 +43,9 @@ const WHO = { "Bath fan": "bath_fan", "Staircase": "staircase_lights", "Staircas
   "Toilet fan": "toilet_fan", "Gentle curtains": "gentle_curtains" };
 const TOP = { "Now": "#now", "Automations": "#automations", "Automations · running now": "#automations",
   "Automations · Relations": "#automations", "New automation": "#new", "Activity": "#activity",
-  "Activity · why open": "#activity", "Settings": "#settings" };
+  "Activity · why open": "#activity", "Settings": "#settings",
+  // 0.2 (Roomwise 0.2.dc.html)
+  "Automations · Import from Home Assistant": "#import", "Recipes": "#recipes" };
 const [who, part] = screen.includes(" · ") && WHO[screen.split(" · ")[0]] ? screen.split(" · ") : [null, null];
 const hash = who ? `#a/${WHO[who]}${part === "Now" ? "" : "/" + part.toLowerCase()}` : TOP[screen];
 if (!hash) { console.error(`unknown screen ${screen}`); process.exit(2); }
