@@ -3357,9 +3357,9 @@ class RoomwisePage extends HTMLElement {
       const upd = r.update ? `<button type="button" class="upd" aria-expanded="${open}" ${this._on(() => this._openUpdate(open ? null : r.id))}>Update available</button>` : "";
       // never removed while an automation links to it: the button is off and the row says who
       const users = r.used_by || [];
-      const sub = users.length ? `Used by ${andList(users)} — delete or change those first.` : r.sub;
+      const sub = users.length ? `Used by ${andList(users)}` : r.sub;
       const asked = rc.rm && rc.rm.id === r.id;
-      const remove = `<button type="button" class="btn sm quiet"${users.length ? " disabled" : ` aria-expanded="${!!asked}" ${this._on(() => this._askRemove(r.id))}`}>Remove</button>`;
+      const remove = `<button type="button" class="btn sm quiet"${users.length ? ` disabled title="${esc(`Used by ${andList(users)} — delete or change those first.`)}"` : ` aria-expanded="${!!asked}" ${this._on(() => this._askRemove(r.id))}`}>Remove</button>`;
       return `<div class="lib"><b>${esc(r.name)}</b><div class="say ro"><span class="w">${esc(sub)}</span></div><div class="acts">${upd}<button type="button" class="btn sm" data-act="go" data-v="#r/${esc(encodeURIComponent(r.id))}/settings">Edit</button>${remove}</div></div>${open ? this._updatePanel(r) : ""}${asked ? this._removeRow(r) : ""}`;
     }).join("");
     const lib = b.library.map((r) => {

@@ -108,8 +108,9 @@ def test_my_recipes_rows_can_be_removed():
     """0.2.1: a quiet Remove on each My recipes row, asked first; off with "Used by …" when in use."""
     src = PAGE.read_text(encoding="utf-8")
     screen = _body(src, "  _recipesScreen() {")
-    assert 'class="btn sm quiet"${users.length ? " disabled"' in screen and ">Remove</button>" in screen
-    assert "`Used by ${andList(users)} — delete or change those first.`" in screen
+    assert 'class="btn sm quiet"${users.length ? ` disabled title=' in screen and ">Remove</button>" in screen
+    assert "`Used by ${andList(users)}`" in screen                       # the row: who, once
+    assert "`Used by ${andList(users)} — delete or change those first.`" in screen   # the off button says why
     ask = _body(src, "  async _askRemove(id) {")
     assert '_ws({ type: "roomwise/recipe/remove", recipe_id: id })' in ask and "res.confirm" in ask
     go = _body(src, "  async _removeRecipe(id) {")
