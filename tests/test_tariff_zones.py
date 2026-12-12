@@ -116,3 +116,28 @@ def test_tariff_round_trip():
     assert Tariff.from_dict({}) == Tariff()
     assert t.to_dict()["zones"][0] == {"name": "Night", "price": 4.32, "every_day": [["23:00", "07:00"]],
                                        "weekdays": [], "weekends": [], "rest": False}
+
+
+# --- Engine M2: edges inside the hour a DST change skips or repeats ---------------------------------
+
+BERLIN = __import__("zoneinfo").ZoneInfo("Europe/Berlin")
+HALF_PAST_TWO = (Zone("Night", 4.0, every_day=(("02:30", "07:00"),)), Zone("Day", 7.0, rest=True))
+
+
+def _utc(*a) -> datetime:
+    return datetime(*a, tzinfo=UTC)
+
+
+def test_an_edge_in_the_skipped_hour_changes_when_the_clock_jumps_past_it():
+    # 2027-03-28: 02:00 CET jumps to 03:00 CEST; 02:30 never happens, so the night starts at 03:00
+    assert next_change(_utc(2027, 3, 28, 0, 0), HALF_PAST_TWO, BERLIN) == _utc(2027, 3, 28, 1, 0)
+
+
+def test_an_edge_in_the_repeated_hour_flips_each_time_the_clock_reads_it():
+    # 2027-10-31: 03:00 CEST goes back to 02:00 CET; 02:30 comes twice
+    chain, at = [], _utc(2027, 10, 31, 0, 0)
+    for _ in range(4):
+        at = next_change(at, HALF_PAST_TWO, BERLIN)
+        chain.append((at, zone_at(at, HALF_PAST_TWO, BERLIN).name))
+    assert chain == [(_utc(2027, 10, 31, 0, 30), "Night"), (_utc(2027, 10, 31, 1, 0), "Day"),
+                     (_utc(2027, 10, 31, 1, 30), "Night"), (_utc(2027, 10, 31, 6, 0), "Day")]

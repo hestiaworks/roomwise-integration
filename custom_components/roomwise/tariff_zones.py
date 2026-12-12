@@ -155,11 +155,29 @@ def next_change(now: datetime, zones, tz: tzinfo) -> datetime | None:
     start = _local(now, tz).date()
     for d in range(9):
         day = start + timedelta(days=d)
-        for m in _edges(day, zones):
-            at = _at(day, m, tz)
+        for at in _candidates(day, zones, tz):
             if at > now and zone_at(at, zones, tz) != current:
                 return at
     return None
+
+
+def _candidates(day: date, zones, tz: tzinfo) -> list[datetime]:
+    """The moments of a local day the zone may change at: each edge (both times it is read, on the
+    day the clock goes back) and, on a DST day, the moment the clock jumps (an edge inside the
+    skipped hour is passed then; one inside the repeated hour reads again after it)."""
+    out: set[datetime] = set()
+    for m in _edges(day, zones):
+        out.add(_at(day, m, tz))
+        d2, m2 = day + timedelta(days=m // DAY), m % DAY
+        out.add(datetime.combine(d2, time(m2 // 60, m2 % 60), tzinfo=tz).replace(fold=1).astimezone(timezone.utc))
+    begin, end = _at(day, 0, tz), _at(day, DAY, tz)
+    if end - begin != timedelta(days=1):
+        step, t = timedelta(minutes=15), begin
+        while t < end:
+            if (t + step).astimezone(tz).utcoffset() != t.astimezone(tz).utcoffset():
+                out.add(t + step)
+            t += step
+    return sorted(out)
 
 
 def bars(day: date, zones, tz: tzinfo) -> list[dict]:
