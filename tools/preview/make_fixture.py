@@ -436,6 +436,78 @@ def editor() -> dict:
             "suggestions": [{"text": x.text, "detail": x.detail} for x in complete(EDITOR_TEXT, 12, col)]}
 
 
+# ---- 0.3: Blocks ---------------------------------------------------------------------------------
+
+BLOCK_UPDATE = {
+    "block_id": "cycle_states", "mine": 1, "library": 2,
+    "changes": ["A new setting: Ignore a restart within, 5 min.", "A way out of finished: a restart after the lockout."],
+    "diff": ("--- cycle_states.yaml (yours)\n+++ cycle_states.yaml (Library)\n@@ -12,3 +12,5 @@\n"
+             "   finished_min: {type: minutes, default: 60, label: Shows “finished” for}\n"
+             "+  lockout_min:  {type: minutes, default: 5, label: Ignore a restart within}\n"),
+    "lost": [],
+}
+# a block file with a problem, as the File tab's editor draws it ("Block · File · editing")
+BLOCK_EDITOR_TEXT = """\
+block: door_chime
+name: Door chime
+kind: states
+inputs:
+  door: {type: sensor, label: Door}
+outputs: [rang]
+remember: {}
+start: idle
+states:
+  idle:
+    on:
+      - {when: {sensor: $door, to: "on"}, go: ringing, give: rang}
+  ringing:
+    on:
+      - {when: {sensor: $door, to: "off"}, go: runing}
+"""
+
+
+def blocks_book() -> dict:
+    """`roomwise/blocks`: My blocks (the Lights for a while block used by a recipe, the appliance cycle copy with a
+    Library update waiting) and the Library, as websocket.py builds them."""
+    from custom_components.roomwise import recipes as r
+    from custom_components.roomwise.websocket import _block_kind_words
+    r.ensure_block_library()
+    lib = r.BLOCK_LIBRARY
+    mine = [
+        {"id": "cycle_states", "name": lib["cycle_states"].name, "kind": "states", "sub": "not used yet",
+         "used_by": {"recipes": [], "blocks": [], "automations": []}, "update": True},
+        {"id": "light_for_a_while", "name": lib["light_for_a_while"].name, "kind": "steps", "sub": "used by 1 recipe",
+         "used_by": {"recipes": ["Stair lights"], "blocks": [], "automations": ["Hall light"]}, "update": False},
+    ]
+    library = [{"id": bid, "name": b.name, "kind": b.kind, "sub": _block_kind_words(b), "added": True, "copy": None}
+               for bid, b in sorted(lib.items(), key=lambda x: x[1].name.lower())]
+    library.append({"id": "door_chime", "name": "Door chime", "kind": "states", "sub": "States idle and ringing · gives rang",
+                    "added": False, "copy": None})
+    return {"mine": mine, "library": sorted(library, key=lambda x: x["name"].lower())}
+
+
+def block_get(bid: str) -> dict:
+    """`block/get` for one of My blocks, as websocket.py answers it."""
+    from custom_components.roomwise import recipes as r
+    from custom_components.roomwise.websocket import _block_tabs
+    r.ensure_block_library()
+    b = r.BLOCK_LIBRARY[bid]
+    used = next(x["used_by"] for x in blocks_book()["mine"] if x["id"] == bid)
+    return {"file": f"roomwise/blocks/{bid}.yaml", "text": b.text, "problems": [], **_block_tabs(b), "used_by": used,
+            "update": BLOCK_UPDATE if bid == "cycle_states" else None}
+
+
+def block_editor() -> dict:
+    """block/check and block/complete for the drawn text, as websocket.py answers them."""
+    from custom_components.roomwise.recipes.blockfile import complete_block, parse_block
+    _, problems = parse_block(BLOCK_EDITOR_TEXT, "door_chime")
+    line = BLOCK_EDITOR_TEXT.split("\n")[15]
+    col = len(line.rstrip())
+    return {"text": BLOCK_EDITOR_TEXT, "line": 16, "col": col,
+            "problems": [{"line": x.line, "text": x.text, "suggestion": x.suggestion, "severity": x.severity} for x in problems],
+            "suggestions": [{"text": x.text, "detail": x.detail} for x in complete_block(BLOCK_EDITOR_TEXT, 16, col)]}
+
+
 IMPORT_LINE = "34 automations in Home Assistant · 29 Roomwise can read · 3 already in Roomwise"
 
 
@@ -498,6 +570,8 @@ def main() -> None:
     blob = json.dumps({"activity": act, "data": data, "no_problems": quiet["problems"], "details": details, "recipes": recipe_tiles(), "book": recipe_book(),
                        "stairs_update": STAIRS_UPDATE, "import_rows": IMPORT_ROWS, "import_line": IMPORT_LINE,
                        "recipe_get": {rid: recipe_get(rid) for rid in ("staircase", "fan")}, "editor": editor(),
+                       "blocks": blocks_book(), "block_get": {b: block_get(b) for b in ("light_for_a_while", "cycle_states")},
+                       "block_editor": block_editor(),
                        "candidates": candidates(), "buttons": BUTTONS, "tariff": tariff_view(), "engine": ENGINE,
                        "made": [{"name": n, "by": b, "id": i, "state": st, "sub": sub, "automation_id": None} for n, b, i, st, sub in MADE_BY],
                        "unused": [{"id": i, "name": n, "why": w, "deletable": True, "how": h, "target_id": i.split(".")[1]} for i, n, w, h in UNUSED],
@@ -536,6 +610,18 @@ FIXTURE_HASS = """(() => {
     "roomwise/recipe/save": (m) => (m.confirm ? { ok: true } : { confirm: "Save Staircase? 1 automation uses it: Staircase lights. It gets the new setting at its default, 1.5 m, and keeps everything you set before.", count: 1, button: "Save and update 1 automation" }),
     "roomwise/recipe/check": (m) => (m.text === F.editor.text ? { problems: F.editor.problems } : { problems: [] }),
     "roomwise/recipe/complete": (m) => (/\\$\\w*$/.test(m.text.split("\\n")[m.line - 1].slice(0, m.col)) ? { suggestions: F.editor.suggestions } : { suggestions: [] }),
+    "roomwise/blocks": () => F.blocks,
+    "roomwise/block/get": (m) => F.block_get[m.block_id] || F.block_get.light_for_a_while,
+    "roomwise/block/add": (m) => ({ id: m.block_id }),
+    "roomwise/block/new": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
+    "roomwise/block/remove": (m) => {
+      const r = F.blocks.mine.find((x) => x.id === m.block_id);
+      return m.confirm ? { ok: true } : { confirm: `Remove ‘${r.name}’ from My blocks? Its file is deleted. A Library block can be added again.`, used: [], refusal: null };
+    },
+    "roomwise/block/update": () => ({ ok: true }),
+    "roomwise/block/check": (m) => (m.text === F.block_editor.text ? { problems: F.block_editor.problems } : { ...(F.block_get[m.block_id] || {}), text: undefined, problems: [] }),
+    "roomwise/block/complete": (m) => (/\\$\\w*$|go:\\s*\\w*$/.test(m.text.split("\\n")[m.line - 1].slice(0, m.col)) ? { suggestions: F.block_editor.suggestions } : { suggestions: [] }),
+    "roomwise/block/save": (m) => (m.confirm ? { ok: true, changed: [], problems: [] } : { confirm: "Save Lights for a while? 1 automation uses it: Hall light. It changes 1 automation: Hall light, through the recipe Stair lights. It keeps its settings.", used: ["Hall light"], count: 1, button: "Save and update 1 automation" }),
     "roomwise/recipe/new": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
     "roomwise/recipe/update": () => ({ ok: true }),
     "roomwise/import/list": (m) => ({ line: F.import_line, rows: m.show === "all" ? F.import_rows : F.import_rows.filter((r) => r.becomes !== "already") }),

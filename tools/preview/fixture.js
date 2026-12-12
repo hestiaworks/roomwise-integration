@@ -2946,6 +2946,11 @@ window.RW_FIXTURE = {
     }
    ],
    "made_for_ha": [],
+   "house_brightness": {
+    "day": 70,
+    "evening": 30,
+    "night": 10
+   },
    "house_from": []
   },
   "staircase_down_switch": {
@@ -3787,6 +3792,11 @@ window.RW_FIXTURE = {
     }
    ],
    "made_for_ha": [],
+   "house_brightness": {
+    "day": 70,
+    "evening": 30,
+    "night": 10
+   },
    "house_from": [
     "steps",
     "start_low"
@@ -4873,6 +4883,11 @@ window.RW_FIXTURE = {
     }
    ],
    "made_for_ha": [],
+   "house_brightness": {
+    "day": 70,
+    "evening": 30,
+    "night": 10
+   },
    "house_from": []
   },
   "bathroom_switches": {
@@ -5643,6 +5658,11 @@ window.RW_FIXTURE = {
     }
    ],
    "made_for_ha": [],
+   "house_brightness": {
+    "day": 70,
+    "evening": 30,
+    "night": 10
+   },
    "house_from": [
     "steps",
     "start_low"
@@ -6509,6 +6529,11 @@ window.RW_FIXTURE = {
     }
    ],
    "made_for_ha": [],
+   "house_brightness": {
+    "day": 70,
+    "evening": 30,
+    "night": 10
+   },
    "house_from": []
   },
   "toilet_light": {
@@ -7129,6 +7154,11 @@ window.RW_FIXTURE = {
     }
    ],
    "made_for_ha": [],
+   "house_brightness": {
+    "day": 70,
+    "evening": 30,
+    "night": 10
+   },
    "house_from": [
     "on_after_s",
     "off_after_s",
@@ -7753,6 +7783,11 @@ window.RW_FIXTURE = {
     }
    ],
    "made_for_ha": [],
+   "house_brightness": {
+    "day": 70,
+    "evening": 30,
+    "night": 10
+   },
    "house_from": [
     "on_after_s",
     "off_after_s",
@@ -8388,6 +8423,11 @@ window.RW_FIXTURE = {
     }
    ],
    "made_for_ha": [],
+   "house_brightness": {
+    "day": 70,
+    "evening": 30,
+    "night": 10
+   },
    "house_from": [
     "on_after_s",
     "off_after_s"
@@ -9034,6 +9074,11 @@ window.RW_FIXTURE = {
     }
    ],
    "made_for_ha": [],
+   "house_brightness": {
+    "day": 70,
+    "evening": 30,
+    "night": 10
+   },
    "house_from": []
   },
   "pantry_light": {
@@ -9655,6 +9700,11 @@ window.RW_FIXTURE = {
     }
    ],
    "made_for_ha": [],
+   "house_brightness": {
+    "day": 70,
+    "evening": 30,
+    "night": 10
+   },
    "house_from": [
     "on_after_s",
     "brightness"
@@ -10386,6 +10436,11 @@ window.RW_FIXTURE = {
     }
    ],
    "made_for_ha": [],
+   "house_brightness": {
+    "day": 70,
+    "evening": 30,
+    "night": 10
+   },
    "house_from": []
   },
   "washing_machine": {
@@ -11432,6 +11487,11 @@ window.RW_FIXTURE = {
      "unit": "kWh"
     }
    ],
+   "house_brightness": {
+    "day": 70,
+    "evening": 30,
+    "night": 10
+   },
    "house_from": []
   }
  },
@@ -13114,7 +13174,7 @@ window.RW_FIXTURE = {
      "kw_cls": "kw if",
      "parts": [
       {
-       "text": "it is",
+       "text": "it is a time of day with lights in",
        "cls": "w"
       },
       {
@@ -14959,6 +15019,509 @@ window.RW_FIXTURE = {
    }
   ]
  },
+ "blocks": {
+  "mine": [
+   {
+    "id": "cycle_states",
+    "name": "Appliance cycle (states)",
+    "kind": "states",
+    "sub": "not used yet",
+    "used_by": {
+     "recipes": [],
+     "blocks": [],
+     "automations": []
+    },
+    "update": true
+   },
+   {
+    "id": "light_for_a_while",
+    "name": "Lights for a while",
+    "kind": "steps",
+    "sub": "used by 1 recipe",
+    "used_by": {
+     "recipes": [
+      "Stair lights"
+     ],
+     "blocks": [],
+     "automations": [
+      "Hall light"
+     ]
+    },
+    "update": false
+   }
+  ],
+  "library": [
+   {
+    "id": "cycle_states",
+    "name": "Appliance cycle (states)",
+    "kind": "states",
+    "sub": "States idle, running and finished · gives started and finished",
+    "added": true,
+    "copy": null
+   },
+   {
+    "id": "door_chime",
+    "name": "Door chime",
+    "kind": "states",
+    "sub": "States idle and ringing · gives rang",
+    "added": false,
+    "copy": null
+   },
+   {
+    "id": "light_for_a_while",
+    "name": "Lights for a while",
+    "kind": "steps",
+    "sub": "Built from steps · gives done",
+    "added": true,
+    "copy": null
+   }
+  ]
+ },
+ "block_get": {
+  "light_for_a_while": {
+   "file": "roomwise/blocks/light_for_a_while.yaml",
+   "text": "block: light_for_a_while\nname: Lights for a while\nkind: steps\nversion: 1\ninputs:\n  lights: {type: lights, label: Lights}\n  for_s:  {type: seconds, default: 60, label: Off after}\noutputs: [done]\nsteps:\n  # \"on\" and \"off\" in quotes: alone, YAML reads them as yes and no\n  - {id: \"on\", then: {light_on: $lights}, holds: true}\n  - {id: \"off\", then: {light_off: $lights, after: $for_s}, holds: true}\n  - {id: done, give: done}\nwords:\n  does: \"{lights} on, off after {for_s|minutes}\"\n",
+   "problems": [],
+   "name": "Lights for a while",
+   "kind": "steps",
+   "steps": [
+    {
+     "kw": "THEN",
+     "kw_cls": "kw then",
+     "parts": [
+      {
+       "text": "Lights",
+       "cls": "chip ph",
+       "edit": {
+        "id": "on",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light",
+        "blank": "lights"
+       }
+      },
+      {
+       "text": "on",
+       "cls": "w"
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "on"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "THEN",
+     "kw_cls": "kw then",
+     "parts": [
+      {
+       "text": "Lights",
+       "cls": "chip ph",
+       "edit": {
+        "id": "off",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light",
+        "blank": "lights"
+       }
+      },
+      {
+       "text": "off",
+       "cls": "w"
+      },
+      {
+       "text": "after",
+       "cls": "w"
+      },
+      {
+       "text": "Off after",
+       "cls": "chip ph",
+       "edit": {
+        "id": "off",
+        "path": "action/after_s",
+        "kind": "number",
+        "unit": "min",
+        "scale": 60,
+        "blank": "for_s"
+       }
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "off"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "gives",
+     "kw_cls": "kw br",
+     "parts": [
+      {
+       "text": "done",
+       "cls": "chip"
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "done"
+     ],
+     "at": ""
+    }
+   ],
+   "labels": {
+    "lights": "Lights",
+    "for_s": "Off after"
+   },
+   "sections": [
+    {
+     "key": "settings",
+     "title": "Settings",
+     "sub": "",
+     "inputs": [
+      "lights",
+      "for_s"
+     ]
+    }
+   ],
+   "inputs": [
+    {
+     "key": "lights",
+     "kind": "lights",
+     "default": null,
+     "label": "Lights",
+     "help": "",
+     "section": null,
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [],
+     "per_light": false
+    },
+    {
+     "key": "for_s",
+     "kind": "seconds",
+     "default": 60,
+     "label": "Off after",
+     "help": "",
+     "section": null,
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [],
+     "per_light": false
+    }
+   ],
+   "outputs": [
+    "done"
+   ],
+   "remember": {},
+   "start": null,
+   "states": [],
+   "template_steps": [
+    {
+     "id": "on",
+     "kind": "then",
+     "action": {
+      "kind": "light_on",
+      "targets": [
+       "$lights"
+      ]
+     },
+     "settings": {
+      "holds": true
+     }
+    },
+    {
+     "id": "off",
+     "kind": "then",
+     "action": {
+      "kind": "light_off",
+      "targets": [
+       "$lights"
+      ],
+      "after_s": "$for_s"
+     },
+     "settings": {
+      "holds": true
+     }
+    }
+   ],
+   "words": {
+    "does": "{lights} on, off after {for_s|minutes}"
+   },
+   "used_by": {
+    "recipes": [
+     "Stair lights"
+    ],
+    "blocks": [],
+    "automations": [
+     "Hall light"
+    ]
+   },
+   "update": null
+  },
+  "cycle_states": {
+   "file": "roomwise/blocks/cycle_states.yaml",
+   "text": "block: cycle_states\nname: Appliance cycle (states)\nkind: states\nversion: 1\ninputs:\n  power:        {type: sensor, label: Power}\n  start_w:      {type: watts, default: 10, label: Running above · for, pair: start_min,\n                 help: \"Standby on most plugs is a few watts.\"}\n  start_min:    {type: minutes, default: 2}\n  idle_w:       {type: watts, default: 5, label: Finished below · for, pair: finish_min,\n                 help: \"Long enough that a pause mid-wash doesn’t count.\"}\n  finish_min:   {type: minutes, default: 3}\n  finished_min: {type: minutes, default: 60, label: Shows “finished” for, help: Then back to idle.}\n  lockout_min:  {type: minutes, default: 5, label: Ignore a restart within,\n                 help: \"Opening the door after finishing doesn’t start a new cycle.\"}\noutputs: [started, finished]\nremember: {started_at: null, finished_at: null}\nstart: idle\n# The Appliance block's cycle detector, as states: the same changes at the same moments.\nstates:\n  idle:\n    on:\n      - {when: {sensor: $power, above: $start_w}, for: $start_min, go: running,\n         set: {started_at: now, finished_at: null}, give: started, say: \"Started: {power} above {start_w} for {start_min}\"}\n  running:\n    on:\n      - {when: {sensor: $power, below: $idle_w}, for: $finish_min, go: finished,\n         set: {finished_at: now}, give: finished, say: \"Finished: {power} below {idle_w} for {finish_min}\"}\n  finished:\n    on:\n      # a restart soon after finishing (the door opened) doesn't count: the lockout\n      - {when: {sensor: $power, above: $start_w}, for: $start_min, if: {memory: finished_at, older_than: $lockout_min},\n         go: running, set: {started_at: now, finished_at: null}, give: started,\n         say: \"Started again: {power} above {start_w} for {start_min}\"}\n    after: {in: $finished_min, go: idle}\nmakes:\n  state: {value: state, domain: sensor, name: \"{automation_name} cycle\", options: [idle, running, finished]}\n",
+   "problems": [],
+   "name": "Appliance cycle (states)",
+   "kind": "states",
+   "steps": [],
+   "labels": {},
+   "sections": [
+    {
+     "key": "settings",
+     "title": "Settings",
+     "sub": "",
+     "inputs": [
+      "power",
+      "start_w",
+      "start_min",
+      "idle_w",
+      "finish_min",
+      "finished_min",
+      "lockout_min"
+     ]
+    }
+   ],
+   "inputs": [
+    {
+     "key": "power",
+     "kind": "sensor",
+     "default": null,
+     "label": "Power",
+     "help": "",
+     "section": null,
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [],
+     "per_light": false
+    },
+    {
+     "key": "start_w",
+     "kind": "watts",
+     "default": 10,
+     "label": "Running above · for",
+     "help": "Standby on most plugs is a few watts.",
+     "section": null,
+     "optional": false,
+     "placeholder": null,
+     "pair": "start_min",
+     "least": null,
+     "options": [],
+     "per_light": false
+    },
+    {
+     "key": "start_min",
+     "kind": "minutes",
+     "default": 2,
+     "label": "",
+     "help": "",
+     "section": null,
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [],
+     "per_light": false
+    },
+    {
+     "key": "idle_w",
+     "kind": "watts",
+     "default": 5,
+     "label": "Finished below · for",
+     "help": "Long enough that a pause mid-wash doesn’t count.",
+     "section": null,
+     "optional": false,
+     "placeholder": null,
+     "pair": "finish_min",
+     "least": null,
+     "options": [],
+     "per_light": false
+    },
+    {
+     "key": "finish_min",
+     "kind": "minutes",
+     "default": 3,
+     "label": "",
+     "help": "",
+     "section": null,
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [],
+     "per_light": false
+    },
+    {
+     "key": "finished_min",
+     "kind": "minutes",
+     "default": 60,
+     "label": "Shows “finished” for",
+     "help": "Then back to idle.",
+     "section": null,
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [],
+     "per_light": false
+    },
+    {
+     "key": "lockout_min",
+     "kind": "minutes",
+     "default": 5,
+     "label": "Ignore a restart within",
+     "help": "Opening the door after finishing doesn’t start a new cycle.",
+     "section": null,
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [],
+     "per_light": false
+    }
+   ],
+   "outputs": [
+    "started",
+    "finished"
+   ],
+   "remember": {
+    "started_at": null,
+    "finished_at": null
+   },
+   "start": "idle",
+   "states": [
+    {
+     "name": "idle",
+     "line": 21,
+     "start": true,
+     "ways": [
+      {
+       "line": 23,
+       "when": {
+        "sensor": "$power",
+        "above": "$start_w"
+       },
+       "for": "$start_min",
+       "if": null,
+       "go": "running",
+       "give": "started",
+       "set": {
+        "started_at": "now",
+        "finished_at": null
+       },
+       "do": [],
+       "say": "Started: {power} above {start_w} for {start_min}"
+      }
+     ],
+     "after": null
+    },
+    {
+     "name": "running",
+     "line": 25,
+     "start": false,
+     "ways": [
+      {
+       "line": 27,
+       "when": {
+        "sensor": "$power",
+        "below": "$idle_w"
+       },
+       "for": "$finish_min",
+       "if": null,
+       "go": "finished",
+       "give": "finished",
+       "set": {
+        "finished_at": "now"
+       },
+       "do": [],
+       "say": "Finished: {power} below {idle_w} for {finish_min}"
+      }
+     ],
+     "after": null
+    },
+    {
+     "name": "finished",
+     "line": 29,
+     "start": false,
+     "ways": [
+      {
+       "line": 32,
+       "when": {
+        "sensor": "$power",
+        "above": "$start_w"
+       },
+       "for": "$start_min",
+       "if": {
+        "memory": "finished_at",
+        "older_than": "$lockout_min"
+       },
+       "go": "running",
+       "give": "started",
+       "set": {
+        "started_at": "now",
+        "finished_at": null
+       },
+       "do": [],
+       "say": "Started again: {power} above {start_w} for {start_min}"
+      }
+     ],
+     "after": {
+      "line": 35,
+      "when": null,
+      "for": "$finished_min",
+      "if": null,
+      "go": "idle",
+      "give": null,
+      "set": {},
+      "do": [],
+      "say": ""
+     }
+    }
+   ],
+   "template_steps": [],
+   "words": {},
+   "used_by": {
+    "recipes": [],
+    "blocks": [],
+    "automations": []
+   },
+   "update": {
+    "block_id": "cycle_states",
+    "mine": 1,
+    "library": 2,
+    "changes": [
+     "A new setting: Ignore a restart within, 5 min.",
+     "A way out of finished: a restart after the lockout."
+    ],
+    "diff": "--- cycle_states.yaml (yours)\n+++ cycle_states.yaml (Library)\n@@ -12,3 +12,5 @@\n   finished_min: {type: minutes, default: 60, label: Shows “finished” for}\n+  lockout_min:  {type: minutes, default: 5, label: Ignore a restart within}\n",
+    "lost": []
+   }
+  }
+ },
+ "block_editor": {
+  "text": "block: door_chime\nname: Door chime\nkind: states\ninputs:\n  door: {type: sensor, label: Door}\noutputs: [rang]\nremember: {}\nstart: idle\nstates:\n  idle:\n    on:\n      - {when: {sensor: $door, to: \"on\"}, go: ringing, give: rang}\n  ringing:\n    on:\n      - {when: {sensor: $door, to: \"off\"}, go: runing}\n",
+  "line": 16,
+  "col": 0,
+  "problems": [
+   {
+    "line": 15,
+    "text": "There’s no state “runing”. Did you mean ringing?",
+    "suggestion": "ringing",
+    "severity": "error"
+   }
+  ],
+  "suggestions": []
+ },
  "candidates": {
   "light": {
    "entities": [
@@ -16295,6 +16858,18 @@ window.RW_FIXTURE = {
     "roomwise/recipe/save": (m) => (m.confirm ? { ok: true } : { confirm: "Save Staircase? 1 automation uses it: Staircase lights. It gets the new setting at its default, 1.5 m, and keeps everything you set before.", count: 1, button: "Save and update 1 automation" }),
     "roomwise/recipe/check": (m) => (m.text === F.editor.text ? { problems: F.editor.problems } : { problems: [] }),
     "roomwise/recipe/complete": (m) => (/\$\w*$/.test(m.text.split("\n")[m.line - 1].slice(0, m.col)) ? { suggestions: F.editor.suggestions } : { suggestions: [] }),
+    "roomwise/blocks": () => F.blocks,
+    "roomwise/block/get": (m) => F.block_get[m.block_id] || F.block_get.light_for_a_while,
+    "roomwise/block/add": (m) => ({ id: m.block_id }),
+    "roomwise/block/new": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
+    "roomwise/block/remove": (m) => {
+      const r = F.blocks.mine.find((x) => x.id === m.block_id);
+      return m.confirm ? { ok: true } : { confirm: `Remove ‘${r.name}’ from My blocks? Its file is deleted. A Library block can be added again.`, used: [], refusal: null };
+    },
+    "roomwise/block/update": () => ({ ok: true }),
+    "roomwise/block/check": (m) => (m.text === F.block_editor.text ? { problems: F.block_editor.problems } : { ...(F.block_get[m.block_id] || {}), text: undefined, problems: [] }),
+    "roomwise/block/complete": (m) => (/\$\w*$|go:\s*\w*$/.test(m.text.split("\n")[m.line - 1].slice(0, m.col)) ? { suggestions: F.block_editor.suggestions } : { suggestions: [] }),
+    "roomwise/block/save": (m) => (m.confirm ? { ok: true, changed: [], problems: [] } : { confirm: "Save Lights for a while? 1 automation uses it: Hall light. It changes 1 automation: Hall light, through the recipe Stair lights. It keeps its settings.", used: ["Hall light"], count: 1, button: "Save and update 1 automation" }),
     "roomwise/recipe/new": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
     "roomwise/recipe/update": () => ({ ok: true }),
     "roomwise/import/list": (m) => ({ line: F.import_line, rows: m.show === "all" ? F.import_rows : F.import_rows.filter((r) => r.becomes !== "already") }),

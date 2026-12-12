@@ -780,3 +780,33 @@ def test_selectors_reads_rules_inside_container_and_skips_font_face():
 
 def test_no_new_selectors():
     assert selectors(PAGE.read_text()) - RECORDED_0_2_2 == set()
+
+
+# --- 0.3 Task 14: the Blocks screen -----------------------------------------------------------
+
+COPY_BLOCKS = [
+    "Blocks", "My blocks", "— blocks your recipes use as steps; all of them can be changed", "Library",
+    "— blocks that come with Roomwise", "Blocks are pieces of recipes. A recipe uses one as a step.", "+ New block",
+    "built from steps, or as states", "Made of", "Steps", "States", "Add to My blocks", "Added", "Remove ‘",
+    "’ from My blocks? Its file is deleted. A Library block can be added again.", "— change those first.",
+    "Update available", "Edit",
+]
+
+
+def test_blocks_screen_copy_and_routes():
+    js = PAGE.read_text()
+    for c in COPY_BLOCKS:
+        assert c in js, c
+    for here in ('Blocks: "#blocks"', 'type: "roomwise/blocks"', 'type: "roomwise/block/add", block_id',
+                 'type: "roomwise/block/new", name', 'type: "roomwise/block/remove", block_id', 'type: "roomwise/block/get", block_id',
+                 'type: "roomwise/block/update", block_id', "_blocksScreen()", "_newBlockForm()", '${block ? "Blocks" : "Recipes"}</button><span class="sep">/</span>',
+                 "#b/"):
+        assert here in js, here
+
+
+def test_blocks_screen_reuses_the_recipes_markup():
+    js = PAGE.read_text()
+    body = js[js.index("  _blocksScreen() {"):js.index("  _newBlockForm() {")]
+    for here in ('class="lib"', 'class="acts"', 'class="rwadd"', 'class="quiet-line"', 'class="replaces"', "kw br"):
+        assert here in body, here
+    assert "_removeRow(" in js

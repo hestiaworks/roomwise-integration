@@ -45,7 +45,7 @@ def test_a_taken_key_from_a_label_starting_with_a_digit_keeps_its_prefix():
 def test_leaving_a_recipe_with_nothing_unsaved_reads_it_again_next_time():
     """Page I2: the recipe screen is read again when entered (a Take it or Make it a setting in between)."""
     src = PAGE.read_text(encoding="utf-8")
-    assert 'if (was.top === "Recipe" && (r.top !== "Recipe" || r.rid !== was.rid) && !this._rcDirty()) this._rc = null;' in src
+    assert 'if ((was.top === "Recipe" || was.top === "Block") && (r.top !== was.top || r.rid !== was.rid) && !this._rcDirty()) this._rc = null;' in src
     assert src.count("if (this._rc?.rid === rid) this._rc = null;") == 1      # _mkSave to the recipe
     assert src.count("if (this._rc?.rid === id) this._rc = null;") == 1       # _takeUpdate
 
@@ -115,7 +115,7 @@ def test_my_recipes_rows_can_be_removed():
     assert '_ws({ type: "roomwise/recipe/remove", recipe_id: id })' in ask and "res.confirm" in ask
     go = _body(src, "  async _removeRecipe(id) {")
     assert "confirm: true" in go and "this._loadRecipes(true)" in go
-    assert 'class="confirm-row" role="alertdialog" aria-label="Remove' in _body(src, "  _removeRow(r) {")
+    assert 'class="confirm-row" role="alertdialog" aria-label="Remove' in _body(src, "  _removeRow(r, st")
 
 
 def test_library_rows_say_what_adding_does():

@@ -960,11 +960,13 @@ function morphNode(old, fresh) {
 // ---- Roomwise: where the page is ------------------------------------------------------------------
 const UNLOADED = "Roomwise isn’t running, reconnecting…";
 const TOP_HASH = { Now: "#now", Automations: "#automations", New: "#new", Activity: "#activity", Settings: "#settings",
-  Import: "#import", Recipes: "#recipes" };
+  Import: "#import", Recipes: "#recipes", Blocks: "#blocks" };
 // Screens under Automations: its tab stays lit, and the header leads back to it.
-const UNDER_AUTOMATIONS = { New: "New automation", Import: "Import from Home Assistant", Recipes: "Recipes" };
+const UNDER_AUTOMATIONS = { New: "New automation", Import: "Import from Home Assistant", Recipes: "Recipes", Blocks: "Blocks" };
 const PARTS = { now: "Now", settings: "Settings", steps: "Steps", trips: "Trips" };
 const RTABS = { settings: "Settings", steps: "Steps", words: "Words", file: "File" };
+// a block's own tabs: the second one is Steps or States, as its file is built
+const BTABS = { settings: "Settings", steps: "Steps", states: "States", file: "File" };
 
 /** "#a/bath_fan/steps" → { top: "Automations", aid: "bath_fan", part: "Steps" }; "#new/fan" → a new
  * Fan's Settings, not saved yet; anything unknown is Now. */
@@ -974,6 +976,8 @@ const routeOf = (hash) => {
   if (m) return { top: "Automations", aid: decodeURIComponent(m[1]), part: PARTS[m[2] || "now"], recipe: null };
   const rr = h.match(/^r\/([^/]+)(?:\/(settings|steps|words|file))?$/);
   if (rr) return { top: "Recipe", aid: null, part: null, recipe: null, rid: decodeURIComponent(rr[1]), tab: RTABS[rr[2] || "settings"] };
+  const bb = h.match(/^b\/([^/]+)(?:\/(settings|steps|states|file))?$/);
+  if (bb) return { top: "Block", aid: null, part: null, recipe: null, rid: decodeURIComponent(bb[1]), tab: BTABS[bb[2] || "settings"] };
   const st = h.match(/^settings\/(tariff|made|roomwise)$/);
   if (st) return { top: "Settings", aid: null, part: null, recipe: null, anchor: st[1] };
   const n = h.match(/^new\/([a-z0-9_]+)$/);
@@ -982,7 +986,7 @@ const routeOf = (hash) => {
   return { top: top || "Now", aid: null, part: null, recipe: null };
 };
 
-const hashOf = (r) => (r.rid != null ? `#r/${encodeURIComponent(r.rid)}/${String(r.tab || "Settings").toLowerCase()}` : r.aid != null
+const hashOf = (r) => (r.rid != null ? `#${r.block ? "b" : "r"}/${encodeURIComponent(r.rid)}/${String(r.tab || "Settings").toLowerCase()}` : r.aid != null
   ? `#a/${encodeURIComponent(r.aid)}${r.part && r.part !== "Now" ? `/${r.part.toLowerCase()}` : ""}`
   : r.recipe ? "#new/" + r.recipe : r.top === "Settings" && r.anchor ? `#settings/${r.anchor}` : TOP_HASH[r.top] || "#now");
 
@@ -1254,6 +1258,9 @@ class RoomwisePage extends HTMLElement {
     this._imp = { show: "new", data: null, sel: new Set(), open: new Set(), busy: false };
     // Recipes: the update panel open (its recipe id and what recipe/get said), "+ New recipe"'s form
     this._rec = { upd: null, update: null, add: null, rm: null };
+    // Blocks: the same, for My blocks and the Library
+    this._blk = { upd: null, update: null, add: null, rm: null };
+    this._blocks = null;
     // The recipe on show (#r/<id>/<tab>): what recipe/get said, the model its tabs edit, the text it dumps to
     this._rc = null;
     this._cand = {};
@@ -1401,7 +1408,9 @@ class RoomwisePage extends HTMLElement {
     if (r.top === "New") { this._loadRecipes(); this._loadAreas(); }
     if (r.top === "Import") { this._loadRecipes(); this._loadImport(); }
     if (r.top === "Recipes") this._loadRecipes(true);
-    if (r.top === "Recipe" && this._rc?.rid !== r.rid) this._loadRecipe(r.rid);
+    if (r.top === "Recipe" && (this._rc?.rid !== r.rid || this._rc.kind === "block")) this._loadRecipe(r.rid);
+    if (r.top === "Blocks") this._loadBlocks(true);
+    if (r.top === "Block" && (this._rc?.rid !== r.rid || this._rc.kind !== "block")) this._loadBlock(r.rid);
     if (r.top === "Settings" && r.aid == null) { this._loadHouse(); this._loadHouseMore(); }
     if (r.top === "Activity" && r.aid == null) { this._act.shown = 2; this._loadActivity(); }
   }
@@ -1502,7 +1511,7 @@ class RoomwisePage extends HTMLElement {
     }
     // a recipe left with nothing unsaved is read again when next opened: it may change meanwhile
     // (Take it, Make it a setting, an edit in another editor), and a Save from a stale copy would undo that
-    if (was.top === "Recipe" && (r.top !== "Recipe" || r.rid !== was.rid) && !this._rcDirty()) this._rc = null;
+    if ((was.top === "Recipe" || was.top === "Block") && (r.top !== was.top || r.rid !== was.rid) && !this._rcDirty()) this._rc = null;
     this._s.route = r;
     this._s.ask = null;
     this._saveAsk = null;
@@ -1541,6 +1550,7 @@ class RoomwisePage extends HTMLElement {
     if (el?.dataset?.redit !== undefined && el.tagName === "TEXTAREA") { if (e.type === "input") this._edInput(el.value); return; }
     if (el?.dataset?.pickq !== undefined) { if (this._pick) { this._pick.q = el.value; this._render(); } return; }
     if (el?.dataset?.rname !== undefined) { if (this._rec.add) this._rec.add.name = el.value; return; }
+    if (el?.dataset?.bname !== undefined) { if (this._blk.add) this._blk.add.name = el.value; return; }
     if (el?.dataset?.rin || el?.dataset?.rtpl || el?.dataset?.rsec || el?.dataset?.rfix !== undefined) { this._recipeInput(e); return; }
     if (!this._draft || !el?.dataset?.field) return;
     const path = el.dataset.field;
@@ -1760,23 +1770,24 @@ class RoomwisePage extends HTMLElement {
   _appbar() {
     const r = this._s.route;
     const draft = r.top === "New" && !!r.recipe;
-    const under = r.top === "Import" || r.top === "Recipes";
-    const recipe = r.top === "Recipe";
+    const under = r.top === "Import" || r.top === "Recipes" || r.top === "Blocks";
+    const recipe = r.top === "Recipe" || r.top === "Block";
+    const block = r.top === "Block";
     const inside = r.aid != null || draft || under || recipe;
     const name = recipe ? (this._rc?.model?.name || r.rid) : under ? UNDER_AUTOMATIONS[r.top] : draft ? (this._draft?.name || this._recipeName(r.recipe)) : this._card(r.aid)?.name || this._details[r.aid]?.name || "";
     // ☰ shows only on a phone, where Home Assistant hides its own header; inside an automation ‹
     // takes its place and goes back to the list (from a new one's draft, back to the recipes).
-    const lead = recipe ? `<button type="button" class="bar-icon" data-act="go" data-v="#recipes" aria-label="Back to Recipes">${BAR_ICONS.back}</button>`
+    const lead = recipe ? `<button type="button" class="bar-icon" data-act="go" data-v="${block ? "#blocks" : "#recipes"}" aria-label="Back to ${block ? "Blocks" : "Recipes"}">${BAR_ICONS.back}</button>`
       : inside
       ? `<button type="button" class="bar-icon" data-act="go" data-v="${draft ? "#new" : "#automations"}" aria-label="${draft ? "Back to New automation" : "Back to Automations"}">${BAR_ICONS.back}</button>`
       : `<button type="button" class="bar-icon" data-act="ha-menu" aria-label="Open Home Assistant menu">${BAR_ICONS.menu}</button>`;
-    const title = recipe ? `<div class="crumb"><button type="button" data-act="go" data-v="#recipes">Recipes</button><span class="sep">/</span><span class="appname">${esc(name)}</span></div>`
+    const title = recipe ? `<div class="crumb"><button type="button" data-act="go" data-v="${block ? "#blocks" : "#recipes"}">${block ? "Blocks" : "Recipes"}</button><span class="sep">/</span><span class="appname">${esc(name)}</span></div>`
       : inside
       ? `<div class="crumb"><button type="button" data-act="go" data-v="#automations">Automations</button><span class="sep">/</span><span class="appname">${esc(name)}</span></div>`
       : `<div class="appname">Roomwise</div>`;
     const editing = draft ? true : inside ? r.part === "Settings" || r.part === "Steps" : r.top === "Settings";
     const right = recipe ? this._recipeSaveBar() : editing ? this._saveBar()
-      : !inside && r.top === "Automations" ? `<button type="button" class="btn sm quiet hide-sm" data-act="go" data-v="#import">Import from Home Assistant</button><button type="button" class="btn sm quiet hide-sm" data-act="go" data-v="#recipes">Recipes</button><button type="button" class="btn sm" data-act="go" data-v="#new">New automation</button>` : "";
+      : !inside && r.top === "Automations" ? `<button type="button" class="btn sm quiet hide-sm" data-act="go" data-v="#import">Import from Home Assistant</button><button type="button" class="btn sm quiet hide-sm" data-act="go" data-v="#recipes">Recipes</button><button type="button" class="btn sm quiet hide-sm" data-act="go" data-v="#blocks">Blocks</button><button type="button" class="btn sm" data-act="go" data-v="#new">New automation</button>` : "";
     return `<div class="appbar">${lead}<span class="mark"></span>${title}<span class="small hide-sm">${esc(this._data?.period_word || "")}</span><span class="spacer"></span>${right}</div>`;
   }
 
@@ -1790,6 +1801,10 @@ class RoomwisePage extends HTMLElement {
     }
     if (r.top === "Recipe") {
       return `<div class="tabs" role="tablist">${["Settings", "Steps", "Words", "File"].map((t) => tab(t, hashOf({ rid: r.rid, tab: t }), t === r.tab)).join("")}</div>`;
+    }
+    if (r.top === "Block") {
+      const second = this._rc?.kind === "block" && this._rc.model?.kind === "states" ? "States" : "Steps";
+      return `<div class="tabs" role="tablist">${["Settings", second, "File"].map((t) => tab(t, hashOf({ rid: r.rid, tab: t, block: true }), t === r.tab)).join("")}</div>`;
     }
     const cur = UNDER_AUTOMATIONS[r.top] ? "Automations" : r.top;
     return `<div class="tabs" role="tablist">${["Now", "Automations", "Activity", "Settings"].map((t) => tab(t, TOP_HASH[t], t === cur)).join("")}</div>`;
@@ -1805,6 +1820,8 @@ class RoomwisePage extends HTMLElement {
     if (r.top === "Import") return this._importScreen();
     if (r.top === "Recipes") return this._recipesScreen();
     if (r.top === "Recipe") return this._recipeScreen();
+    if (r.top === "Blocks") return this._blocksScreen();
+    if (r.top === "Block") return this._blockScreen();
     return this._activity();
   }
 
@@ -1847,7 +1864,7 @@ class RoomwisePage extends HTMLElement {
     const filters = rooms.map((label) => `<button type="button" class="fbtn${label === area ? " on" : ""}" aria-pressed="${label === area}" data-act="area" data-v="${esc(label)}">${esc(label)}</button>`).join("");
     const modes = ["List", "Relations"].map((m) => `<button class="${m === s.view ? "on" : ""}" aria-pressed="${m === s.view}" data-act="view" data-v="${m}">${m}</button>`).join("");
     // On a phone the header has room for New automation only: Import and Recipes sit under the list.
-    const more = `<div class="rwadd show-sm" style="padding:0"><button type="button" class="btn sm quiet" data-act="go" data-v="#import">Import from Home Assistant</button><button type="button" class="btn sm quiet" data-act="go" data-v="#recipes">Recipes</button></div>`;
+    const more = `<div class="rwadd show-sm" style="padding:0"><button type="button" class="btn sm quiet" data-act="go" data-v="#import">Import from Home Assistant</button><button type="button" class="btn sm quiet" data-act="go" data-v="#recipes">Recipes</button><button type="button" class="btn sm quiet" data-act="go" data-v="#blocks">Blocks</button></div>`;
     return `<main><div class="flt quiet" role="group" aria-label="Show">${filters}<button type="button" class="fbtn${s.run ? " on" : ""}" aria-pressed="${s.run}" data-act="run">● Running now · ${n}</button><span class="spacer"></span><div class="seg" role="group" aria-label="Show as">${modes}</div></div>${
       s.view === "Relations" ? this._relations(area) : this._list(area)}${more}</main>`;
   }
@@ -3442,9 +3459,9 @@ class RoomwisePage extends HTMLElement {
     this._render();
   }
 
-  _removeRow(r) {
-    const q = this._rec.rm.confirm || "";
-    return `<div class="confirm-row" role="alertdialog" aria-label="Remove ${esc(r.name)}"><span class="grow">${esc(q).replace(/^(.+?\?)/, "<b>$1</b>")}</span><button type="button" class="btn sm quiet" ${this._on(() => { this._rec.rm = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(() => this._removeRecipe(r.id))}>Remove</button></div>`;
+  _removeRow(r, st = this._rec, remove = (id) => this._removeRecipe(id)) {
+    const q = st.rm.confirm || "";
+    return `<div class="confirm-row" role="alertdialog" aria-label="Remove ${esc(r.name)}"><span class="grow">${esc(q).replace(/^(.+?\?)/, "<b>$1</b>")}</span><button type="button" class="btn sm quiet" ${this._on(() => { st.rm = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(() => remove(r.id))}>Remove</button></div>`;
   }
 
   /** Confirmed: the file is deleted and the recipe forgotten; the lists and New automation's tiles follow. */
@@ -3492,12 +3509,12 @@ class RoomwisePage extends HTMLElement {
     if (res && this._rec.upd === id) { this._rec.update = res.update; this._render(); }
   }
 
-  _updatePanel(r) {
-    const u = this._rec.update;
+  _updatePanel(r, st = this._rec, take = (id, yes) => this._takeUpdate(id, yes)) {
+    const u = st.update;
     if (!u) return `<div class="quiet-line">Reading the update…</div>`;
     const changes = (u.changes || []).map((c) => `<li>${esc(c)}</li>`).join("");
     const lost = (u.lost || []).length ? `<div class="sub" style="margin-top:6px">Would be lost: ${esc(u.lost.join(", "))}.</div>` : "";
-    return `<div class="confirm-row" role="region" aria-label="The update for ${esc(r.name)}"><div class="grow"><b>${esc(r.name)}: the Library’s version ${esc(u.library)}, yours is from version ${esc(u.mine)}.</b>${changes ? `<ul style="margin:6px 0 0;padding-left:18px">${changes}</ul>` : ""}${lost}</div><button type="button" class="btn sm quiet" ${this._on(() => this._takeUpdate(r.id, false))}>Keep mine</button><button type="button" class="btn sm primary" ${this._on(() => this._takeUpdate(r.id, true))}>Take it</button></div>${
+    return `<div class="confirm-row" role="region" aria-label="The update for ${esc(r.name)}"><div class="grow"><b>${esc(r.name)}: the Library’s version ${esc(u.library)}, yours is from version ${esc(u.mine)}.</b>${changes ? `<ul style="margin:6px 0 0;padding-left:18px">${changes}</ul>` : ""}${lost}</div><button type="button" class="btn sm quiet" ${this._on(() => take(r.id, false))}>Keep mine</button><button type="button" class="btn sm primary" ${this._on(() => take(r.id, true))}>Take it</button></div>${
       u.diff ? `<pre class="code" aria-label="What changes in the file">${esc(u.diff)}</pre>` : ""}${this._askRow(`update:${r.id}`)}`;
   }
 
@@ -3510,6 +3527,104 @@ class RoomwisePage extends HTMLElement {
     this._rec.upd = null;
     this._rec.update = null;
     await this._loadRecipes(true);
+  }
+
+  // ---- Blocks: My blocks and the Library (#blocks), as the Recipes screen is ------------------------
+
+  async _loadBlocks(again = false) {
+    if (this._blocks && !again) return;
+    const res = await this._ws({ type: "roomwise/blocks" });
+    if (res) { this._blocks = { mine: res.mine || [], library: res.library || [] }; this._render(); }
+  }
+
+  _blocksScreen() {
+    const b = this._blocks;
+    if (!b) return "<main></main>";
+    const bc = this._blk;
+    // "steps" / "states": a quiet tag in the Steps rows' keyword look
+    const tag = (kind) => `<span class="kw br">${kind === "states" ? "states" : "steps"}</span>`;
+    const mine = b.mine.map((r) => {
+      const open = bc.upd === r.id;
+      const upd = r.update ? `<button type="button" class="upd" aria-expanded="${open}" ${this._on(() => this._openBlockUpdate(open ? null : r.id))}>Update available</button>` : "";
+      // never removed while a recipe or block uses it: the button is off and the row says who
+      const users = [...(r.used_by?.recipes || []), ...(r.used_by?.blocks || [])];
+      const sub = users.length ? `Used by ${andList(users)}` : r.sub;
+      const asked = bc.rm && bc.rm.id === r.id;
+      const remove = `<button type="button" class="btn sm quiet"${users.length ? ` disabled title="${esc(`Used by ${andList(users)} — change those first.`)}"` : ` aria-expanded="${!!asked}" ${this._on(() => this._askRemoveBlock(r.id))}`}>Remove</button>`;
+      return `<div class="lib"><b>${esc(r.name)}</b><div class="say ro">${tag(r.kind)}<span class="w">${esc(sub)}</span></div><div class="acts">${upd}<button type="button" class="btn sm" data-act="go" data-v="#b/${esc(encodeURIComponent(r.id))}/settings">Edit</button>${remove}</div></div>${open ? this._updatePanel(r, bc, (id, yes) => this._takeBlockUpdate(id, yes)) : ""}${asked ? this._removeRow(r, bc, (id) => this._removeBlock(id)) : ""}`;
+    }).join("");
+    const lib = b.library.map((r) => `<div class="lib"><b>${esc(r.name)}</b><div class="say ro">${tag(r.kind)}<span class="w">${esc(r.sub)}</span></div><div class="acts">${r.added
+      ? `<button type="button" class="btn sm" disabled>Added</button>`
+      : `<button type="button" class="btn sm" ${this._on(() => this._addBlock(r.id))}>Add to My blocks</button>`}</div></div>`).join("");
+    return `<main>
+      <section><div class="sl">My blocks <span class="est">— blocks your recipes use as steps; all of them can be changed</span></div><div class="band">${mine}<div class="rwadd"><button type="button" class="btn sm" aria-expanded="${!!bc.add}" ${this._on(() => { bc.add = bc.add ? null : { name: "", kind: "steps", err: "" }; this._render(); })}>+ New block</button><span class="small">built from steps, or as states</span></div>${bc.add ? this._newBlockForm() : ""}</div></section>
+      <section><div class="sl">Library <span class="est">— blocks that come with Roomwise</span></div><div class="band"><div class="quiet-line">Blocks are pieces of recipes. A recipe uses one as a step.</div>${lib}</div></section>
+      <div class="replaces">Change a block and the recipes and automations that use it follow, after Roomwise has asked. “Update available”: the Library’s version improved; you see what changed and decide.</div>
+    </main>`;
+  }
+
+  async _addBlock(libraryId) {
+    const res = await this._ws({ type: "roomwise/block/add", block_id: libraryId });
+    if (res) await this._loadBlocks(true);
+  }
+
+  /** "Remove" on a My blocks row: the server's question first (`{confirm, used, refusal}`). */
+  async _askRemoveBlock(id) {
+    if (this._blk.rm?.id === id) { this._blk.rm = null; this._render(); return; }
+    const res = await this._ws({ type: "roomwise/block/remove", block_id: id });
+    if (!res) return;
+    if (res.refusal || (res.used || []).length) { this._blk.rm = null; await this._loadBlocks(true); return; }
+    const name = this._blocks?.mine.find((x) => x.id === id)?.name || id;
+    this._blk.rm = { id, confirm: res.confirm || `Remove ‘${name}’ from My blocks? Its file is deleted. A Library block can be added again.` };
+    this._render();
+  }
+
+  async _removeBlock(id) {
+    const res = await this._ws({ type: "roomwise/block/remove", block_id: id, confirm: true });
+    this._blk.rm = null;
+    if (res && this._rc?.kind === "block" && this._rc.rid === id) this._rc = null;
+    await this._loadBlocks(true);
+  }
+
+  /** "+ New block": a name, and what it is made of, steps or states. */
+  _newBlockForm() {
+    const a = this._blk.add;
+    const made = [["steps", "Steps"], ["states", "States"]];
+    const made_of = `<div class="field"><span class="fl">Made of</span><span class="hint">Steps: one thing after another, like a recipe. States: a machine that moves between states and remembers where it is.</span><div class="inpu">${
+      this._ddHtml("dd:newblock", a.kind === "states" ? "States" : "Steps", made.map(([k, label]) => ({ label, on: a.kind === k, pick: () => { a.kind = k; } })), "Made of")}</div></div>`;
+    return `<div class="newrec"><div class="form"><div class="field"><span class="fl">Name</span><div class="inpu"><input class="inp" data-bname value="${esc(a.name)}" aria-label="Name" style="width:100%">${ferrHtml(a.err)}</div></div>${made_of}</div><div class="rwadd"><button type="button" class="btn sm quiet" ${this._on(() => { this._blk.add = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(() => this._newBlock())}>Add</button></div></div>`;
+  }
+
+  async _newBlock() {
+    const a = this._blk.add;
+    const input = this._root.querySelector("[data-bname]");
+    if (input) a.name = input.value;
+    const res = await this._ws({ type: "roomwise/block/new", name: a.name, kind: a.kind });
+    if (!res) return;
+    if (res.errors) { a.err = Object.values(res.errors)[0]; this._render(); return; }
+    this._blk.add = null;
+    await this._loadBlocks(true);
+    this._go(`#b/${encodeURIComponent(res.id)}/settings`);
+  }
+
+  async _openBlockUpdate(id) {
+    this._blk.upd = id;
+    this._blk.update = null;
+    this._render();
+    if (!id) return;
+    const res = await this._ws({ type: "roomwise/block/get", block_id: id });
+    if (res && this._blk.upd === id) { this._blk.update = res.update; this._render(); }
+  }
+
+  async _takeBlockUpdate(id, take, confirm = false) {
+    const res = await this._ws({ type: "roomwise/block/update", block_id: id, take, ...(confirm ? { confirm: true } : {}) });
+    if (!res) return;
+    if (res.confirm) { this._saveAsk = { where: `update:${id}`, ...res, button: "Take it", go: () => this._takeBlockUpdate(id, take, true) }; this._render(); return; }
+    if (res.problems && !res.ok) { this._error = (res.problems[0] || {}).text || null; this._render(); return; }
+    if (this._rc?.kind === "block" && this._rc.rid === id) this._rc = null;
+    this._blk.upd = null;
+    this._blk.update = null;
+    await this._loadBlocks(true);
   }
 
   /** A new automation's Settings: the recipe's form, not saved until Save (then created switched off). */
@@ -4295,6 +4410,10 @@ class RoomwisePage extends HTMLElement {
   // The Settings, Steps and Words tabs edit one model of the file; every change is written back by
   // recipe/dump, so the File tab always shows the text Save will send (comments survive only an edit
   // on the File tab). The model and text are kept while the tabs change, until Save or Revert.
+
+  async _loadBlock(_bid) {}
+
+  _blockScreen() { return "<main></main>"; }
 
   async _loadRecipe(rid) {
     this._rc = { rid, loading: true };

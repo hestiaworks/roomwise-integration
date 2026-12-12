@@ -1220,6 +1220,24 @@ def _way(t) -> dict:
             "set": dict(t.set), "do": [dict(d) for d in t.do], "say": t.say}
 
 
+def _block_steps(b: BlockFile, as_recipe) -> list[dict]:
+    """The steps of a block built from steps as the Steps tab words them, each `give:` as a row of its own
+    ("gives" and the outcome) at the place the file has it."""
+    worded = edit.worded_steps(as_recipe)
+    placed: set[int] = set()
+    out: list[dict] = []
+    for row in b.steps:
+        if "give" in row:
+            out.append({"kw": "gives", "kw_cls": "kw br", "parts": [{"text": str(row["give"]), "cls": "chip"}], "note": "",
+                        "ind": False, "ids": [str(row.get("id") or row["give"])], "at": ""})
+            continue
+        for n, st in enumerate(worded):
+            if n not in placed and str(row.get("id")) in st["ids"]:
+                placed.add(n)
+                out.append(st)
+    return out + [st for n, st in enumerate(worded) if n not in placed]
+
+
 def _block_tabs(b: BlockFile) -> dict:
     """What the block's Settings and Steps (or States) tabs draw for a file that reads. A part that
     can't be built is left empty (the File tab says why), never an error."""
@@ -1239,9 +1257,19 @@ def _block_tabs(b: BlockFile) -> dict:
             template = [row_to_dict(x) for x in template_rows(as_recipe)]
         except Exception:  # noqa: BLE001
             template = []
+    steps: list = []
+    labels: dict = {}
+    if b.kind == "steps":
+        try:
+            steps = _block_steps(b, as_recipe)
+            labels = edit.labels(as_recipe)
+        except Exception:  # noqa: BLE001
+            steps, labels = [], {}
     return {
         "name": b.name,
         "kind": b.kind,
+        "steps": steps,
+        "labels": labels,
         "sections": sections,
         "inputs": [{**asdict(i), "options": list(i.options)} for i in b.inputs],
         "outputs": list(b.outputs),

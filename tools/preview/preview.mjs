@@ -14,7 +14,9 @@
  *             "Activity · why open", "Settings"; 0.2: "Automations · Import from Home Assistant", "Recipes",
  *             "Recipe · Settings" | "Steps" | "Words" | "File", "Recipe · File · editing",
  *             "Settings · Electricity tariff", "Settings · Made by Roomwise", "Settings · Roomwise",
- *             "Washing machine · Now" | "Settings" | "Steps"
+ *             "Washing machine · Now" | "Settings" | "Steps"; 0.3: "Blocks", "Blocks · remove" | "update" | "new",
+ *             "Block · Settings" | "Steps" | "Settings · states" | "States" | "File" | "File · editing" | "Save confirm",
+ *             "Staircase · Settings · by time of day" | "upgraded"
  * --problems  One | None
  * --confirm   "Switching on Pantry light": the moving-over question under the Pantry light row
  * --expanded  an automation's name ("Bath fan"), opened in place on Automations
@@ -38,7 +40,7 @@ const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(`--${n}`); return i >= 0 ? (args[i + 1] ?? "1") : d; };
 const screen = opt("screen", "Now");
 const out = opt("out", "/tmp/roomwise");
-const clicks = (opt("click", "") || "").split(",").map((s) => s.trim()).filter(Boolean);
+const clicks0 = (opt("click", "") || "").split(",").map((s) => s.trim()).filter(Boolean);
 const only = opt("only", "");
 
 // The canvas's screens: the address they open at, and what the page is told after it loads.
@@ -51,8 +53,18 @@ const TOP = { "Now": "#now", "Automations": "#automations", "Automations · runn
   "Automations · Import from Home Assistant": "#import", "Recipes": "#recipes",
   "Settings · Electricity tariff": "#settings/tariff", "Settings · Made by Roomwise": "#settings/made", "Settings · Roomwise": "#settings/roomwise",
   "Recipe · Settings": "#r/staircase/settings", "Recipe · Steps": "#r/staircase/steps", "Recipe · Words": "#r/staircase/words",
-  "Recipe · File": "#r/staircase/file", "Recipe · File · editing": "#r/staircase/file" };
+  "Recipe · File": "#r/staircase/file", "Recipe · File · editing": "#r/staircase/file",
+  // 0.3: blocks
+  "Blocks": "#blocks", "Blocks · remove": "#blocks", "Blocks · update": "#blocks", "Blocks · new": "#blocks",
+  "Block · Settings": "#b/light_for_a_while/settings", "Block · Steps": "#b/light_for_a_while/steps",
+  "Block · Settings · states": "#b/cycle_states/settings", "Block · States": "#b/cycle_states/states",
+  "Block · File": "#b/cycle_states/file", "Block · File · editing": "#b/cycle_states/file",
+  "Block · Save confirm": "#b/light_for_a_while/file" };
+// screens that need a press before the picture
+const PRESS = { "Blocks · remove": ["text=Remove"], "Blocks · update": ["text=Update available"], "Blocks · new": ["text=+ New block"], "Block · Save confirm": ["#rsave"] };
+const clicks = [...clicks0];
 const [who, part] = screen.includes(" · ") && WHO[screen.split(" · ")[0]] ? screen.split(" · ") : [null, null];
+clicks.push(...(PRESS[screen] || []));
 const hash = who ? `#a/${WHO[who]}${part === "Now" ? "" : "/" + part.toLowerCase()}` : TOP[screen];
 if (!hash) { console.error(`unknown screen ${screen}`); process.exit(2); }
 const state = {};
@@ -79,6 +91,8 @@ setTimeout(()=>{
   ${expanded ? `el._s.open=card(${JSON.stringify(expanded)})?.id ?? null;` : ""}
   ${confirm ? `const c=card(${JSON.stringify(confirm.replace(/^Switching on /, ""))}); if (c) el._s.ask={id:c.id,mode:"on"};` : ""}
   ${screen === "Recipe · File · editing" ? "const E=window.RW_FIXTURE.editor; el._edOpen(E.text, { line: E.line, col: E.col });" : ""}
+  ${screen === "Block · File · editing" ? "const E=window.RW_FIXTURE.block_editor; setTimeout(()=>el._edOpen(E.text, { line: E.line, col: E.col }), 300);" : ""}
+  ${screen === "Block · Save confirm" ? "setTimeout(()=>{ if (el._rc) { el._rc.text += '# edited\\n'; el._render(); } }, 500);" : ""}
   ${opt("js", "")} ; el._render();
 }, 400);</script>`;
 const browser = await webkit.launch();

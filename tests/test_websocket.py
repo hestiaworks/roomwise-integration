@@ -1111,6 +1111,10 @@ async def test_block_get_of_a_steps_block_gives_its_steps(hass, hass_ws_client, 
     await ws_call(hass, hass_ws_client, {"type": "roomwise/block/add", "block_id": "light_for_a_while"})
     r = await ws_call(hass, hass_ws_client, {"type": "roomwise/block/get", "block_id": "light_for_a_while"})
     assert r["kind"] == "steps" and r["states"] == [] and [s["id"] for s in r["template_steps"]] == ["on", "off"]
+    # worded for the Steps tab, a give where the file has it
+    assert [(s["kw"], s["ids"]) for s in r["steps"]] == [("THEN", ["on"]), ("THEN", ["off"]), ("gives", ["done"])]
+    assert [(p["text"], p["cls"]) for p in r["steps"][2]["parts"]] == [("done", "chip")]
+    assert r["labels"] == {"lights": "Lights", "for_s": "Off after"}
 
 
 async def test_block_new_and_complete(hass, hass_ws_client, rw_books):
