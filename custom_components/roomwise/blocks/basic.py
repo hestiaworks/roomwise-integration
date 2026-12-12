@@ -8,7 +8,8 @@ whether an IF row holds (`check`).
 - `state`: `to` / `from` (a value or a list); `for_s` — the new state has to hold that long
   (a later change cancels it; the engine names the wait `for_<i>`, i = the trigger's place);
   `within_m` with `distance` — it counts only while that distance sensor reads within the limit
-  (`gates.within`: 0 or None is any distance, a sensor with no value counts).
+  (`gates.within`: 0 or None is any distance, a sensor with no value counts); a reading that comes
+  within the limit while the sensor is already in its `to` state fires it too (`comes_near`).
 - `time`: `at` is local "HH:MM" (or "HH:MM:SS"). The input carries the moment the clock
   reached (`data["at"]`). In the autumn's repeated hour it fires once, at the first
   occurrence; a time the spring change leaves out doesn't come that day (as Home Assistant).
@@ -69,11 +70,29 @@ def near(trigger: Trigger, ctx: Ctx) -> bool:
     return within({trigger.distance: ctx.states.get(trigger.distance)}, trigger.within_m) is not False
 
 
+def comes_near(distance: str | None, max_m: float | None, sensor: str | None, wanted: Any, inp, ctx: Ctx) -> bool:
+    """A reading of the distance sensor that comes within the limit while the sensor already shows
+    `wanted` (an mmWave sensor that stays on while someone walks closer): that is someone arriving,
+    as much as the sensor turning on would be. Farther to nearer only: a second near reading is not."""
+    if inp.kind not in ("state", "trigger") or not max_m or not distance or not sensor or inp.entity != distance or inp.new is None:
+        return False
+    if within({distance: inp.old}, max_m) is not False or within({distance: inp.new}, max_m) is not True:
+        return False
+    r = ctx.states.get(sensor)
+    return r is not None and (wanted is None or _is(r.state, wanted))
+
+
 def matches(trigger: Trigger, inp, ctx: Ctx) -> bool:
     """Whether the trigger fires on this input now (a `state` with `for_s` or an `ha_start`
-    with `wait_min` fires later, through `waits`)."""
+    with `wait_min` fires later, through `waits`). A `state` with a distance limit also fires on
+    a reading that comes within the limit while its sensor is already in the `to` state."""
     if trigger.kind == "state":
-        return not trigger.for_s and _state_matches(trigger, inp) and near(trigger, ctx)
+        if trigger.for_s:
+            return False
+        if _state_matches(trigger, inp):
+            return near(trigger, ctx)
+        return trigger.by_hand is None and comes_near(trigger.distance, trigger.within_m, trigger.entity,
+                                                      trigger.to, inp, ctx)
     if trigger.kind == "time":
         return inp.kind == "time" and _at(trigger, inp.data.get("at"), ctx.tz)
     if trigger.kind == "ha_start":

@@ -201,8 +201,9 @@ def test_live():
     assert live(run(DIR, []))["live"] == "No trips yet"
 
 
-def test_watches_both_sensors():
-    assert Direction().watches(SETTINGS) == {BOTTOM, TOP}
+def test_watches_both_sensors_and_each_limited_distance():
+    assert Direction().watches(SETTINGS) == {BOTTOM, TOP, BOTTOM_M}
+    assert Direction().watches({**SETTINGS, "a_max_m": 0}) == {BOTTOM, TOP}
 
 
 def test_registered():

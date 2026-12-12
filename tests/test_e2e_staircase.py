@@ -321,3 +321,27 @@ async def test_going_up_a_far_top_does_not_end_the_trip(hass, stairs_top_limit, 
     at_night(freezer); await bottom(hass, 2.0); freezer.tick(4); await top(hass, 3.4)
     rt = stairs_top_limit
     assert rt.runtime.runs[next(iter(rt.config.automations))].memory["stairs.direction"]["first"] == "a"
+
+
+async def test_a_top_reading_coming_within_the_limit_while_presence_stays_on_counts(hass, stairs_top_limit, freezer):
+    """An mmWave top sensor stays on while someone upstairs walks to the stairs: the reading that
+    comes within the limit is their arrival at the top (review I3)."""
+    at_night(freezer); await top(hass, 3.4)                 # someone upstairs, far: ignored
+    assert calls(hass, "light", "turn_on") == []
+    freezer.tick(20)
+    await set_state(hass, TOP_M, "0.8", {"unit_of_measurement": "m"})   # walks to the stairs; presence stays on
+    assert lit(hass) == {"light.staircase_led": 10, "light.handrail_led": 10}
+    rt = stairs_top_limit
+    assert rt.runtime.runs[next(iter(rt.config.automations))].memory["stairs.direction"]["first"] == "b"
+    hass.data["roomwise_test_calls"].clear()
+    freezer.tick(1)
+    await set_state(hass, TOP_M, "0.6", {"unit_of_measurement": "m"})   # nearer still: not a second arrival
+    assert calls(hass, "light", "turn_on") == []
+
+
+async def test_a_reading_coming_near_while_the_top_is_off_lights_nothing(hass, stairs_top_limit, freezer):
+    at_night(freezer)
+    await set_state(hass, TOP, "off")
+    await set_state(hass, TOP_M, "3.4", {"unit_of_measurement": "m"})
+    await set_state(hass, TOP_M, "0.8", {"unit_of_measurement": "m"})
+    assert calls(hass, "light", "turn_on") == []

@@ -509,8 +509,11 @@ def _keep_on_while(rows) -> set[str]:
 
 
 def watched(a: Automation, rows) -> frozenset[str]:
-    """Lane trigger entities, every block's watches, every `keep_on_while`."""
+    """Lane trigger entities (and the distance sensor of a trigger with a limit), every block's
+    watches, every `keep_on_while`."""
     out = {t.entity for r in rows if r.kind == "when" for t in r.triggers if t.entity}
+    out |= {t.distance for r in rows if r.kind == "when" for t in r.triggers
+            if t.kind == "state" and t.distance and t.within_m}
     for r in rows:
         block = blocks.REGISTRY.get(r.block or "") if r.kind == "block" else None
         if block is not None:

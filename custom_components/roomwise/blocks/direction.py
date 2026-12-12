@@ -41,6 +41,7 @@ from typing import Any
 
 from . import register
 from .base import Ctx, Input, Link, LogLine, Outcome, Result, Timer
+from .basic import comes_near
 from .gates import to_cm, within
 from .pause import hhmm, name_of
 
@@ -117,17 +118,31 @@ class Direction:
     outcomes: tuple[str, ...] = ("up", "down", "one_end")
 
     def watches(self, settings: Mapping) -> frozenset[str]:
-        return frozenset(e for e in (settings.get("a"), settings.get("b")) if e)
+        """Both sensors, and each one's distance sensor when it has a limit (a reading coming
+        within it while the sensor stays on is an arrival)."""
+        return frozenset(e for e in (settings.get("a"), settings.get("b"),
+                                     settings.get("a_distance") if settings.get("a_max_m") else None,
+                                     settings.get("b_distance") if settings.get("b_max_m") else None) if e)
+
+    def _end(self, settings: Mapping, inp: Input, ctx: Ctx) -> str | None:
+        """Which end someone arrived at with this input: its sensor turning on, or its distance
+        coming within the limit while the sensor stays on (`basic.comes_near`); None: neither."""
+        for end in ("a", "b"):
+            if inp.entity == settings.get(end) and inp.entity is not None and self._arrived(inp):
+                return end
+        for end in ("a", "b"):
+            if comes_near(settings.get(f"{end}_distance"), settings.get(f"{end}_max_m"), settings.get(end), "on", inp, ctx):
+                return end
+        return None
 
     def admits(self, settings: Mapping, memory: Mapping, inp: Input, ctx: Ctx) -> bool:
         """False for a bottom reading farther than the limit that would start a passage, and for
         any top reading farther than its limit."""
-        if not self._arrived(inp):
+        end = self._end(settings, inp, ctx)
+        if end is None:
             return True
-        if inp.entity == settings.get("b"):
+        if end == "b":
             return _distance(settings, "b", ctx)[1]
-        if inp.entity != settings.get("a"):
-            return True
         return self._completes(settings, memory, "a", ctx) or _bottom(settings, ctx)[1]
 
     @staticmethod
@@ -152,8 +167,7 @@ class Direction:
             timers.append(Timer(WINDOW, datetime.fromisoformat(mem["at"]) + window))
         elif inp.kind == "timer" and inp.timer == WINDOW and mem.get("first"):
             self._one_end(settings, mem, ctx, out, trips, lines)
-        elif inp.kind in ("trigger", "state") and inp.entity in self.watches(settings) and self._arrived(inp):
-            end = "a" if inp.entity == settings.get("a") else "b"
+        elif inp.kind in ("trigger", "state") and (end := self._end(settings, inp, ctx)) is not None:
             live = inp.kind == "trigger"
             if mem.get("first") and ctx.now - datetime.fromisoformat(mem["at"]) > window:
                 self._one_end(settings, mem, ctx, out, trips, lines)  # its window passed while nobody could say so
