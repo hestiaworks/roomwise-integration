@@ -181,6 +181,7 @@ class Appliance:
     kind = "appliance_cycle"
     outcomes: tuple[str, ...] = ("started", "finished")
     starts_itself = True  # watches its own sensors: its row may come first, with no WHEN above it
+    quiet_timers = (CHECK,)  # dropped at catch-up without a word: `start` reads the plug again at once
 
     def watches(self, settings: Mapping) -> frozenset[str]:
         if own_cycle(settings):

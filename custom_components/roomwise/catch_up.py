@@ -1,8 +1,18 @@
 """Catching up after a restart (and after Pause all): what came due meanwhile. Pure module.
 
 Timers and timed actions due less than Settings › Roomwise "catch up after a restart" (30 min) ago
-fire, late, as in 0.1; older ones are dropped, their holds let go without an off, and each says so
-in Activity: "Left as it was: Hall LED off was due at 01:12, 3 h ago" (a key line).
+fire, late, as in 0.1. Older ones:
+
+- with "After a restart, turn off what should already be off" on (the default), one whose run only
+  turns things off (`only_turns_off`) still runs: a thing already off gets nothing sent ("Already
+  off: Hall LED"), one that is on is turned off ("Turned off late after a restart: Hall LED");
+- everything else — and everything, with the switch off — is dropped, its holds let go without
+  an off, and says so: "Left as it was: Hall LED off was due at 01:12, 3 h ago" (a key line).
+
+After `start` (`after_start`): a timer a block re-armed from memory that catch-up had left as it
+was is left again, silently; a timer a block armed in the past for the first time (a sensor that
+went out while nothing heard it) fires, late. The coordinator and the random-sequence simulation
+both follow this order through these functions.
 """
 
 from __future__ import annotations
@@ -17,6 +27,8 @@ from .timed import ACT
 
 HA_OFF = "while Home Assistant was off"
 PAUSED = "while Roomwise was paused"
+OFF_KINDS = ("light_off", "turn_off")
+_AFTER = {HA_OFF: "after a restart", PAUSED: "after the pause"}
 _STATE = {"light_on": "on", "turn_on": "on", "light_off": "off", "turn_off": "off", "toggle": "toggled",
           "select": "set", "notify": "notice", "service": "call"}
 
@@ -68,3 +80,33 @@ def left_line(what: str, due: datetime, now: datetime, tz, automation_name: str)
     return LogLine(now, words, "Catch up after a restart · older ones are dropped",
                    f"{words}; it is older than Settings › Roomwise lets Roomwise catch up on.",
                    (Link("blk", automation_name, "left"),), key=True)
+
+
+def only_turns_off(before: RunState, commands, after: RunState) -> bool:
+    """A run (its commands, the run state it leaves) that only turns things off: every command an
+    off, and every timed action it sets an off too. A run that sends nothing counts."""
+    if any(c.action.kind not in OFF_KINDS for c in commands):
+        return False
+    return all(p.action.kind in OFF_KINDS for k, p in after.pending.items() if before.pending.get(k) != p)
+
+
+def after_start(runs: Mapping[str, RunState], now: datetime, limit: timedelta, left: set[tuple[str, str]]
+                ) -> tuple[list[tuple[datetime, str, str]], list[tuple[datetime, str, str]]]:
+    """After `start`, what is due longer ago than the limit: (left again silently — re-armed from
+    memory, catch-up left it —, fired late — armed in the past for the first time)."""
+    _fire, drop = split(overdue(runs, now), now, limit)
+    return [d for d in drop if (d[1], d[2]) in left], [d for d in drop if (d[1], d[2]) not in left]
+
+
+def late_off_line(names: str, already: bool, due: datetime, now: datetime, tz, automation_name: str,
+                  late: str = HA_OFF) -> LogLine:
+    """The key Activity line for an overdue turn-off done at start (or as a pause ends)."""
+    ago = duration(now - due + timedelta(seconds=30))
+    at = due.astimezone(tz).strftime("%H:%M")
+    after = _AFTER.get(late, "after a restart")
+    what = f"Already off: {names}" if already else f"Turned off late {after}: {names}"
+    did = "nothing was sent" if already else "turned off now"
+    return LogLine(now, what, f"Was due at {at}, {ago} ago · {did}",
+                   f"{names} off was due at {at}, {ago} ago, {late}; {did}. Settings › Roomwise turns off what "
+                   "should already be off after a restart.",
+                   (Link("blk", automation_name, "late"), Link("light", names, "off")), key=True)

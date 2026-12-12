@@ -37,7 +37,8 @@ async def set_engine(hass, **values) -> None:
 
 def test_defaults_and_round_trip():
     e = EngineSettings()
-    assert (e.paused, e.catch_up_min, e.gone_after_min, e.keep_days, e.notify_targets) == (False, 30, 10, 14, ("persistent",))
+    assert (e.paused, e.catch_up_min, e.gone_after_min, e.keep_days, e.notify_targets, e.overdue_off) == (
+        False, 30, 10, 14, ("persistent",), True)
     e2 = EngineSettings(paused=True, catch_up_min=0, notify_targets=("notify.phone",))
     assert EngineSettings.from_dict(e2.to_dict()) == e2 and EngineSettings.from_dict({}) == e
 
@@ -130,6 +131,8 @@ async def test_paused_timers_wait_and_a_short_pause_catches_up(hass, rw_motion, 
 
 
 async def test_a_long_pause_leaves_things_as_they_were(hass, rw_motion, freezer):
+    """With "turn off what should already be off" switched off (`test_overdue.py` has it on)."""
+    await set_engine(hass, overdue_off=False)
     await set_state(hass, "binary_sensor.hall_motion", "on")
     await set_engine(hass, paused=True)
     freezer.tick(3 * 3600); await fire_time(hass)
@@ -176,7 +179,9 @@ def runtime_pending(hass_storage, pending: dict) -> None:
 
 
 async def test_catch_up_limit(hass, hass_storage, freezer):
+    """With "turn off what should already be off" switched off (`test_overdue.py` has it on)."""
     runtime_pending(hass_storage, {"stairs": {"act:light.kitchen_led": T0 - m(10)}, "hall": {"act:light.hall_led": T0 - h(3)}})
+    hass_storage["roomwise"]["data"]["engine"] = {"overdue_off": False}
     hass.states.async_set("light.kitchen_led", "on", {"friendly_name": "Kitchen LED"})
     hass.states.async_set("light.hall_led", "on", {"friendly_name": "Hall LED"})
     freezer.move_to(T0); rw = await start(hass)
@@ -190,7 +195,7 @@ async def test_catch_up_limit(hass, hass_storage, freezer):
 
 async def test_catch_up_zero_drops_everything_missed(hass, hass_storage, freezer):
     runtime_pending(hass_storage, {"stairs": {"act:light.kitchen_led": T0 - m(1)}})
-    hass_storage["roomwise"]["data"]["engine"] = {"catch_up_min": 0}
+    hass_storage["roomwise"]["data"]["engine"] = {"catch_up_min": 0, "overdue_off": False}
     hass.states.async_set("light.kitchen_led", "on", {"friendly_name": "Kitchen LED"})
     freezer.move_to(T0); await start(hass)
     assert calls(hass, "light", "turn_off") == []

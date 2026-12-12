@@ -172,18 +172,21 @@ def validate_house(d: Mapping) -> dict[str, str]:
 class EngineSettings:
     """How Roomwise itself runs: `paused` (Pause all: only Wall switch automations still act),
     catch up after a restart on what was missed up to `catch_up_min`, a sensor counts as gone after
-    `gone_after_min`, keep Activity for `keep_days`, and the default notify targets ("Same as
-    Settings" on an automation; `persistent` is drawn as "Home Assistant")."""
+    `gone_after_min`, keep Activity for `keep_days`, the default notify targets ("Same as
+    Settings" on an automation; `persistent` is drawn as "Home Assistant"), and `overdue_off`:
+    "After a restart, turn off what should already be off" (on by default; `catch_up`)."""
 
     paused: bool = False
     catch_up_min: int = 30
     gone_after_min: int = 10
     keep_days: int = 14
     notify_targets: tuple[str, ...] = ("persistent",)
+    overdue_off: bool = True
 
     def to_dict(self) -> dict:
         return {"paused": self.paused, "catch_up_min": self.catch_up_min, "gone_after_min": self.gone_after_min,
-                "keep_days": self.keep_days, "notify_targets": list(self.notify_targets)}
+                "keep_days": self.keep_days, "notify_targets": list(self.notify_targets),
+                "overdue_off": self.overdue_off}
 
     @classmethod
     def from_dict(cls, d: Mapping | None) -> EngineSettings:
@@ -208,7 +211,7 @@ def validate_engine(d: Mapping) -> dict[str, str]:
     for key, v in d.items():
         if key not in _ENGINE_NAMES:
             continue
-        if key == "paused":
+        if key in ("paused", "overdue_off"):
             if not isinstance(v, bool):
                 errors[key] = "On or off."
         elif key == "notify_targets":

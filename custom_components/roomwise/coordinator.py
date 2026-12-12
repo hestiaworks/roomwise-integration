@@ -378,11 +378,12 @@ class RoomwiseCoordinator:
         self._gone_back()
         try:
             await moving.async_check_old(self.hass, self)
-            # older than Settings' "catch up after a restart" (30 min): left as it was
-            await self._catch_up(LATE)
+            # older than Settings' "catch up after a restart" (30 min): a turn-off still runs (if
+            # Settings says so), the rest is left as it was
+            left = await self._catch_up(LATE)
             for aid in list(self.config.automations):
                 await self.async_run(aid, EngineInput("start"))
-            self._left_again()
+            await self._left_again(left, LATE)
             # Home Assistant's own start (never a reload of Roomwise): now, when Roomwise's setup ran
             # late in it, else at its start event
             if self.hass.state is CoreState.starting:
@@ -1100,7 +1101,9 @@ class RoomwiseCoordinator:
 
     async def async_set_engine(self, e: EngineSettings) -> None:
         """Saved and used from now on. Pause all ending: what came due while paused is caught up
-        (as after a restart, by Settings' limit), then each paused automation gets `start`."""
+        (as after a restart, by Settings' limit and its overdue turn-offs), then each paused
+        automation gets `start`. No timer is armed until that is done (as at start): an overdue one
+        would fire on its own, not late, before catch-up got to it."""
         before = self.config.engine
         paused = {aid for aid in self.config.automations if not self.hears(aid)}
         self.config.engine = e
@@ -1110,32 +1113,89 @@ class RoomwiseCoordinator:
             self._rows.clear()
             self._rewatch()
         if before.paused and not e.paused and not self._stopped:
-            await self._catch_up(catch_up.PAUSED, only=paused)
-            for aid in sorted(paused):
-                await self.async_run(aid, EngineInput("start"))
-            self._left_again(paused)
+            self._catching_up = True
+            try:
+                left = await self._catch_up(catch_up.PAUSED, only=paused)
+                for aid in sorted(paused):
+                    await self.async_run(aid, EngineInput("start"))
+                await self._left_again(left, catch_up.PAUSED, paused)
+            finally:
+                self._catching_up = False
         self.runtime.save_soon()
         self._arm_gone()
         self._arm_timer()
         self._notify()
 
-    async def _catch_up(self, late: str, only: set[str] | None = None) -> None:
+    async def _catch_up(self, late: str, only: set[str] | None = None) -> set[tuple[str, str]]:
         """Timers and timed actions that came due meanwhile (`late`: "while Home Assistant was off",
         or "while Roomwise was paused"): those due less than Settings' "catch up after a restart"
-        ago fire, late, in one due order across automations; older ones are left as they were."""
+        ago fire, late, in one due order across automations. Older ones: a turn-off still runs when
+        Settings says so (`_overdue_off`); the rest is left as it was. Returns what was left."""
         now = dt_util.utcnow()
         runs = {aid: self.runtime.runs.get(aid, RunState.empty()) for aid in self.config.automations
                 if (only is None or aid in only) and self.hears(aid)}
-        fire, drop = catch_up.split(catch_up.overdue(runs, now), now,
+        fire, drop = catch_up.split(catch_up.overdue(runs, now),  now,
                                     timedelta(minutes=self.config.engine.catch_up_min))
         for _due, aid, key in fire:
             await self.async_run(aid, EngineInput("timer", key=key, late=True, data={"late": late}))
+        left: set[tuple[str, str]] = set()
         for due, aid, key in drop:
+            if self.config.engine.overdue_off and await self._overdue_off(aid, key, due, now, late):
+                continue
             await self._leave(aid, key, due, now)
+            left.add((aid, key))
+        return left
+
+    async def _overdue_off(self, aid: str, key: str, due: datetime, now: datetime, late: str) -> bool:
+        """An overdue timer or timed action run now if all it does is turn things off: a thing
+        already off gets nothing sent ("Already off"), one that is on is turned off ("Turned off
+        late after a restart"). False: it does more than that, and is left as it was."""
+        async with self._lock(aid):
+            a = self.config.automations.get(aid)
+            run = self.runtime.runs.get(aid)
+            if a is None or run is None or (key not in run.timers and key not in run.pending):
+                return True  # gone meanwhile: nothing to leave
+            area = self.area_name(a)
+            try:
+                eff = engine.handle(a, self.rows_of(a), run, EngineInput("timer", key=key, late=True, data={"late": late}),
+                                    self._ctx(now, resolve(self.config.house, a.overrides), area))
+            except Exception as err:  # noqa: BLE001 - one automation must never stop the others
+                self._broke(a, err)
+                return False
+            if not catch_up.only_turns_off(run, eff.commands, eff.run):
+                return False
+            self.runtime.runs[aid] = eff.run
+            self._follow_moves(a, run, eff.run)
+            lines = [replace(line, why=_late(line.why, late), key=True) for line in eff.log]
+            tz = dt_util.get_default_time_zone()
+            for cmd in eff.commands:
+                off = [t for t in cmd.action.targets if not self._is_on(t)]
+                on = [t for t in cmd.action.targets if self._is_on(t)]
+                for t in off:  # nothing to send; its hold goes as the off would take it
+                    if aid in self.holds.holders(t):
+                        self.holds.release(t, aid)
+                if off:
+                    lines.append(catch_up.late_off_line(_and([self._name(t) for t in off]), True, due, now, tz,
+                                                        a.name, late))
+                if on:
+                    did: list[LogLine] = []
+                    lines += await self._execute(a, replace(cmd, action=replace(cmd.action, targets=tuple(on))),
+                                                 now, False, did)
+                    done = [t for t in on if not self._is_on(t)] or (on if did else [])
+                    if done:
+                        lines.append(catch_up.late_off_line(_and([self._name(t) for t in done]), False, due, now,
+                                                            tz, a.name, late))
+            for line in lines:
+                self.history.add(entry_of(line, a, area))
+            for trip in eff.trips:
+                self.history.add_trip(aid, trip)
+            self.runtime.save_soon()
+        return True
 
     async def _leave(self, aid: str, key: str, due: datetime, now: datetime) -> None:
         """A timer or timed action too old to catch up on: dropped, its holds let go without an
-        off, and a key line says so."""
+        off, and a key line says so — but for a block's timer that only re-reads what it watches
+        (an appliance's `check`: `start` looks again at once), which is dropped without a word."""
         async with self._lock(aid):
             a = self.config.automations.get(aid)
             run = self.runtime.runs.get(aid)
@@ -1143,8 +1203,17 @@ class RoomwiseCoordinator:
                 return
             what = catch_up.thing(a.name, run, key, self._name)
             self._let_go(aid, run, key)
-            self._say_lines(a, [catch_up.left_line(what, due, now, dt_util.get_default_time_zone(), a.name)])
+            if not self._quiet_timer(a, key):
+                self._say_lines(a, [catch_up.left_line(what, due, now, dt_util.get_default_time_zone(), a.name)])
             self.runtime.save_soon()
+
+    def _quiet_timer(self, a: Automation, key: str) -> bool:
+        row_id, _, name = key.partition(":")
+        if row_id == "act":
+            return False
+        row = next((r for r in _walk(self.rows_of(a)) if r.id == row_id), None)
+        block = blocks.REGISTRY.get(row.block or "") if row is not None and row.kind == "block" else None
+        return block is not None and name in getattr(block, "quiet_timers", ())
 
     def _let_go(self, aid: str, run: RunState, key: str) -> None:
         """A timer or timed action dropped, and the holds it kept let go (without an off)."""
@@ -1153,18 +1222,21 @@ class RoomwiseCoordinator:
             if aid in owners and (lights is None or light in lights):
                 self.holds.release(light, aid)
 
-    def _left_again(self, only: set[str] | None = None) -> None:
-        """After `start`: a timer its block re-armed from memory (Direction, Countdown, Humidity…)
-        that catch-up had left as it was — due longer ago than the limit — is left again, silently:
-        armed, it would fire at once, not late, and the passage it ends would be acted on after all."""
+    async def _left_again(self, left: set[tuple[str, str]], late: str, only: set[str] | None = None) -> None:
+        """After `start` (`catch_up.after_start`): a timer its block re-armed from memory (Direction,
+        Countdown, Humidity…) that catch-up had left as it was is left again, silently — armed, it
+        would fire at once, not late, and the passage it ends would be acted on after all. A timer a
+        block armed in the past for the first time (the Watchdog's, for a sensor that went out while
+        nothing heard it) fires now, late: dropping it would lose it for good."""
         now = dt_util.utcnow()
         runs = {aid: run for aid, run in self.runtime.runs.items()
                 if aid in self.config.automations and (only is None or aid in only) and self.hears(aid)}
-        _fire, drop = catch_up.split(catch_up.overdue(runs, now), now,
-                                     timedelta(minutes=self.config.engine.catch_up_min))
-        for _due, aid, key in drop:
+        again, fresh = catch_up.after_start(runs, now, timedelta(minutes=self.config.engine.catch_up_min), left)
+        for _due, aid, key in again:
             self._let_go(aid, self.runtime.runs[aid], key)
-        if drop:
+        for _due, aid, key in fresh:
+            await self.async_run(aid, EngineInput("timer", key=key, late=True, data={"late": late}))
+        if again:
             self.runtime.save_soon()
 
     # ---- the time of day --------------------------------------------------------------

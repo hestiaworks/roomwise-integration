@@ -3141,11 +3141,12 @@ class RoomwisePage extends HTMLElement {
       <div class="band">
         ${this._togRow("Pause all automations", "For maintenance, guests, or when something looks wrong. Lights and fans stay as they are; nothing new happens until you switch it back. Your old automations are not turned on.", !!en.paused, () => this._engineSave({ paused: !en.paused }))}
         <div class="form">
-          ${num("After a restart, catch up on what was missed", "catch_up_min", "min", "Catch up, minutes", "A light due off 10 min ago goes off now; one due 3 h ago is left as it is and shows in Activity.")}
+          ${num("After a restart, catch up on what was missed", "catch_up_min", "min", "Catch up, minutes", en.overdue_off === false ? "A light due off 10 min ago goes off now; one due 3 h ago is left as it is and shows in Activity." : "A light due off 10 min ago goes off now. Older: turn-offs still happen (below), anything else is left as it is and shows in Activity.")}
           ${num("A sensor counts as gone after", "gone_after_min", "min", "Gone after, minutes", "Until then its last reading still counts.")}
           ${num("Keep Activity for", "keep_days", "days", "Keep Activity, days")}
           <div class="field"><span class="fl">Notices go to, unless an automation says otherwise</span><div class="chips">${who}<button type="button" class="chip add" ${this._on(() => this._openPick("engine/notify", "notify", true, (x) => { if (!en.notify_targets.includes(x.id)) this._engineSave({ notify_targets: [...en.notify_targets, x.id] }); }))}>+ who</button></div>${this._pickerFor("engine/notify")}${ferrHtml(this._engErr?.notify_targets)}</div>
         </div>
+        ${this._togRow("After a restart, turn off what should already be off", "On: something due to go off longer ago than the catch-up above goes off now — if it is already off, nothing is sent (Activity: “Already off”); if it is on, it is turned off (“Turned off late after a restart”). Things due to turn on are still left as they were. Off: like Home Assistant’s own automations, everything older is left as it was.", en.overdue_off !== false, () => this._engineSave({ overdue_off: en.overdue_off === false }))}
       </div>
     </section>`;
   }

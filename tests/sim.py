@@ -3,15 +3,21 @@
 `Sim` is the coordinator's running loop without Home Assistant: every input goes through
 `engine.handle`, every command through the same holds rule (`holds.apply`), a sensor that goes
 unavailable through the same `GoneHold`, and a restart through the same save, catch-up and
-`start` as `Coordinator.async_start`. `events` makes the inputs: sensors (on, off, gone), numbers
-(distance, humidity, power, voltage), button presses, lights by hand, waits and restarts.
+`start` as `Coordinator.async_start` — in the same order, through `catch_up`'s own functions
+(`split`, `only_turns_off`, `after_start`), with "turn off what should already be off" on for even
+seeds and off for odd ones. Pause all is there too: while paused only a Wall switch automation
+(or one mid power-cycle) hears anything, and ending it catches up as `async_set_engine` does.
+`events` makes the inputs: sensors (on, off, gone), numbers (distance, humidity, power, voltage),
+button presses, lights by hand, waits, Pause all on and off, and restarts (sensors that changed
+while Home Assistant was off read as changed some time back, not at the start).
 
 `Sim.check` (after every event) and the restart itself raise with the seed, the event's index
 and the last 20 events when an invariant breaks:
 
 1. a held light is never off (nor turned off by a command while someone still holds it);
 2. every timer fires or is cancelled: nothing is due in the past;
-3. memory reads back as saved: the run state, the holds and the gone sensors survive JSON.
+3. memory reads back as saved: the run state, the holds and the gone sensors survive JSON;
+4. a sensor the Watchdog remembers as out is timed, told, or was left as it was (said in Activity).
 """
 from __future__ import annotations
 
@@ -24,7 +30,7 @@ from typing import Any
 
 from custom_components.roomwise import catch_up, engine, holds
 from custom_components.roomwise.blocks.base import Ctx, Reading
-from custom_components.roomwise.catch_up import HA_OFF
+from custom_components.roomwise.catch_up import HA_OFF, PAUSED
 from custom_components.roomwise.engine import EngineInput, RunState
 from custom_components.roomwise.gone import DOMAINS as GONE_DOMAINS
 from custom_components.roomwise.gone import GONE, GoneHold
@@ -91,7 +97,7 @@ def house_of_every_recipe() -> dict[str, Automation]:
 
 @dataclass(frozen=True)
 class SimEvent:
-    kind: str                      # state, hand, press, wait, restart, day
+    kind: str                      # state, hand, press, wait, pause (on or off), restart, day
     entity: str | None = None
     value: Any = None
     seconds: float = 0.0
@@ -100,6 +106,8 @@ class SimEvent:
     def __str__(self) -> str:
         if self.kind in ("wait", "restart", "day"):
             return f"{self.kind} {self.seconds:g} s"
+        if self.kind == "pause":
+            return "pause all on/off"
         if self.kind == "press":
             return f"press {self.data.get('button')} {self.value}"
         return f"{self.kind} {self.entity} → {self.value}"
@@ -161,10 +169,12 @@ def events(rng: random.Random, automations, n: int) -> list[SimEvent]:
         elif x < 0.64 and buttons:
             out.append(SimEvent("press", value=rng.choice(("single", "double", "long")),
                                 data=dict(rng.choice(buttons))))
-        elif x < 0.96:
+        elif x < 0.945:
             y = rng.random()
             s = rng.uniform(1, 120) if y < 0.6 else rng.uniform(120, 1800) if y < 0.9 else rng.uniform(1800, 7200)
             out.append(SimEvent("wait", seconds=round(s, 3)))
+        elif x < 0.965:
+            out.append(SimEvent("pause"))
         else:
             out.append(SimEvent("restart", seconds=round(rng.uniform(5, 3 * 3600), 3)))
     out.append(SimEvent("day", seconds=86400))
@@ -189,6 +199,10 @@ class Sim:
     now: datetime = T0
 
     def __post_init__(self) -> None:
+        self.paused = False
+        self.overdue_off = self.seed % 2 == 0
+        self.told: set[tuple[str, str]] = set()   # (automation, sensor) the Watchdog told about
+        self.left: set[tuple[str, str]] = set()   # (automation, key) left as it was, in Activity
         self.rows = {aid: rows_of(a, self.house) for aid, a in self.automations.items()}
         self.watching = {aid: engine.watched(a, self.rows[aid]) for aid, a in self.automations.items()}
         self.world: dict[str, Reading] = {}
@@ -203,7 +217,26 @@ class Sim:
             self.world[e] = Reading("off", changed=self.now)
         for e in numbers:
             self.world[e] = Reading(_number(random.Random(e), e).replace("unavailable", "1"), changed=self.now)
-        self._started()
+        self._started(HA_OFF)
+
+    # -- Pause all --
+
+    def hears(self, aid: str) -> bool:
+        """`Coordinator.hears`: all, unless paused — then a Wall switch automation, or one whose plug
+        a power-cycle has off."""
+        if not self.paused:
+            return True
+        if any(t.kind == "button" for r in self.rows[aid] if r.kind == "when" for t in r.triggers):
+            return True
+        return any(isinstance(mem, dict) and mem.get("in_progress") for mem in self.runs[aid].memory.values())
+
+    def pause(self) -> None:
+        if not self.paused:
+            self.paused = True
+            return
+        paused = {aid for aid in self.automations if not self.hears(aid)}
+        self.paused = False
+        self._catch_up_and_start(PAUSED, paused, ha_start=False)
 
     # -- the invariants --
 
@@ -217,8 +250,18 @@ class Sim:
                 self.fail(f"{light} is {r.state if r else 'unknown'} while {self.book.holders(light)} hold it")
         for aid, run in self.runs.items():
             due = engine.next_due(run)
-            if due is not None and due < self.now:
+            if due is not None and due < self.now and self.hears(aid):  # paused: due when it ends
                 self.fail(f"{aid}: {sorted(run.timers)} {sorted(run.pending)} due {due}, now {self.now}")
+        for aid, rows in self.rows.items():
+            for r in rows:
+                if r.kind != "block" or r.block != "watchdog":
+                    continue
+                mem = self.runs[aid].memory.get(r.id) or {}
+                self.told = {(x, e) for x, e in self.told if x != aid or e in mem}
+                for e in mem:
+                    key = f"{r.id}:{e}"
+                    if key not in self.runs[aid].timers and (aid, e) not in self.told and (aid, key) not in self.left:
+                        self.fail(f"{aid}: {e} is out, but nothing is timed, told or left for it")
         if (due := self.gone.next_due()) is not None and due < self.now:
             self.fail(f"a gone sensor's hold ended at {due} and was never delivered (now {self.now})")
 
@@ -240,6 +283,8 @@ class Sim:
                 self.advance(self.now + timedelta(seconds=ev.seconds))
             elif ev.kind == "restart":
                 self.restart(timedelta(seconds=ev.seconds))
+            elif ev.kind == "pause":
+                self.pause()
             self._pump()
             self.advance(self.now)  # `_arm_timer`: a timer armed in the past fires at once
         except AssertionError:
@@ -272,7 +317,7 @@ class Sim:
         for aid in owners:
             self.queue.append((aid, EngineInput("state", entity=eid, old=old, new=new, by_hand=True), False))
         for aid, ids in self.watching.items():
-            if aid not in owners and eid in ids:
+            if aid not in owners and eid in ids and self.hears(aid):
                 self.queue.append((aid, EngineInput("state", entity=eid, old=old, new=new, by_hand=hand), False))
 
     def _pump(self) -> None:
@@ -288,11 +333,19 @@ class Sim:
         return Ctx(now=self.now, period=_period(self.now), states=states, house=self.house, names={})
 
     def _run(self, aid: str, inp: EngineInput, pressed: bool) -> None:
+        if not self.hears(aid):
+            return  # `async_run`: nothing reaches a paused automation
         a = self.automations[aid]
         eff = engine.handle(a, self.rows[aid], self.runs[aid], inp, self._ctx())
         self.runs[aid] = eff.run
+        self._told(aid, eff.commands)
         for cmd in eff.commands:
             self._execute(aid, cmd, pressed or inp.kind == "button")
+
+    def _told(self, aid: str, commands) -> None:
+        for cmd in commands:
+            if cmd.action.kind == "notify" and cmd.why.endswith(" silent"):
+                self.told.add((aid, cmd.why.removesuffix(" silent")))
 
     def _execute(self, aid: str, cmd, pressed: bool) -> None:
         """`Coordinator._execute`: each target through `holds.apply`, then to the world."""
@@ -323,7 +376,7 @@ class Sim:
     # -- time --
 
     def _next(self) -> datetime | None:
-        times = [d for run in self.runs.values() if (d := engine.next_due(run)) is not None]
+        times = [d for aid, run in self.runs.items() if self.hears(aid) and (d := engine.next_due(run)) is not None]
         if (g := self.gone.next_due()) is not None:
             times.append(g)
         for aid, rows in self.rows.items():
@@ -343,6 +396,8 @@ class Sim:
                     self._deliver(eid, self.gone.old(eid), new, False)
             self._pump()
             for aid in self.automations:
+                if not self.hears(aid):
+                    continue  # `_fire_due`: due when Pause all ends
                 for key in _due_keys(self.runs[aid], self.now):
                     self.queue.append((aid, EngineInput("timer", key=key), False))
             for aid, rows in self.rows.items():
@@ -377,33 +432,70 @@ class Sim:
         for eid in sorted(self.world):
             if eid.split(".", 1)[0] in GONE_DOMAINS and rng.random() < 0.3:
                 v = rng.choice(("on", "off")) if eid.startswith("binary_sensor.") else _number(rng, eid)
-                self.world[eid] = Reading(v, changed=self.now)
-        self._started()
+                # it changed some time while Home Assistant was off, not as it started
+                self.world[eid] = Reading(v, changed=self.now - off_for * rng.random())
+        self._started(HA_OFF)
 
-    def _started(self) -> None:
+    def _started(self, late: str) -> None:
         """`Coordinator.async_start`: gone sensors that are back, catch-up, `start`, `ha_start`."""
         for eid in list(self.gone.overlay()):
             r = self.world.get(eid)
             if r is not None and r.state not in GONE:
                 self.gone.seen(eid, r, self.now)
-        fire, drop = catch_up.split(catch_up.overdue(self.runs, self.now), self.now, CATCH_UP)
-        for _due, aid, key in fire:
-            self.queue.append((aid, EngineInput("timer", key=key, late=True, data={"late": HA_OFF}), False))
-            self._pump()
-        for _due, aid, key in drop:
-            self._let_go(aid, key)
-        for kind in ("start", "ha_start"):
-            for aid in self.automations:
-                self.queue.append((aid, EngineInput(kind), False))
-            self._pump()
-            if kind == "start":  # `Coordinator._left_again`: a block re-armed what was left
-                for _due, aid, key in catch_up.split(catch_up.overdue(self.runs, self.now), self.now, CATCH_UP)[1]:
-                    self._let_go(aid, key)
+        self._catch_up_and_start(late, None, ha_start=True)
         # `_arm_gone`: a hold that ended while Home Assistant was off ends now
         for eid in self.gone.due(self.now):
             if (new := self.gone.reading(eid)) is not None:
                 self._deliver(eid, self.gone.old(eid), new, False)
         self._pump()
+
+    def _catch_up_and_start(self, late: str, only: set[str] | None, *, ha_start: bool) -> None:
+        """`Coordinator._catch_up`, `start`, `_left_again` (and `ha_start` after a restart)."""
+        hearing = [aid for aid in self.automations if (only is None or aid in only) and self.hears(aid)]
+        runs = {aid: self.runs[aid] for aid in hearing}
+        fire, drop = catch_up.split(catch_up.overdue(runs, self.now), self.now, CATCH_UP)
+        for _due, aid, key in fire:
+            self.queue.append((aid, EngineInput("timer", key=key, late=True, data={"late": late}), False))
+            self._pump()
+        left: set[tuple[str, str]] = set()
+        for _due, aid, key in drop:
+            if self.overdue_off and self._overdue_off(aid, key, late):
+                continue
+            self._let_go(aid, key)
+            self.left.add((aid, key))
+            left.add((aid, key))
+        for aid in hearing:
+            self.queue.append((aid, EngineInput("start"), False))
+        self._pump()
+        again, fresh = catch_up.after_start({aid: self.runs[aid] for aid in hearing}, self.now, CATCH_UP, left)
+        for _due, aid, key in again:
+            self._let_go(aid, key)
+        for _due, aid, key in fresh:
+            self.queue.append((aid, EngineInput("timer", key=key, late=True, data={"late": late}), False))
+            self._pump()
+        if ha_start:
+            for aid in self.automations:
+                self.queue.append((aid, EngineInput("ha_start"), False))
+            self._pump()
+
+    def _overdue_off(self, aid: str, key: str, late: str) -> bool:
+        """`Coordinator._overdue_off`: run now if all it does is turn things off."""
+        run = self.runs[aid]
+        if key not in run.timers and key not in run.pending:
+            return True
+        eff = engine.handle(self.automations[aid], self.rows[aid], run,
+                            EngineInput("timer", key=key, late=True, data={"late": late}), self._ctx())
+        if not catch_up.only_turns_off(run, eff.commands, eff.run):
+            return False
+        self.runs[aid] = eff.run
+        for cmd in eff.commands:
+            for t in cmd.action.targets:
+                if self._is_on(t):
+                    self._execute(aid, replace(cmd, action=replace(cmd.action, targets=(t,))), False)
+                elif aid in self.book.holders(t):
+                    self.book.release(t, aid)
+        self._pump()
+        return True
 
     def _let_go(self, aid: str, key: str) -> None:
         self.runs[aid], lights = catch_up.drop(self.runs[aid], key)

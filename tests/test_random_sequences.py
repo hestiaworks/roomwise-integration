@@ -74,6 +74,10 @@ async def apply_to_hass(hass, freezer, ev: SimEvent) -> None:
         await (turn_on_by_hand if ev.value == "on" else turn_off_by_hand)(hass, ev.entity)
     elif ev.kind in ("wait", "day"):
         await _tick(hass, freezer, ev.seconds, 60.0 if ev.kind == "wait" else 900.0)
+    elif ev.kind == "pause":  # Settings › Roomwise: Pause all on, or off (catching up)
+        co = runtime_of(hass).coordinator
+        await co.async_set_engine(replace(co.engine_settings, paused=not co.engine_settings.paused))
+        await hass.async_block_till_done()
     elif ev.kind == "restart":  # Roomwise stops, time passes, it starts again
         entry = runtime_of(hass).entry
         assert await hass.config_entries.async_unload(entry.entry_id)
@@ -100,17 +104,9 @@ async def test_random_orders_through_the_coordinator(hass, rw_three_lights_two_h
 
 async def test_seed_0_a_timer_left_at_start_is_not_re_armed_by_its_block(hass, hass_storage, freezer):
     """Seed 0: Home Assistant off for 95 min mid-passage. The window timer, due long ago, is left
-    as it was, but the Direction block's `start` re-armed it from memory and it fired at once."""
-    ensure_library()
-    a = replace(new_from_recipe("staircase", None, {"bottom": "binary_sensor.b", "lights": ["light.a"]}, "Stairs"),
-                id="stairs", enabled=True)
-    config_storage(hass_storage, a)
-    passage = {"first": "a", "at": (T0 - m(95)).isoformat(), "a_m": None, "period": "night", "live": True}
-    hass_storage["roomwise.runtime"] = {"version": 1, "minor_version": 1, "key": "roomwise.runtime", "data": {
-        "runs": {"stairs": {"memory": {"stairs.direction": passage},
-                            "timers": {"stairs.direction:window": (T0 - m(95) + timedelta(seconds=30)).isoformat()},
-                            "pending": {}}},
-        "holds": {}, "lights": {}, "last_seen": None, "clean_stop": True}}
+    as it was, but the Direction block's `start` re-armed it from memory and it fired at once.
+    (With "turn off what should already be off" switched off; on, the one end runs — below.)"""
+    _seed_0_store(hass_storage, overdue_off=False)
     hass.states.async_set("binary_sensor.b", "off")
     freezer.move_to(T0)
     rw = await start(hass)
@@ -118,3 +114,29 @@ async def test_seed_0_a_timer_left_at_start_is_not_re_armed_by_its_block(hass, h
     await fire_time(hass)
     assert rw.runtime.runs["stairs"].memory["stairs.direction"].get("first") == "a"  # one end never ran
     assert [e.what for e in rw.history.entries(T0 - m(200), T0 + m(1))][-1].startswith("Left as it was: Stairs")
+
+
+async def test_seed_0_with_overdue_turn_offs_the_one_end_turns_the_stairs_off(hass, hass_storage, freezer):
+    _seed_0_store(hass_storage, overdue_off=True)
+    hass.states.async_set("binary_sensor.b", "off")
+    hass.states.async_set("light.a", "on")
+    freezer.move_to(T0)
+    rw = await start(hass)
+    assert rw.runtime.runs["stairs"].timers == {}
+    assert rw.runtime.runs["stairs"].memory["stairs.direction"].get("first") is None  # the one end ran
+    assert hass.states.get("light.a").state == "off"  # its turn-off, as the recipe says, now
+    assert [e.what for e in rw.history.entries(T0 - m(200), T0 + m(1))][-1] == "Turned off late after a restart: a"
+
+
+def _seed_0_store(hass_storage, overdue_off: bool) -> None:
+    ensure_library()
+    a = replace(new_from_recipe("staircase", None, {"bottom": "binary_sensor.b", "lights": ["light.a"]}, "Stairs"),
+                id="stairs", enabled=True)
+    config_storage(hass_storage, a)
+    hass_storage["roomwise"]["data"]["engine"] = {"overdue_off": overdue_off}
+    passage = {"first": "a", "at": (T0 - m(95)).isoformat(), "a_m": None, "period": "night", "live": True}
+    hass_storage["roomwise.runtime"] = {"version": 1, "minor_version": 1, "key": "roomwise.runtime", "data": {
+        "runs": {"stairs": {"memory": {"stairs.direction": passage},
+                            "timers": {"stairs.direction:window": (T0 - m(95) + timedelta(seconds=30)).isoformat()},
+                            "pending": {}}},
+        "holds": {}, "lights": {}, "last_seen": None, "clean_stop": True}}
