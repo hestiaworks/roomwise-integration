@@ -16,8 +16,8 @@ from .blocktest import T0, m, on
 
 NOW = T0
 HOUSE = HouseSettings()
-HUMIDITY = "sensor.bathroom_temp_sensor_humidity"
-MOTION = "binary_sensor.hallway_presence"
+HUMIDITY = "sensor.fixture_bath_humidity_sensor"
+MOTION = "binary_sensor.fixture_hall_presence"
 LAMP = "light.hallway_lamp"
 PLUG = "switch.boiler_plug"
 POWER = "sensor.boiler_power"

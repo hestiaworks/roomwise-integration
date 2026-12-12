@@ -6,14 +6,14 @@ from custom_components.roomwise.model import Action, Condition, Replaced, Trigge
 from custom_components.roomwise.recipes import RECIPES, effective_form, new_from_recipe, rows_of
 from custom_components.roomwise.sentence import row_parts
 
-BOTTOM = "binary_sensor.staircase_down_motion_presence"
-BOTTOM_M = "sensor.staircase_down_motion_distance"
-TOP = "binary_sensor.hallway_presence"
-STAIRS = ["light.staircase_led", "light.handrail_led"]
+BOTTOM = "binary_sensor.fixture_stairs_low_presence"
+BOTTOM_M = "sensor.fixture_stairs_low_distance"
+TOP = "binary_sensor.fixture_hall_presence"
+STAIRS = ["light.staircase_led", "light.fixture_rail_led"]
 KITCHEN = "light.kitchen_led"
 ENTRYWAY = "binary_sensor.entryway_motion_sensor_presence"
 NAMES = {BOTTOM: "Staircase Down Motion Sensor", TOP: "Hallway Motion Sensor", KITCHEN: "Kitchen LED",
-         "light.staircase_led": "Staircase LED", "light.handrail_led": "Handrail LED",
+         "light.staircase_led": "Staircase LED", "light.fixture_rail_led": "Handrail LED",
          ENTRYWAY: "Entryway Motion Sensor"}
 
 FORM = {"bottom": BOTTOM, "top": TOP, "bottom_distance": BOTTOM_M, "lights": STAIRS, "down_lights": [KITCHEN]}

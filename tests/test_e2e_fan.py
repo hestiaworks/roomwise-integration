@@ -14,8 +14,8 @@ from .conftest import (
     calls, config_storage, fire_time, restart_integration, set_state, start, turn_off_by_hand, turn_on_by_hand,
 )
 
-BATH_FAN, HUM, BATH_LED = "fan.bathroom_inside_switch_right", "sensor.bathroom_temp_sensor_humidity", "light.bathroom_led"
-TOILET_FAN, TOILET_LED = "fan.toilet_inside_switch_left", "light.toilet_led"
+BATH_FAN, HUM, BATH_LED = "fan.fixture_bath_fan_switch", "sensor.fixture_bath_humidity_sensor", "light.bathroom_led"
+TOILET_FAN, TOILET_LED = "fan.fixture_wc_fan_switch", "light.toilet_led"
 NAMES = {BATH_FAN: "Bathroom fan", BATH_LED: "Bathroom LED", TOILET_FAN: "Toilet fan", TOILET_LED: "Toilet LED"}
 
 
@@ -48,9 +48,9 @@ async def set_humidity(hass, value: float) -> None:
 
 async def test_bath_fan_e2e(hass, rw_bath_fan, freezer):
     await set_humidity(hass, 51); freezer.tick(360); await set_humidity(hass, 63)
-    assert hass.states.get("fan.bathroom_inside_switch_right").state == "on"
+    assert hass.states.get("fan.fixture_bath_fan_switch").state == "on"
     freezer.tick(1800); await set_humidity(hass, 56)
-    assert hass.states.get("fan.bathroom_inside_switch_right").state == "off"
+    assert hass.states.get("fan.fixture_bath_fan_switch").state == "off"
     assert [c["entity_id"] for c in calls(hass, "fan", "turn_on")] == [[BATH_FAN]]
 
 
@@ -63,11 +63,11 @@ async def test_bath_fan_by_hand_is_not_turned_on_again(hass, rw_bath_fan, freeze
 
 
 async def test_toilet_fan_e2e_with_restart(hass, rw_toilet_fan, freezer):
-    await turn_on_by_hand(hass, "light.toilet_led"); await turn_on_by_hand(hass, "fan.toilet_inside_switch_left")
+    await turn_on_by_hand(hass, "light.toilet_led"); await turn_on_by_hand(hass, "fan.fixture_wc_fan_switch")
     freezer.tick(240); await turn_off_by_hand(hass, "light.toilet_led")
     await restart_integration(hass)
     freezer.tick(15 * 60); await fire_time(hass)
-    assert hass.states.get("fan.toilet_inside_switch_left").state == "off"
+    assert hass.states.get("fan.fixture_wc_fan_switch").state == "off"
 
 
 async def test_toilet_fan_waits_while_the_light_is_on(hass, rw_toilet_fan, freezer):

@@ -16,15 +16,15 @@ from custom_components.roomwise.recipes import new_from_recipe
 from .blocktest import T0, TZ, local
 from .conftest import DAY, calls, config_storage, fire_time, set_state, start
 
-BOTTOM = "binary_sensor.staircase_down_motion_presence"
-BOTTOM_M = "sensor.staircase_down_motion_distance"
-TOP_M = "sensor.hallway_presence_distance"
-TOP = "binary_sensor.hallway_presence"
+BOTTOM = "binary_sensor.fixture_stairs_low_presence"
+BOTTOM_M = "sensor.fixture_stairs_low_distance"
+TOP_M = "sensor.fixture_hall_presence_distance"
+TOP = "binary_sensor.fixture_hall_presence"
 ENTRYWAY = "binary_sensor.entryway_motion_sensor_presence"
 KITCHEN_MOTION = "binary_sensor.kitchen_motion"
-STAIRS = ["light.staircase_led", "light.handrail_led"]
+STAIRS = ["light.staircase_led", "light.fixture_rail_led"]
 KITCHEN = "light.kitchen_led"
-LIGHT_NAMES = {"light.staircase_led": "Staircase LED", "light.handrail_led": "Handrail LED",
+LIGHT_NAMES = {"light.staircase_led": "Staircase LED", "light.fixture_rail_led": "Handrail LED",
                KITCHEN: "Kitchen LED", "light.hallway_led": "Hallway LED"}
 FORM = {"bottom": BOTTOM, "top": TOP, "bottom_distance": BOTTOM_M, "lights": STAIRS, "down_lights": [KITCHEN]}
 
@@ -130,9 +130,9 @@ def touched(hass) -> set[str]:
 
 async def test_evening_up(hass, stairs, freezer):
     at_evening(freezer); await bottom(hass, 2.3); freezer.tick(3); await top(hass)
-    assert lit(hass) == {"light.staircase_led": 30, "light.handrail_led": 30}
+    assert lit(hass) == {"light.staircase_led": 30, "light.fixture_rail_led": 30}
     freezer.tick(10); await fire_time(hass)
-    assert off(hass, "light.staircase_led", "light.handrail_led")
+    assert off(hass, "light.staircase_led", "light.fixture_rail_led")
 
 
 async def test_night_down_lights_kitchen_for_3_min(hass, stairs, freezer):
@@ -155,7 +155,7 @@ async def test_one_end_off_20_s_after_the_window(hass, stairs, freezer):
     freezer.tick(49); await fire_time(hass)
     assert lit(hass)["light.staircase_led"] == 10
     freezer.tick(1); await fire_time(hass)                            # 30 s window + 20 s
-    assert off(hass, "light.staircase_led", "light.handrail_led")
+    assert off(hass, "light.staircase_led", "light.fixture_rail_led")
 
 
 async def test_day_does_nothing(hass, stairs, freezer):
@@ -165,7 +165,7 @@ async def test_day_does_nothing(hass, stairs, freezer):
 
 async def test_no_down_light_picked_still_lights_stairs(hass, stairs_no_down, freezer):
     at_night(freezer); await down_trip(hass, freezer)
-    assert set(lit(hass)) == {"light.staircase_led", "light.handrail_led"}
+    assert set(lit(hass)) == {"light.staircase_led", "light.fixture_rail_led"}
 
 
 async def test_period_read_at_first_sensor(hass, stairs, freezer):   # evening → night between the two sensors
@@ -314,7 +314,7 @@ async def test_walk_past_upstairs_does_not_light_stairs(hass, stairs_top_limit, 
 
 async def test_top_within_the_limit_lights_stairs(hass, stairs_top_limit, freezer):
     at_night(freezer); await top(hass, 1.2)
-    assert lit(hass) == {"light.staircase_led": 10, "light.handrail_led": 10}
+    assert lit(hass) == {"light.staircase_led": 10, "light.fixture_rail_led": 10}
 
 
 async def test_going_up_a_far_top_does_not_end_the_trip(hass, stairs_top_limit, freezer):
@@ -330,7 +330,7 @@ async def test_a_top_reading_coming_within_the_limit_while_presence_stays_on_cou
     assert calls(hass, "light", "turn_on") == []
     freezer.tick(20)
     await set_state(hass, TOP_M, "0.8", {"unit_of_measurement": "m"})   # walks to the stairs; presence stays on
-    assert lit(hass) == {"light.staircase_led": 10, "light.handrail_led": 10}
+    assert lit(hass) == {"light.staircase_led": 10, "light.fixture_rail_led": 10}
     rt = stairs_top_limit
     assert rt.runtime.runs[next(iter(rt.config.automations))].memory["stairs.direction"]["first"] == "b"
     hass.data["roomwise_test_calls"].clear()

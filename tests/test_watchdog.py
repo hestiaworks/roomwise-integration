@@ -14,7 +14,7 @@ from .blocktest import T0, Feed, cmds, configured, helper, live, log, m, memory,
 from .blocktest import state as state_feed
 from .blocktest import trigger as trigger_feed
 
-E = "sensor.bathroom_temp_sensor_temperature"
+E = "sensor.fixture_bath_temperature_sensor"
 E2 = "sensor.office_temp_sensor_temperature"
 NAME = "Bathroom Temp Sensor"
 SETTINGS = {"entities": [E, E2], "when": "unavailable", "for_min": 120}
@@ -36,8 +36,8 @@ def back_at(entity: str, t: datetime) -> Feed:
 
 
 def test_watchdog_after_2_h_unavailable():
-    r = run(WD, [unavailable_at("sensor.bathroom_temp_sensor_temperature", T0), timer("sensor.bathroom_temp_sensor_temperature", T0 + m(120))])
-    assert outcomes(r) == ["silent"] and memory(r)["sensor.bathroom_temp_sensor_temperature"] == T0.isoformat()
+    r = run(WD, [unavailable_at("sensor.fixture_bath_temperature_sensor", T0), timer("sensor.fixture_bath_temperature_sensor", T0 + m(120))])
+    assert outcomes(r) == ["silent"] and memory(r)["sensor.fixture_bath_temperature_sensor"] == T0.isoformat()
     assert cmds(r)[0] == ("notify", ("persistent",), {"title": "Zigbee sensor stopped reporting", "message": "Bathroom Temp Sensor has been silent since 11 Dec 01:00. Press the button on the device."})
 
 

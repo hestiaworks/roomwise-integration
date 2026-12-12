@@ -27,8 +27,8 @@ ENTRYWAY_INPUTS = {
 }
 
 STAIRCASE_DOWN_INPUTS = {
-    "motion_entities": ["binary_sensor.staircase_down_motion_presence"],
-    "distance_sensors": ["sensor.staircase_down_motion_distance"],
+    "motion_entities": ["binary_sensor.fixture_stairs_low_presence"],
+    "distance_sensors": ["sensor.fixture_stairs_low_distance"],
     "occupancy_max_distance": 260,
     "distance_ranges": [{"name": "Stairs Step", "from": 100, "to": 200,
                          "evening_dimmable": ["light.staircase_led"], "day_regular": [], "day_dimmable": []}],

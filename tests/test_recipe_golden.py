@@ -25,25 +25,25 @@ GOLDEN_PATH = Path(__file__).parent / "golden" / "recipes_0_1.json"
 # The names the words are made with: most of the forms' entities, two left unnamed on purpose
 # (the words then show the entity id, as 0.1 does for an entity without a name).
 NAMES = {
-    "binary_sensor.hallway_presence": "Hallway Motion Sensor",
-    "binary_sensor.staircase_down_motion_presence": "Staircase Down Motion Sensor",
-    "fan.bathroom_inside_switch_right": "Bathroom fan",
-    "fan.toilet_inside_switch_left": "Toilet fan",
+    "binary_sensor.fixture_hall_presence": "Hallway Motion Sensor",
+    "binary_sensor.fixture_stairs_low_presence": "Staircase Down Motion Sensor",
+    "fan.fixture_bath_fan_switch": "Bathroom fan",
+    "fan.fixture_wc_fan_switch": "Toilet fan",
     "light.bathroom_led": "Bathroom LED",
     "light.ceiling_light": "Ceiling Light",
-    "light.handrail_led": "Handrail LED",
+    "light.fixture_rail_led": "Handrail LED",
     "light.kitchen_led": "Kitchen LED",
-    "light.kitchen_sink_led": "Kitchen Sink LED",
+    "light.fixture_counter_led": "Kitchen Sink LED",
     "light.staircase_led": "Staircase LED",
     "light.table_light": "Table Light",
     "light.toilet_led": "Toilet LED",
     "notify.phone": "Phone",
-    "sensor.bathroom_temp_sensor_humidity": "Bathroom humidity",
-    "sensor.boiler_stabilizer_power": "Boiler power",
-    "switch.boiler_stabilizer_plug": "Boiler plug",
+    "sensor.fixture_bath_humidity_sensor": "Bathroom humidity",
+    "sensor.fixture_heater_power": "Boiler power",
+    "switch.fixture_heater_plug": "Boiler plug",
     "sensor.washer_cycle": "Washer cycle",
     "dev1": "Staircase Down Switch",
-    # unnamed: sensor.staircase_down_motion_distance, sensor.boiler_stabilizer_voltage
+    # unnamed: sensor.fixture_stairs_low_distance, sensor.fixture_heater_voltage
 }
 
 # recipe id → the version it may now carry (0.1's name stays).

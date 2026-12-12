@@ -674,8 +674,8 @@
    },
    {
     "form": {
-     "fan": "fan.bathroom_inside_switch_right",
-     "humidity": "sensor.bathroom_temp_sensor_humidity",
+     "fan": "fan.fixture_bath_fan_switch",
+     "humidity": "sensor.fixture_bath_humidity_sensor",
      "light": "light.bathroom_led"
     },
     "rows": [
@@ -685,19 +685,19 @@
       "triggers": [
        {
         "kind": "state",
-        "entity": "fan.bathroom_inside_switch_right",
+        "entity": "fan.fixture_bath_fan_switch",
         "to": "on",
         "by_hand": true
        },
        {
         "kind": "rise",
-        "entity": "sensor.bathroom_temp_sensor_humidity",
+        "entity": "sensor.fixture_bath_humidity_sensor",
         "by": 8,
         "within_s": 600
        },
        {
         "kind": "level",
-        "entity": "sensor.bathroom_temp_sensor_humidity",
+        "entity": "sensor.fixture_bath_humidity_sensor",
         "above": 75
        }
       ]
@@ -719,7 +719,7 @@
       "action": {
        "kind": "turn_on",
        "targets": [
-        "fan.bathroom_inside_switch_right"
+        "fan.fixture_bath_fan_switch"
        ]
       },
       "settings": {
@@ -731,8 +731,8 @@
       "kind": "block",
       "block": "fan_rule",
       "settings": {
-       "fan": "fan.bathroom_inside_switch_right",
-       "humidity": "sensor.bathroom_temp_sensor_humidity",
+       "fan": "fan.fixture_bath_fan_switch",
+       "humidity": "sensor.fixture_bath_humidity_sensor",
        "light": "light.bathroom_led",
        "name": null,
        "by_hand": true,
@@ -755,7 +755,7 @@
          "action": {
           "kind": "turn_off",
           "targets": [
-           "fan.bathroom_inside_switch_right"
+           "fan.fixture_bath_fan_switch"
           ]
          },
          "settings": {
@@ -770,7 +770,7 @@
          "action": {
           "kind": "turn_off",
           "targets": [
-           "fan.bathroom_inside_switch_right"
+           "fan.fixture_bath_fan_switch"
           ]
          },
          "settings": {
@@ -785,7 +785,7 @@
          "action": {
           "kind": "turn_off",
           "targets": [
-           "fan.bathroom_inside_switch_right"
+           "fan.fixture_bath_fan_switch"
           ]
          },
          "settings": {
@@ -858,7 +858,7 @@
    },
    {
     "form": {
-     "fan": "fan.toilet_inside_switch_left",
+     "fan": "fan.fixture_wc_fan_switch",
      "light": "light.toilet_led"
     },
     "rows": [
@@ -868,7 +868,7 @@
       "triggers": [
        {
         "kind": "state",
-        "entity": "fan.toilet_inside_switch_left",
+        "entity": "fan.fixture_wc_fan_switch",
         "to": "on",
         "by_hand": true
        }
@@ -879,7 +879,7 @@
       "kind": "block",
       "block": "fan_rule",
       "settings": {
-       "fan": "fan.toilet_inside_switch_left",
+       "fan": "fan.fixture_wc_fan_switch",
        "humidity": null,
        "light": "light.toilet_led",
        "name": null,
@@ -903,7 +903,7 @@
          "action": {
           "kind": "turn_off",
           "targets": [
-           "fan.toilet_inside_switch_left"
+           "fan.fixture_wc_fan_switch"
           ]
          },
          "settings": {
@@ -918,7 +918,7 @@
          "action": {
           "kind": "turn_off",
           "targets": [
-           "fan.toilet_inside_switch_left"
+           "fan.fixture_wc_fan_switch"
           ]
          },
          "settings": {
@@ -933,7 +933,7 @@
          "action": {
           "kind": "turn_off",
           "targets": [
-           "fan.toilet_inside_switch_left"
+           "fan.fixture_wc_fan_switch"
           ]
          },
          "settings": {
@@ -1862,9 +1862,9 @@
    {
     "form": {
      "device_name": "Boiler",
-     "plug_switch": "switch.boiler_stabilizer_plug",
-     "power_sensor": "sensor.boiler_stabilizer_power",
-     "voltage_sensor": "sensor.boiler_stabilizer_voltage",
+     "plug_switch": "switch.fixture_heater_plug",
+     "power_sensor": "sensor.fixture_heater_power",
+     "voltage_sensor": "sensor.fixture_heater_voltage",
      "protection_power": 5,
      "auto_recovery": true,
      "notify_targets": [
@@ -1878,7 +1878,7 @@
       "triggers": [
        {
         "kind": "state",
-        "entity": "sensor.boiler_stabilizer_power"
+        "entity": "sensor.fixture_heater_power"
        }
       ]
      },
@@ -1888,9 +1888,9 @@
       "block": "power_cycle",
       "settings": {
        "device_name": "Boiler",
-       "plug_switch": "switch.boiler_stabilizer_plug",
-       "power_sensor": "sensor.boiler_stabilizer_power",
-       "voltage_sensor": "sensor.boiler_stabilizer_voltage",
+       "plug_switch": "switch.fixture_heater_plug",
+       "power_sensor": "sensor.fixture_heater_power",
+       "voltage_sensor": "sensor.fixture_heater_voltage",
        "protection_power": 5,
        "confirm_min": 5,
        "min_voltage": 207,
@@ -2455,12 +2455,12 @@
    },
    {
     "form": {
-     "bottom": "binary_sensor.staircase_down_motion_presence",
-     "top": "binary_sensor.hallway_presence",
-     "bottom_distance": "sensor.staircase_down_motion_distance",
+     "bottom": "binary_sensor.fixture_stairs_low_presence",
+     "top": "binary_sensor.fixture_hall_presence",
+     "bottom_distance": "sensor.fixture_stairs_low_distance",
      "lights": [
       "light.staircase_led",
-      "light.handrail_led"
+      "light.fixture_rail_led"
      ],
      "down_lights": [
       "light.kitchen_led"
@@ -2473,13 +2473,13 @@
       "triggers": [
        {
         "kind": "state",
-        "entity": "binary_sensor.staircase_down_motion_presence",
+        "entity": "binary_sensor.fixture_stairs_low_presence",
         "to": "on",
         "from": "off"
        },
        {
         "kind": "state",
-        "entity": "binary_sensor.hallway_presence",
+        "entity": "binary_sensor.fixture_hall_presence",
         "to": "on",
         "from": "off"
        }
@@ -2506,7 +2506,7 @@
        "kind": "light_on",
        "targets": [
         "light.staircase_led",
-        "light.handrail_led"
+        "light.fixture_rail_led"
        ],
        "brightness": {
         "evening": 30,
@@ -2522,9 +2522,9 @@
       "kind": "block",
       "block": "direction",
       "settings": {
-       "a": "binary_sensor.staircase_down_motion_presence",
-       "b": "binary_sensor.hallway_presence",
-       "a_distance": "sensor.staircase_down_motion_distance",
+       "a": "binary_sensor.fixture_stairs_low_presence",
+       "b": "binary_sensor.fixture_hall_presence",
+       "a_distance": "sensor.fixture_stairs_low_distance",
        "a_max_m": 2.6,
        "window_s": 30,
        "did": {
@@ -2598,7 +2598,7 @@
           "kind": "light_off",
           "targets": [
            "light.staircase_led",
-           "light.handrail_led"
+           "light.fixture_rail_led"
           ],
           "after_s": 10
          },
@@ -2633,7 +2633,7 @@
           "kind": "light_off",
           "targets": [
            "light.staircase_led",
-           "light.handrail_led"
+           "light.fixture_rail_led"
           ],
           "after_s": 10
          },
@@ -2650,7 +2650,7 @@
           "kind": "light_off",
           "targets": [
            "light.staircase_led",
-           "light.handrail_led"
+           "light.fixture_rail_led"
           ],
           "after_s": 20
          },
@@ -3104,7 +3104,7 @@
         "do": "off",
         "targets": [
          "light.kitchen_led",
-         "light.kitchen_sink_led",
+         "light.fixture_counter_led",
          "light.table_light",
          "light.ceiling_light"
         ]
@@ -3179,7 +3179,7 @@
          "do": "off",
          "targets": [
           "light.kitchen_led",
-          "light.kitchen_sink_led",
+          "light.fixture_counter_led",
           "light.table_light",
           "light.ceiling_light"
          ]
@@ -3195,7 +3195,7 @@
           "kind": "turn_off",
           "targets": [
            "light.kitchen_led",
-           "light.kitchen_sink_led",
+           "light.fixture_counter_led",
            "light.table_light",
            "light.ceiling_light"
           ]

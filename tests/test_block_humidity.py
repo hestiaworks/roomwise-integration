@@ -33,7 +33,7 @@ from .blocktest import (
     unavailable,
 )
 
-HUM = "sensor.bathroom_temp_sensor_humidity"
+HUM = "sensor.fixture_bath_humidity_sensor"
 SETTINGS = {"humidity": HUM, "name": "Bath fan", "by": 8, "within_s": 600, "level": 75, "margin": 5,
             "max_s": 3600}
 HB = configured(HumidityBaseline(), SETTINGS)

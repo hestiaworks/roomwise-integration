@@ -27,7 +27,7 @@ MORNING_BLINDS = {"id": BLINDS_ID, "alias": "Morning blinds",
 
 CONFIGS = [
     {"id": HALLWAY_ID, "alias": "Hallway motion light",
-     "use_blueprint": {"path": MOTION, "input": {"motion_entities": ["binary_sensor.hallway_presence"],
+     "use_blueprint": {"path": MOTION, "input": {"motion_entities": ["binary_sensor.fixture_hall_presence"],
                                                  "night_dimmable_target": {"entity_id": ["light.hallway_led"]}}}},
     MORNING_BLINDS,
     {"id": IDS["stairs"], "alias": "Staircase Down Light",
@@ -156,7 +156,7 @@ async def _setup_old(hass, tmp_path, configs=CONFIGS) -> None:
     for ha_id, eid in ENTITY_OF.items():
         ents.async_get_or_create("automation", "automation", ha_id, suggested_object_id=eid.split(".", 1)[1])
         hass.states.async_set(eid, "on", {"friendly_name": eid.split(".", 1)[1].replace("_", " ").capitalize()})
-    for eid in ("binary_sensor.hallway_presence", "binary_sensor.door", "binary_sensor.stairs"):
+    for eid in ("binary_sensor.fixture_hall_presence", "binary_sensor.door", "binary_sensor.stairs"):
         hass.states.async_set(eid, "off")
     (tmp_path / "automations.yaml").write_text(yaml.safe_dump(configs, sort_keys=False, allow_unicode=True))
 

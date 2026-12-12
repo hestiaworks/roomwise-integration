@@ -11,7 +11,7 @@ from custom_components.roomwise.model import Replaced
 
 SWITCH = "someone/mqtt_multi_button_switch.yaml"
 STAIRCASE_TOPIC = "zigbee2mqtt/Staircase Down Switch/action"
-KITCHEN = ["light.kitchen_led", "light.kitchen_sink_led", "light.table_light", "light.ceiling_light"]
+KITCHEN = ["light.kitchen_led", "light.fixture_counter_led", "light.table_light", "light.ceiling_light"]
 
 STAIRCASE_DOWN_SWITCH_INPUTS = {
     "action_topic": " " + STAIRCASE_TOPIC,               # as one real config has it
@@ -59,7 +59,7 @@ def EXPAND(target):
 def test_import_staircase_down_switch_parity():
     form, over, seed = wall_switch_form(STAIRCASE_DOWN_SWITCH_INPUTS, {"zigbee2mqtt/Staircase Down Switch/action": "dev1"}, {"input_boolean.staircase_led_helper": "on"}, HouseSettings())
     b = form["buttons"]
-    assert b["dev1|Top left"]["single"] == {"do": "off", "targets": ["light.kitchen_led", "light.kitchen_sink_led", "light.table_light", "light.ceiling_light"]}
+    assert b["dev1|Top left"]["single"] == {"do": "off", "targets": ["light.kitchen_led", "light.fixture_counter_led", "light.table_light", "light.ceiling_light"]}
     assert b["dev1|Bottom right"]["single"] == {"do": "toggle", "targets": ["light.staircase_led"]}
     assert b["dev1|Bottom right"]["double"] == {"do": "step", "light": "light.staircase_led"}
     assert seed == {"light.staircase_led": {"step": None, "up": True}} and over == {"steps": [5, 50, 100]}

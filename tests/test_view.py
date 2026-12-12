@@ -25,7 +25,7 @@ HOUSE = HouseSettings()
 NAMES = {
     "binary_sensor.stairs_bottom": "Staircase Down Motion Sensor", "binary_sensor.stairs_top": "Hallway Motion Sensor",
     "sensor.stairs_bottom_distance": "Staircase Down Distance", "binary_sensor.entryway": "Entryway Motion Sensor",
-    "light.staircase_led": "Staircase LED", "light.handrail_led": "Handrail LED", "light.kitchen_led": "Kitchen LED",
+    "light.staircase_led": "Staircase LED", "light.fixture_rail_led": "Handrail LED", "light.kitchen_led": "Kitchen LED",
     "sensor.bath_humidity": "Bathroom Temp Sensor", "switch.bath_fan": "Bathroom fan", "light.bath_led": "Bathroom LED",
     "switch.toilet_fan": "Toilet fan", "light.toilet_led": "Toilet LED",
     "binary_sensor.wardrobe": "Wardrobe Sensor", "light.wardrobe_led": "Wardrobe LED",
@@ -51,7 +51,7 @@ def made(recipe, name, form, area, **kw):
 def automations():
     stairs = made("staircase", "Staircase lights", {
         "bottom": "binary_sensor.stairs_bottom", "top": "binary_sensor.stairs_top",
-        "bottom_distance": "sensor.stairs_bottom_distance", "lights": ["light.staircase_led", "light.handrail_led"],
+        "bottom_distance": "sensor.stairs_bottom_distance", "lights": ["light.staircase_led", "light.fixture_rail_led"],
         "down_lights": ["light.kitchen_led"], "keep_on_while": "binary_sensor.entryway"}, "staircase")
     switch = made("wall_switch", "Staircase Down Switch", {
         "devices": [{"device_id": "dev1", "topic": "zigbee2mqtt/Staircase Down Switch/action"}],

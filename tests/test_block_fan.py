@@ -17,10 +17,10 @@ from .blocktest import (
     T0, Feed, cmds, configured, live, log, m, memory, num_r, outcomes, run, start, state, timer, timers, unavailable,
 )
 
-FAN = "fan.bathroom_inside_switch_right"
-HUM = "sensor.bathroom_temp_sensor_humidity"
+FAN = "fan.fixture_bath_fan_switch"
+HUM = "sensor.fixture_bath_humidity_sensor"
 LIGHT = "light.bathroom_led"
-TOILET_FAN, TOILET_LED = "fan.toilet_inside_switch_left", "light.toilet_led"
+TOILET_FAN, TOILET_LED = "fan.fixture_wc_fan_switch", "light.toilet_led"
 SETTINGS = {"fan": FAN, "humidity": HUM, "light": LIGHT, "name": "Bath fan"}
 RULE = configured(FanOffRule(), SETTINGS)
 NAMES = {FAN: "Bathroom fan", HUM: "Bathroom humidity", LIGHT: "Bathroom LED",
@@ -77,7 +77,7 @@ def light_off(t, light=LIGHT):
 
 def test_rise_triggers_lane_block_gives_no_fan_on():
     r = run(FAN_RECIPE_ROWS, [hum(T0, 51), hum(T0 + m(6), 63)])
-    assert cmds(r) == [("turn_on", ("fan.bathroom_inside_switch_right",), None)]          # from fan.then, once
+    assert cmds(r) == [("turn_on", ("fan.fixture_bath_fan_switch",), None)]          # from fan.then, once
     assert memory(r)["fan.rule"]["baseline"] == 51
 
 

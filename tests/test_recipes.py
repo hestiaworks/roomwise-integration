@@ -26,7 +26,7 @@ ALL_PERIODS_REGULAR_PANTRY = {p: {"regular": ["light.pantry_light"], "dimmable":
 TOILET_LIGHT = new_from_recipe("motion_light", "toilet", {
     "sensors": ["binary_sensor.toilet_presence_sensor_presence"], "lights": EVENING_NIGHT_TOILET_LED}, "Toilet light")
 HALLWAY_LIGHT = new_from_recipe("motion_light", "hallway", {
-    "sensors": ["binary_sensor.hallway_presence"],
+    "sensors": ["binary_sensor.fixture_hall_presence"],
     "lights": {p: {"regular": [], "dimmable": ["light.hallway_led"]} for p in ("day", "evening", "night")}},
     "Hallway light")
 

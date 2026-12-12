@@ -7,7 +7,7 @@ from custom_components.roomwise.model import Trigger
 
 from .blocktest import T0, Feed, configured, live, log, m, memory, outcomes, run, start, timer, timers
 
-FAN = "switch.toilet_inside_switch_fan"
+FAN = "switch.fixture_wc_fan_relay"
 LIGHT = "light.toilet_led"
 SETTINGS = {"fan": FAN, "light": LIGHT, "name": "Toilet fan", "after_s": 900, "max_s": 3600}
 CLEAR = configured(ClearTheAir(), SETTINGS)

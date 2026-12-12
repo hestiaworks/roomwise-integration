@@ -16,8 +16,8 @@ def test_for_turns_on_now_and_plans_off_per_target():
 
 
 def test_after_plans_one_pending_per_target():
-    cmds_, ps = plan(Action("light_off", ("light.staircase_led", "light.handrail_led"), after_s=10), T0, "up")
-    assert cmds_ == () and [p.key for p in ps] == ["act:light.staircase_led", "act:light.handrail_led"]
+    cmds_, ps = plan(Action("light_off", ("light.staircase_led", "light.fixture_rail_led"), after_s=10), T0, "up")
+    assert cmds_ == () and [p.key for p in ps] == ["act:light.staircase_led", "act:light.fixture_rail_led"]
     assert all(p.due == T0 + s(10) for p in ps)
 
 

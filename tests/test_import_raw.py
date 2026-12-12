@@ -26,7 +26,7 @@ WATCHDOG_CONFIG = {
     "description": "A battery sensor went silent (usually after an outage) – press its button.",
     "triggers": [{"trigger": "state", "entity_id": [
         "sensor.living_room_temp_sensor_temperature", "sensor.bedroom_1_temp_temperature",
-        "sensor.bathroom_temp_sensor_temperature", "sensor.bedroom_2_temp_temperature",
+        "sensor.fixture_bath_temperature_sensor", "sensor.bedroom_2_temp_temperature",
         "sensor.office_temp_sensor_temperature", "sensor.toilet_presence_sensor_temperature"],
         "to": "unavailable", "for": {"minutes": 120}}],
     "actions": [

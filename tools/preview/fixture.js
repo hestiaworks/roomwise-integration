@@ -2083,7 +2083,7 @@ window.RW_FIXTURE = {
     "binary_sensor.stairs_top": "Hallway Motion Sensor",
     "sensor.stairs_bottom_distance": "Staircase Down Distance",
     "light.staircase_led": "Staircase LED",
-    "light.handrail_led": "Handrail LED",
+    "light.fixture_rail_led": "Handrail LED",
     "light.kitchen_led": "Kitchen LED",
     "binary_sensor.entryway": "Entryway Motion Sensor"
    },
@@ -2729,7 +2729,7 @@ window.RW_FIXTURE = {
       "kind": "light_on",
       "targets": [
        "light.staircase_led",
-       "light.handrail_led"
+       "light.fixture_rail_led"
       ],
       "brightness": {
        "evening": 30,
@@ -2823,7 +2823,7 @@ window.RW_FIXTURE = {
          "kind": "light_off",
          "targets": [
           "light.staircase_led",
-          "light.handrail_led"
+          "light.fixture_rail_led"
          ],
          "after_s": 10
         },
@@ -2859,7 +2859,7 @@ window.RW_FIXTURE = {
          "kind": "light_off",
          "targets": [
           "light.staircase_led",
-          "light.handrail_led"
+          "light.fixture_rail_led"
          ],
          "after_s": 10
         },
@@ -2876,7 +2876,7 @@ window.RW_FIXTURE = {
          "kind": "light_off",
          "targets": [
           "light.staircase_led",
-          "light.handrail_led"
+          "light.fixture_rail_led"
          ],
          "after_s": 20
         },
@@ -2899,7 +2899,7 @@ window.RW_FIXTURE = {
     "window_s": 30,
     "lights": [
      "light.staircase_led",
-     "light.handrail_led"
+     "light.fixture_rail_led"
     ],
     "evening_pct": 30,
     "night_pct": 10,
@@ -3198,7 +3198,7 @@ window.RW_FIXTURE = {
    "overrides": {},
    "names": {
     "light.kitchen_led": "Kitchen LED",
-    "light.kitchen_sink_led": "Kitchen Sink LED",
+    "light.fixture_counter_led": "Kitchen Sink LED",
     "light.staircase_led": "Staircase LED"
    },
    "does": [
@@ -3621,7 +3621,7 @@ window.RW_FIXTURE = {
         "do": "off",
         "targets": [
          "light.kitchen_led",
-         "light.kitchen_sink_led"
+         "light.fixture_counter_led"
         ]
        }
       }
@@ -3635,7 +3635,7 @@ window.RW_FIXTURE = {
          "kind": "turn_off",
          "targets": [
           "light.kitchen_led",
-          "light.kitchen_sink_led"
+          "light.fixture_counter_led"
          ]
         }
        }
@@ -3777,7 +3777,7 @@ window.RW_FIXTURE = {
        "do": "off",
        "targets": [
         "light.kitchen_led",
-        "light.kitchen_sink_led"
+        "light.fixture_counter_led"
        ]
       }
      },
@@ -14964,7 +14964,7 @@ window.RW_FIXTURE = {
      "area": "hallway"
     },
     {
-     "entity_id": "light.handrail_led",
+     "entity_id": "light.fixture_rail_led",
      "name": "Handrail LED",
      "area": "staircase"
     },
@@ -14974,7 +14974,7 @@ window.RW_FIXTURE = {
      "area": "kitchen"
     },
     {
-     "entity_id": "light.kitchen_sink_led",
+     "entity_id": "light.fixture_counter_led",
      "name": "Kitchen Sink LED",
      "area": "kitchen"
     },

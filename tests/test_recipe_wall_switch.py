@@ -12,7 +12,7 @@ from custom_components.roomwise.sentence import C, P, W
 
 from .blocktest import T0, at, cmds, live, press_in, run, s
 
-KITCHEN = ["light.kitchen_led", "light.kitchen_sink_led", "light.table_light", "light.ceiling_light"]
+KITCHEN = ["light.kitchen_led", "light.fixture_counter_led", "light.table_light", "light.ceiling_light"]
 NOTHING = {"do": None, "targets": []}
 STAIRCASE_SWITCH_FORM = {
     "devices": [{"device_id": "dev1", "topic": "zigbee2mqtt/Staircase Down Switch/action"}],
@@ -27,7 +27,7 @@ STAIRCASE_SWITCH_FORM = {
     "steps": None, "start_low": None, "lights": {},
 }
 NAMES = {
-    "light.kitchen_led": "Kitchen LED", "light.kitchen_sink_led": "Kitchen Sink LED",
+    "light.kitchen_led": "Kitchen LED", "light.fixture_counter_led": "Kitchen Sink LED",
     "light.table_light": "Table Light", "light.ceiling_light": "Ceiling Light",
     "light.staircase_led": "Staircase LED", "dev1": "Staircase Down Switch",
     **{f"area:{e}": "Kitchen" for e in KITCHEN},

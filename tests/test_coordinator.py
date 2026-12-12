@@ -282,7 +282,7 @@ async def test_watchdog_tells_through_the_persistent_notification(hass, hass_sto
     from custom_components.roomwise.model import Automation
     from custom_components.roomwise.recipes import new_from_recipe
 
-    e = "sensor.bathroom_temp_sensor_temperature"
+    e = "sensor.fixture_bath_temperature_sensor"
     a = new_from_recipe("watchdog", None, {"entities": [e]}, "Battery sensors")
     config_storage(hass_storage, Automation(a.id, a.name, enabled=True, recipe=a.recipe))
     freezer.move_to(T0)

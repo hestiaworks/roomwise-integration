@@ -22,9 +22,9 @@ from custom_components.roomwise.recipes import RECIPES, new_from_recipe, rows_of
 
 from .blocktest import Feed, T0, configured, cmds, helper, live, log, m, memory, run, s, start, state, timer, timers
 
-PLUG = "switch.boiler_stabilizer_plug"
-POWER = "sensor.boiler_stabilizer_power"
-VOLTAGE = "sensor.boiler_stabilizer_voltage"
+PLUG = "switch.fixture_heater_plug"
+POWER = "sensor.fixture_heater_power"
+VOLTAGE = "sensor.fixture_heater_voltage"
 SETTINGS = {
     "device_name": "Boiler", "plug_switch": PLUG, "power_sensor": POWER, "voltage_sensor": VOLTAGE,
     "protection_power": 5, "confirm_min": 5, "min_voltage": 207, "max_voltage": 253,
@@ -78,7 +78,7 @@ def notices(r) -> list[str]:
 
 def test_stuck_needs_plug_on_low_power_normal_voltage_for_confirm():
     r = run(REC, [power(T0, 2), voltage(T0, 230), timer("confirm", T0 + m(5))])
-    assert cmds(r)[0] == ("turn_off", ("switch.boiler_stabilizer_plug",), None) and memory(r)["attempts"] == 1
+    assert cmds(r)[0] == ("turn_off", ("switch.fixture_heater_plug",), None) and memory(r)["attempts"] == 1
     assert cmds(run(REC, [power(T0, 2), voltage(T0, 190), timer("confirm", T0 + m(5))])) == []
 
 
@@ -95,7 +95,7 @@ def test_limit_reached_notifies_once():
 
 def test_restart_mid_cycle_turns_plug_back_on():
     r = run(REC, [start(T0)], memory={"attempts": 1, "in_progress": True})
-    assert cmds(r)[0] == ("turn_on", ("switch.boiler_stabilizer_plug",), None)
+    assert cmds(r)[0] == ("turn_on", ("switch.fixture_heater_plug",), None)
 
 
 def test_attempts_reset_after_healthy_24_h():
