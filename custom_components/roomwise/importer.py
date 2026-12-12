@@ -814,3 +814,44 @@ def appliance_cycle_imports(entries: list[Mapping], automations: Mapping[str, Au
         a = replace(_unique(a, taken), enabled=False, replaces=(replaced,))
         out.append(Imported(entry_id, "", replaced.name, a))
     return out, updates
+
+
+# --- Hand-made helpers an imported automation named (for "No longer used") -------------------
+
+HELPER_DOMAINS = ("input_boolean", "counter", "input_number", "input_datetime", "timer")
+_HELPER_ID = re.compile(r"\b(?:" + "|".join(HELPER_DOMAINS) + r")\.[a-z0-9_]+\b")
+_MOTION_RECIPES = ("motion_light", "staircase", "wall_switch")
+
+
+def _texts(value: Any):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        for k, v in value.items():
+            yield from _texts(k)
+            yield from _texts(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _texts(v)
+
+
+def helpers_named(config: Mapping, recipe_id: str | None, alias: str = "") -> dict[str, str]:
+    """Every `input_boolean.*`, `counter.*`, `input_number.*`, `input_datetime.*` and `timer.*` an
+    old automation's config names (templates included) → the words why it was there, now that the
+    automation it became does that itself."""
+    out: dict[str, str] = {}
+    for text in _texts(config):
+        for eid in _HELPER_ID.findall(text):
+            out.setdefault(eid, _why(eid, recipe_id, alias))
+    return out
+
+
+def _why(eid: str, recipe_id: str | None, alias: str) -> str:
+    domain = eid.split(".", 1)[0]
+    if recipe_id == "recovery":
+        return "the old power-cycle automation’s counter" if domain == "counter" else "the old power-cycle automation’s memory"
+    if recipe_id == "tariff":
+        return "now a zone price in Settings › Electricity tariff"
+    if recipe_id in _MOTION_RECIPES and domain == "input_boolean":
+        return "the old motion light’s “turned off by hand” memory · Roomwise remembers it now"
+    return f"named by the old automation “{alias}”" if alias else "named by an old automation"

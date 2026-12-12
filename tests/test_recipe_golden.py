@@ -50,6 +50,8 @@ NAMES = {
 ALLOWED_VERSION_BUMP: dict[str, int] = {
     "staircase": 2,  # the top sensor's limit (Task 9)
     "appliance": 2,  # detects its own cycle from the plug's power (Task 14)
+    "recovery": 2,  # makes its recovery sensor (Task 15)
+    "watchdog": 2,  # can make binary_sensor.sensors_silent (Task 15)
 }
 
 # recipe id → (field key → the field it adds): fields a later version adds after 0.1's (each named here).
@@ -63,6 +65,7 @@ ALLOWED_NEW_FIELDS: dict[str, dict[str, dict]] = {
         _new("start_w", "number", 10), _new("start_min", "number", 2), _new("idle_w", "number", 5),
         _new("finish_min", "number", 3), _new("finished_min", "number", 60), _new("lockout_min", "number", 5),
         _new("monthly", "bool", False))},
+    "watchdog": {"sensors_silent": _new("sensors_silent", "bool", False)},
     "staircase": {
         "top_distance": {"key": "top_distance", "kind": "entity", "default": None, "house_key": None, "least": 0},
         "top_max_m": {"key": "top_max_m", "kind": "metres", "default": 1.5, "house_key": None, "least": 0},
@@ -143,11 +146,18 @@ def _appliance_0_2(case: dict, now: list[dict]) -> bool:
             and all(m["settings"]["enabled"] is False for m in made))
 
 
+def _plus_makes(case: dict, now: list[dict]) -> bool:
+    """0.1's rows exactly, and after them the helpers 0.2 makes (MAKES rows): nothing else differs."""
+    return [r for r in now if r["kind"] != "makes"] == case["rows"] and any(r["kind"] == "makes" for r in now)
+
+
 ALLOWED_DIFFS: dict[str, tuple[str, str, Callable[[dict, Any], bool]]] = {
     **{f"{rid}: empty form says {says}": (rid, "describe", _only_picks) for rid, says in _PICKS.items()},
     "staircase: each sensor's distance limit is its trigger's; the top has one (0.2)": ("staircase", "rows", _stairs_0_2),
     "appliance: the block comes first, branches send the notice, its own cycle once a plug is picked (0.2)":
         ("appliance", "rows", _appliance_0_2),
+    "recovery: makes its recovery sensor (0.2)": ("recovery", "rows", _plus_makes),
+    "watchdog: can make binary_sensor.sensors_silent (0.2)": ("watchdog", "rows", _plus_makes),
 }
 
 

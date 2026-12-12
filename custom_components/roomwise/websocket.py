@@ -45,7 +45,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from . import activity, electricity, moving, recipes, trips, usage, view, zigbee
+from . import activity, electricity, moving, recipes, trips, unused, usage, view, zigbee
 from .const import DOMAIN
 from .house import HouseSettings, validate_house
 from .model import Automation, Replaced, row_from_dict, row_to_dict, validate_rows
@@ -593,6 +593,13 @@ def ws_made(hass, connection, msg, co) -> None:
     connection.send_result(msg["id"], co.helpers.made())
 
 
+@_command({"type": "unused"})
+async def ws_unused(hass, connection, msg, co) -> None:
+    """Settings' "No longer used": `[{id, name, why, deletable, how, target_id}]`. Roomwise deletes
+    nothing: the page asks (one confirm each) and sends Home Assistant's own delete (`how`)."""
+    connection.send_result(msg["id"], await unused.async_unused(hass, co))
+
+
 # --- Settings ------------------------------------------------------------------------------
 
 @_command({"type": "house/get"}, is_async=False)
@@ -968,7 +975,7 @@ def ws_listen(hass, connection, msg, co) -> None:
 COMMANDS = (ws_subscribe, ws_get, ws_save, ws_quick, ws_create, ws_enable, ws_disable, ws_steps_view, ws_edit_steps,
             ws_delete, ws_house_get, ws_house_save, ws_light_save, ws_recipes, ws_activity, ws_trips, ws_candidates,
             ws_buttons, ws_listen, ws_recipe_get, ws_recipe_check, ws_recipe_complete, ws_recipe_add, ws_recipe_new,
-            ws_recipe_save, ws_recipe_update, ws_make_setting, ws_helper_rename, ws_made,
+            ws_recipe_save, ws_recipe_update, ws_make_setting, ws_helper_rename, ws_made, ws_unused,
             ws_tariff_get, ws_tariff_save, ws_tariff_enable, ws_tariff_disable)
 
 

@@ -19,6 +19,10 @@ waits the confirm delay again (as the blueprint did at startup).
 Settings: `{device_name, plug_switch, power_sensor, voltage_sensor|None, protection_power,
 confirm_min, min_voltage, max_voltage, auto_recovery, off_s, settle_min, max_attempts,
 reset_after_h, notify_targets: [notify...], notify_recovered}`.
+Published (`helpers()["status"]`, 0.2: the sensor that replaces the old in-progress boolean and
+attempts counter): `watching`, `cycling` (a power-cycle under way: the plug off, being turned back
+on, or the settle wait) or `gave up` (every attempt used and reported), with `attempts` "n of m".
+
 Memory: `{"attempts": int, "in_progress": bool, "stuck_since": iso|null, "healthy_since":
 iso|null, "reported": bool, "phase": "watching"|"off"|"on"|"settle", "tries": int}`
 (`tries`: turn-ons sent in this power-on). Timers: `confirm`, `off`, `retry`, `settle`, `healthy`.
@@ -37,7 +41,7 @@ from typing import Any
 
 from ..model import Action, Automation
 from . import register
-from .base import Command, Ctx, Input, Link, LogLine, Result, Timer
+from .base import Command, Ctx, HelperValue, Input, Link, LogLine, Result, Timer
 from .pause import hhmm, name_of
 
 DEFAULTS: Mapping[str, Any] = {
@@ -374,6 +378,17 @@ class Recovery:
         name = str(settings.get("device_name") or settings["plug_switch"])
         return PlugWatch(str(settings["plug_switch"]), tuple(settings.get("notify_targets") or ()), name,
                          plug_off_text(name), f"{name} failed to turn the plug back on")
+
+    def helpers(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Mapping[str, HelperValue]:
+        w = _Step(settings, memory, ctx)
+        m, limit = w.mem, int(_get(settings, "max_attempts"))
+        if m["phase"] in ("off", "on", "settle") or m["in_progress"]:
+            status = "cycling"
+        elif m["attempts"] >= limit and m["reported"]:
+            status = "gave up"
+        else:
+            status = "watching"
+        return {"status": HelperValue(status, {"attempts": f"{m['attempts']} of {limit}"})}
 
     def live(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Mapping[str, Any]:
         w = _Step(settings, memory, ctx)

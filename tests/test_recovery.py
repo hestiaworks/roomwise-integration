@@ -12,7 +12,7 @@ import pytest
 
 from homeassistant.exceptions import HomeAssistantError
 
-from custom_components.roomwise.blocks.base import Reading
+from custom_components.roomwise.blocks.base import HelperValue, Reading
 from custom_components.roomwise.blocks.recovery import Recovery
 from custom_components.roomwise.engine import EngineInput
 from custom_components.roomwise.house import HouseSettings
@@ -20,7 +20,7 @@ from custom_components.roomwise.importer import import_all, recovery_form
 from custom_components.roomwise.model import Automation, Replaced
 from custom_components.roomwise.recipes import RECIPES, new_from_recipe, rows_of
 
-from .blocktest import Feed, T0, configured, cmds, live, log, m, memory, run, s, start, state, timer, timers
+from .blocktest import Feed, T0, configured, cmds, helper, live, log, m, memory, run, s, start, state, timer, timers
 
 PLUG = "switch.boiler_stabilizer_plug"
 POWER = "sensor.boiler_stabilizer_power"
@@ -246,7 +246,7 @@ def test_recipe_defaults_and_rows():
     defaults = {f.key: f.default for f in RECIPES["recovery"].fields}
     assert (defaults["max_attempts"], defaults["reset_after_h"]) == (3, 24)
     a = new_from_recipe("recovery", None, FORM, "Boiler recovery")
-    when, block = rows_of(a, HouseSettings())
+    when, block = [r for r in rows_of(a, HouseSettings()) if r.kind != "makes"]  # 0.2: and its MAKES row
     assert (when.id, block.id, block.block) == ("recovery.when", "recovery.block", "power_cycle")
     assert block.settings["max_attempts"] == 3 and block.settings["plug_switch"] == PLUG
 
@@ -812,3 +812,21 @@ async def test_delete_is_refused_mid_cycle_for_a_broken_automation_too(hass, fre
     with _pytest.raises(HomeAssistantError, match=MID_CYCLE):
         await async_delete(hass, rt.coordinator, aid)
     assert aid in rt.coordinator.config.automations
+
+
+# --- 0.2: the recovery sensor (instead of the old in-progress boolean and attempts counter) ----------
+
+LIMIT_REACHED = STUCK  # stuck again with every attempt used: reported, nothing switched
+
+
+def test_recovery_sensor_states():
+    assert helper(run(REC, [power(T0, 80)], memory={"attempts": 0}), "status") == HelperValue("watching", {"attempts": "0 of 3"})
+    assert helper(run(REC, [power(T0, 2), voltage(T0, 230), timer("confirm", T0 + m(5))]), "status").state == "cycling"
+    assert helper(run(REC, LIMIT_REACHED, memory={"attempts": 3}), "status").state == "gave up"
+
+
+def test_recovery_sensor_is_made_by_the_recipe():
+    a = new_from_recipe("recovery", None, {"device_name": "Boiler", "plug_switch": PLUG, "power_sensor": POWER}, "Boiler")
+    made = [r for r in rows_of(a, HouseSettings()) if r.kind == "makes"]
+    assert [(r.settings["id"], r.settings["name"], r.settings["options"]) for r in made] == [
+        ("sensor.boiler_recovery", "Boiler recovery", ["watching", "cycling", "gave up"])]

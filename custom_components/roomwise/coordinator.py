@@ -520,6 +520,8 @@ class RoomwiseCoordinator:
         except HomeAssistantError as err:
             _LOGGER.warning("Could not read %s, nothing imported: %s", path, err)
             return []
+        if self._backfill_seen(configs):
+            await self.config.async_save()
         configs = [c for c in configs if str(c.get("id", "")) not in self.config.imported]
         if not configs:
             return []
@@ -530,11 +532,14 @@ class RoomwiseCoordinator:
             # One at a time: an old automation in a shape Roomwise doesn't expect is skipped (and
             # not recorded, so it is tried again once fixed); the others still come in.
             try:
-                found += importer.import_all(
+                these = importer.import_all(
                     [config], entity_of, self._area_of, self._expand,
                     self.config.house, topics,
                     helpers,
                 )
+                found += these
+                for imp in these:
+                    self._seen_helpers(config, imp)
             except Exception:  # noqa: BLE001 - a bad old automation must never stop Roomwise
                 _LOGGER.exception("Could not import the old automation %s (%s); left as it is",
                                   config.get("alias"), config.get("id"))
@@ -561,6 +566,35 @@ class RoomwiseCoordinator:
             await self.config.async_save()
             await self.runtime.async_save_now()
         return found
+
+    def _backfill_seen(self, configs: list[dict]) -> bool:
+        """Old automations imported before 0.2 kept no helpers: those their configs name are noted now,
+        with the recipe of the automation that replaced each. True if anything was added."""
+        entity_of = self._automation_entities()
+        added = False
+        for config in configs:
+            old = entity_of.get(str(config.get("id", "")))
+            if str(config.get("id", "")) not in self.config.imported or old is None:
+                continue
+            a = next((a for a in self.config.automations.values()
+                      if any(r.kind == "automation" and r.id == old for r in a.replaces)), None)
+            rid = a.recipe.id if a is not None and a.recipe is not None else "tariff" if any(
+                r.id == old for r in self.config.tariff.replaces) else None
+            for eid, why in importer.helpers_named(config, rid, str(config.get("alias") or "")).items():
+                seen = self.config.helpers_seen.setdefault(eid, {"why": why, "olds": []})
+                if old not in seen["olds"]:
+                    seen["olds"].append(old)
+                    added = True
+        return added
+
+    def _seen_helpers(self, config: dict, imp: Imported) -> None:
+        """The hand-made helpers an imported automation names, kept with why (Settings' "No longer
+        used" lists one once whatever replaced the old automation is on and nothing uses it)."""
+        rid = imp.automation.recipe.id if imp.automation.recipe is not None else None
+        for eid, why in importer.helpers_named(config, rid, imp.alias).items():
+            seen = self.config.helpers_seen.setdefault(eid, {"why": why, "olds": []})
+            if imp.entity_id and imp.entity_id not in seen["olds"]:
+                seen["olds"].append(imp.entity_id)
 
     async def async_import_gentle(self) -> list[Imported]:
         """The `gentle_cover` module's rooms (read only: their entries are left as they are).

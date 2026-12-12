@@ -1,9 +1,10 @@
 recipe: watchdog
 name: Sensor watchdog
-version: 1
+version: 2
 sections:
   sensors: {title: Sensors}
   tell:    {title: Tell}
+  made:    {title: Made for Home Assistant, sub: other automations and dashboards can use it}
 inputs:
   entities:       {type: sensors, default: [], label: Sensors, section: sensors}
   when:           {type: choice, default: unavailable, options: [unavailable, silent], label: Counts when it is, section: sensors}
@@ -13,6 +14,8 @@ inputs:
                    help: "{name} and {since} are filled in.", section: tell}
   phone_message:  {type: text, default: Check the disconnected sensors, label: On a phone, section: tell}
   notify_targets: {type: notify targets, default: [persistent], label: Tell, section: tell}
+  sensors_silent: {type: on/off, default: false, label: A sensor for “sensors silent”, section: made,
+                   help: "binary_sensor.sensors_silent: on while any of them is silent, which ones and since when."}
 steps:
   # each sensor becomes unavailable (silent: changes at all); the block sends the notices itself
   - id: watchdog.when
@@ -22,6 +25,9 @@ steps:
     block: watchdog
     with: {entities: $entities, when: $when, for_min: $for_min, title: $title, message: $message,
            phone_message: $phone_message, notify_targets: $notify_targets}
+makes:
+  silent: {block: watchdog.block, value: silent, domain: binary_sensor, name: Sensors silent,
+           id: binary_sensor.sensors_silent, optional: $sensors_silent}
 words:
   does: "{entities|name_or_count:sensor|chip:sn} {when|text} for {for_min|duration|chip:num} → tell {notify_targets|who|chip:lt}"
   line: "{entities|name_or_count:sensor|or:0 sensors} {when|text} for *{for_min|duration}* → tell {notify_targets|who}"

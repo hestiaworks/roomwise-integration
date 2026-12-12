@@ -25,9 +25,13 @@ _SKIP_DIRS = {"custom_components", "deps", "www", "media", "backups", "tts", "ro
 _SKIP_FILES = {"automations.yaml", "scripts.yaml", "secrets.yaml"}
 
 
-def _name(hass: HomeAssistant, entity_id: str) -> str:
+def name_of(hass: HomeAssistant, entity_id: str) -> str:
+    """Its friendly name, as the words say it."""
     state = hass.states.get(entity_id)
     return state.attributes.get("friendly_name", entity_id) if state is not None else entity_id
+
+
+_name = name_of
 
 
 def _ha_lookups(hass: HomeAssistant, entity_id: str) -> list[str]:

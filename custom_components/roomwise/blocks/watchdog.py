@@ -13,6 +13,8 @@ its last value but stopped sending): checked against the reading's last report o
 Settings: `{entities, when: "unavailable"|"silent", for_min: 120, title, message, phone_message,
 notify_targets: ["persistent", notify.* ...]}` — "persistent" gets the title and the message,
 every other target the phone message. Memory: `{entity: since}` (iso) for each sensor out now.
+Published (`helpers()["silent"]`, 0.2's `binary_sensor.sensors_silent`): on while any sensor has been
+out for `for_min`, with `sensors` (their names) and `since` (the earliest, iso).
 Timers: one per sensor, named by its entity id.
 """
 
@@ -24,7 +26,7 @@ from typing import Any
 
 from ..model import Action
 from . import register
-from .base import Command, Ctx, Input, Link, LogLine, Outcome, Reading, Result, Timer
+from .base import Command, Ctx, HelperValue, Input, Link, LogLine, Outcome, Reading, Result, Timer
 from .pause import name_of
 
 PERSISTENT = "persistent"
@@ -172,6 +174,14 @@ class Watchdog:
         line = LogLine(ctx.now, why, f"{state} for {duration(_for(settings))}", message,
                        (Link("sensor", name, "silent"),), key=True)
         return Result(mem, outcomes=(Outcome("silent"),), commands=tuple(commands), timers=timers, log=(line,))
+
+    def helpers(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Mapping[str, HelperValue]:
+        entities = list(settings.get("entities") or ())
+        out = [(e, since) for e in entities if (since := _when(memory.get(e))) is not None
+               and ctx.now - since >= _for(settings)]
+        out.sort(key=lambda x: x[1])
+        return {"silent": HelperValue(bool(out), {"sensors": [name_of(ctx, e) for e, _ in out],
+                                                  "since": out[0][1].isoformat() if out else None})}
 
     def live(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Mapping[str, Any]:
         entities = list(settings.get("entities") or ())

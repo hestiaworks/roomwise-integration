@@ -10,7 +10,7 @@ from custom_components.roomwise.house import HouseSettings
 from custom_components.roomwise.model import Automation
 from custom_components.roomwise.recipes import RECIPES, new_from_recipe, rows_of
 
-from .blocktest import T0, Feed, cmds, configured, live, log, m, memory, outcomes, run, start, timer, timers
+from .blocktest import T0, Feed, cmds, configured, helper, live, log, m, memory, outcomes, run, start, timer, timers
 from .blocktest import state as state_feed
 from .blocktest import trigger as trigger_feed
 
@@ -130,7 +130,7 @@ def test_silent_mode_a_report_meanwhile_waits_again():
 
 def test_recipe_builds_a_lane_on_every_sensor_and_the_block():
     a = new_from_recipe("watchdog", None, {"entities": [E, E2]}, "Battery sensors")
-    when, block = rows_of(a, HouseSettings())
+    when, block = [r for r in rows_of(a, HouseSettings()) if r.kind != "makes"]  # 0.2: and its MAKES row
     assert [(t.entity, t.to) for t in when.triggers] == [(E, "unavailable"), (E2, "unavailable")]
     assert block.block == "watchdog" and block.settings["for_min"] == 120
     assert block.settings["title"] == "Zigbee sensor stopped reporting"
@@ -148,3 +148,25 @@ def test_recipe_words():
     names = {E: NAME, E2: "Office Temp Sensor", "notify.phone": "Phone"}
     form = {"entities": [E, E2], "when": "unavailable", "for_min": 120, "notify_targets": ["persistent", "notify.phone"]}
     assert RECIPES["watchdog"].line(form, names) == "2 sensors unavailable for *2 h* → tell Home Assistant, Phone"
+
+
+# --- 0.2: binary_sensor.sensors_silent ------------------------------------------------------------
+
+def test_sensors_silent_binary():
+    v = helper(run(WD, [unavailable_at(E, T0), timer(E, T0 + m(120))]), "silent")
+    assert v.state is True and v.attrs == {"sensors": ["Bathroom Temp Sensor"], "since": T0.isoformat()}
+
+
+def test_sensors_silent_is_off_until_the_wait_is_over():
+    v = helper(run(WD, [unavailable_at(E, T0)], now=T0 + m(30)), "silent")
+    assert v.state is False and v.attrs == {"sensors": [], "since": None}
+
+
+def test_sensors_silent_is_made_only_when_asked():
+    a = new_from_recipe("watchdog", None, {"entities": [E]}, "Sensor watchdog")
+    (made,) = [r for r in rows_of(a, HouseSettings()) if r.kind == "makes"]
+    assert (made.settings["id"], made.settings["domain"], made.settings["enabled"]) == (
+        "binary_sensor.sensors_silent", "binary_sensor", False)
+    a = new_from_recipe("watchdog", None, {"entities": [E], "sensors_silent": True}, "Sensor watchdog")
+    (made,) = [r for r in rows_of(a, HouseSettings()) if r.kind == "makes"]
+    assert made.settings["enabled"] is True
