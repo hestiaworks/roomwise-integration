@@ -886,3 +886,23 @@ async def test_make_setting_in_the_recipe_asks_when_others_change(hass, hass_ws_
     autos = rw_two_stairs.config.automations
     assert r["ok"] is True and autos[STAIRS.id].recipe.form["bottom_from"] == "unavailable"
     assert rw_two_stairs.coordinator.rows_of(autos["landing"])[0].triggers[0].from_ == "unavailable"
+
+
+# --- 0.2 Task 22: the File tab's editor --------------------------------------------------------
+
+async def test_check_gives_line_and_suggestion(hass, rw_stairs, hass_ws_client):
+    from .test_recipe_file import CANVAS_EDITOR_TEXT
+    minuets_words = ("“minuets” isn’t a kind of setting. Did you mean minutes? "
+                     "Kinds: seconds, minutes, metres, percent, lights, motion sensor, …")
+    ws = await hass_ws_client(hass)
+    r = (await ask(ws, {"type": "roomwise/recipe/check", "recipe_id": "staircase", "text": CANVAS_EDITOR_TEXT}))["result"]
+    assert r["problems"][0] == {"line": 8, "text": minuets_words, "suggestion": "minutes", "severity": "error"}
+    assert "model" not in r   # a file that doesn't read leaves the other tabs as they were
+
+
+async def test_check_of_a_good_text_gives_the_tabs_its_model(hass, rw_stairs, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    text = (await ask(ws, {"type": "roomwise/recipe/get", "recipe_id": "staircase"}))["result"]["text"]
+    text = text.replace("name: Staircase", "name: Stairs", 1)
+    r = (await ask(ws, {"type": "roomwise/recipe/check", "recipe_id": "staircase", "text": text}))["result"]
+    assert r["problems"] == [] and r["model"]["name"] == "Stairs" and r["steps"]

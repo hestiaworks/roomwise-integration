@@ -631,6 +631,21 @@ button.kw{width:100%;padding:0;border:0;cursor:pointer}
  .lib{grid-template-columns:minmax(0,1fr)}
  .lib .acts{grid-row:auto;grid-column:1}
 }
+/* 0.2: the File tab's editor */
+.ed{display:grid;grid-template-columns:44px minmax(0,1fr);background:var(--canvas);font:400 13px/1.7 'Roboto Mono',monospace;overflow-x:auto}
+.ed .gut{padding:12px 0;text-align:right;color:var(--disabled);border-right:1px solid var(--line);user-select:none}
+.ed .gut span{display:block;padding-right:10px}
+.ed .gut span.e{color:var(--danger);font-weight:500}
+.ed .src{padding:12px 16px;white-space:pre;color:var(--ink);position:relative}
+.ed .src span.cl{display:block}
+.ed .k{color:var(--c-when)}.ed .s{color:var(--accent-ink)}.ed .n{color:var(--c-fan)}.ed .c{color:var(--muted)}
+.ed .bad{text-decoration:underline wavy var(--danger);text-underline-offset:3px}
+.ac{position:absolute;left:236px;top:calc(12px + 1.7em * 8);z-index:5;min-width:280px;background:var(--raised);border:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.35);font:400 13px/1 Barlow}
+.ac div{display:flex;justify-content:space-between;gap:16px;padding:8px 12px;color:var(--ink);white-space:nowrap}
+.ac div.on{background:var(--wash);box-shadow:inset 3px 0 0 var(--accent)}
+.ac small{color:var(--muted);font:400 12px/1 'Roboto Mono',monospace}
+.errl{display:flex;gap:10px;align-items:baseline;padding:10px 20px;background:var(--danger-wash);font:400 13px/1.45 Barlow}
+.errl b{color:var(--danger);font:600 12px/1 'Roboto Mono',monospace;white-space:nowrap}
 `;
 
 const STYLES = `${KIT_STYLES}${CANVAS_STYLES}
@@ -708,6 +723,13 @@ textarea.tpl{display:block;width:calc(100% - 32px);min-height:96px;resize:vertic
 .irow-ed{padding:4px 16px 16px;background:var(--canvas)}
 .say .pop{position:absolute}
 .upd{border:0;cursor:pointer}
+/* the File tab's editor: the text typed in a see-through textarea over its coloured copy */
+.ed .edw{position:relative;display:inline-block;min-width:100%;vertical-align:top}
+.ed .edw textarea{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;outline:0;resize:none;overflow:hidden;background:transparent;color:transparent;caret-color:var(--ink);font:inherit;white-space:pre;tab-size:2}
+.ed .edw textarea::selection{background:var(--wash);color:transparent}
+.ed.ha{display:block;overflow:visible}
+.ed.ha .src{padding:0;white-space:normal}
+.ac div{cursor:pointer}
 @container page (max-width:760px){.notice{margin:12px 16px 0}
  .show-sm{display:flex}
  /* the canvas's three-column forms (time of day, brightness) are one column on a phone, as every form is */
@@ -837,6 +859,7 @@ function morphNode(old, fresh) {
     return;
   }
   if (old.nodeType !== Node.ELEMENT_NODE) return;
+  if (old.tagName === "HA-CODE-EDITOR") return;   // its own editor lives inside; the page sets its value
   const focused = old === old.getRootNode().activeElement && (old.tagName === "INPUT" || old.tagName === "SELECT");
   for (const { name } of Array.from(old.attributes)) if (!fresh.hasAttribute(name)) old.removeAttribute(name);
   for (const { name, value } of Array.from(fresh.attributes)) {
@@ -1031,6 +1054,39 @@ const yamlLine = (line) => {
   return out + esc(code.slice(last)) + (note ? `<span class="c">${esc(note)}</span>` : "");
 };
 
+// The File tab's editor: a check this long after the last key; Home Assistant's code editor when it
+// is there (the card helpers bring it; waited for at most 2 s), else a textarea over the coloured text.
+const CHECK_AFTER_MS = 300;
+const editorKind = async () => {
+  if (customElements.get("ha-code-editor")) return "ha";
+  if (!window.loadCardHelpers) return "plain";
+  try { await window.loadCardHelpers?.(); } catch (_e) { return "plain"; }
+  await Promise.race([customElements.whenDefined("ha-code-editor"), new Promise((r) => setTimeout(r, 2000))]);
+  return customElements.get("ha-code-editor") ? "ha" : "plain";
+};
+// Where completion is offered: after `type:`, `$`, `section:`, `block:`, and at a step's start.
+const COMPLETES = /\btype:\s*[^,{}]*$|\$\w*$|\bsection:\s*\w*$|\bblock:\s*\w*$|^\s*-\s*\{?\s*\w*$/;
+/** A problem's words with its suggestion bold, as drawn: "Did you mean <b>minutes</b>?". */
+const problemWords = (p) => {
+  const text = esc(p.text);
+  if (!p.suggestion) return text;
+  const b = `Did you mean <b style="font-family:Barlow">${esc(p.suggestion)}</b>?`;
+  const plain = `Did you mean ${esc(p.suggestion)}?`;
+  return text.includes(plain) ? text.replace(plain, b) : `${text} ${b}`;
+};
+/** A line's HTML with the word a problem quotes (“minuets”) underlined, outside the tags. */
+const markBad = (html, word) => {
+  if (!word) return html;
+  const re = new RegExp(`(^|[^\\w])(${esc(word).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?!\\w)`);
+  const parts = html.split(/(<[^>]+>)/);
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i].startsWith("<") || !re.test(parts[i])) continue;
+    parts[i] = parts[i].replace(re, '$1<span class="bad">$2</span>');
+    return parts.join("");
+  }
+  return html;
+};
+
 const ARROW = '<span class="arr" aria-hidden="true"><svg width="20" height="12" viewBox="0 0 20 12"><path d="M1 6h15M12 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"></path></svg></span>';
 
 class RoomwisePage extends HTMLElement {
@@ -1070,6 +1126,7 @@ class RoomwisePage extends HTMLElement {
     this._root.addEventListener("click", (e) => {
       const sb = e.target.closest(".sb[data-sb]");
       if (sb) { if (e.detail === 0) this._stepBy(sb, Number(sb.dataset.sb)); return; }
+      if (this._rc?.ed?.ac && e.target.closest?.("[data-redit]")) { this._rc.ed.ac = null; this._render(); }
       this._click(e);
     });
     this._root.addEventListener("pointerdown", (e) => { if (e.target.closest(".sb[data-sb]")) this._holdStart(e); });
@@ -1077,6 +1134,11 @@ class RoomwisePage extends HTMLElement {
     // a role=button (a curtain chip, a step chip, a click row) works from the keyboard too
     this._root.addEventListener("keydown", (e) => {
       if ((e.key === "Enter" || e.key === " ") && e.target?.matches?.('[role="button"][data-act]')) { e.preventDefault(); e.target.click(); }
+    });
+    // the File tab's editor: its suggestions take ↑ ↓ Enter Escape before the editor does
+    this._root.addEventListener("keydown", (e) => this._edKey(e), true);
+    this._root.addEventListener("value-changed", (e) => {
+      if (e.target?.matches?.("ha-code-editor[data-redit]")) this._edInput(e.detail?.value ?? e.target.value ?? "");
     });
     this._root.addEventListener("input", (e) => this._input(e));
     this._root.addEventListener("change", (e) => this._input(e));
@@ -1317,6 +1379,7 @@ class RoomwisePage extends HTMLElement {
 
   _input(e) {
     const el = e.target;
+    if (el?.dataset?.redit !== undefined && el.tagName === "TEXTAREA") { if (e.type === "input") this._edInput(el.value); return; }
     if (el?.dataset?.pickq !== undefined) { if (this._pick) { this._pick.q = el.value; this._render(); } return; }
     if (el?.dataset?.rname !== undefined) { if (this._rec.add) this._rec.add.name = el.value; return; }
     if (el?.dataset?.rin || el?.dataset?.rtpl || el?.dataset?.rsec || el?.dataset?.rfix !== undefined) { this._recipeInput(e); return; }
@@ -1517,6 +1580,7 @@ class RoomwisePage extends HTMLElement {
       morphChildren(this._root, next.content);
     }
     this._watchMore();
+    this._edMount();
   }
 
   /** Activity: when the end of the shown days scrolls into sight, two more days show. */
@@ -3360,7 +3424,8 @@ class RoomwisePage extends HTMLElement {
 
   _rcDirty() {
     const rc = this._rc;
-    return rc?.model && rc.saved ? countDiff(rc.model, rc.saved) : 0;
+    const n = rc?.model && rc.saved ? countDiff(rc.model, rc.saved) : 0;
+    return n || (rc && rc.text !== rc.savedText ? 1 : 0);
   }
 
   _rcErrors() {
@@ -3382,7 +3447,8 @@ class RoomwisePage extends HTMLElement {
   _recipeRevert() {
     const rc = this._rc;
     if (!rc) return;
-    Object.assign(rc, { model: clone(rc.saved), text: rc.savedText, edit: null, addSec: null, chip: null, tplEdit: null, ask: null, seq: rc.seq + 1 });
+    if (rc.ed) clearTimeout(rc.ed.checkT);
+    Object.assign(rc, { model: clone(rc.saved), text: rc.savedText, edit: null, addSec: null, chip: null, tplEdit: null, ask: null, ed: null, seq: rc.seq + 1 });
     this._loadRecipe(rc.rid);
   }
 
@@ -3392,7 +3458,9 @@ class RoomwisePage extends HTMLElement {
     if (!rc || this._saving) return;
     this._saving = true;
     try {
+      if (rc.ed?.checkT) this._edCheck();
       await rc.pending;
+      if (this._rcErrors().length) { this._render(); return; }
       const rid = rc.rid, text = rc.text;
       const res = await this._ws({ type: "roomwise/recipe/save", recipe_id: rid, text, confirm });
       if (!res || this._rc !== rc) return;
@@ -3415,6 +3483,7 @@ class RoomwisePage extends HTMLElement {
     // "Save Staircase? 1 automation uses it: Staircase. …": the question and the names bold, as drawn
     const ask = rc.ask ? `<div class="confirm-row" role="alertdialog" aria-label="Save"><span class="grow">${esc(rc.ask.confirm)
       .replace(/^(Save .+?\?)/, "<b>$1</b>").replace(/(uses? it: )(.+?)(\.(?: |$))/, "$1<b>$2</b>$3")}</span><button type="button" class="btn sm quiet" ${this._on(() => { rc.ask = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(() => this._recipeSave(true))}>${esc(rc.ask.button || "Save")}</button></div>` : "";
+    if (rc.ed && r.tab !== "File" && rc.text === rc.ed.opened) { clearTimeout(rc.ed.checkT); rc.ed = null; }
     if (r.tab === "File" || !rc.model) return `<main>${ask}${this._recipeFile()}</main>`;
     const body = r.tab === "Steps" ? this._recipeSteps() : r.tab === "Words" ? this._recipeWords() : this._recipeSettings();
     return `<main>${ask}${body}</main>`;
@@ -3713,6 +3782,7 @@ class RoomwisePage extends HTMLElement {
 
   _recipeFile() {
     const rc = this._rc;
+    if (rc.ed) return this._recipeEditor();
     const path = `/config/${rc.file}`;
     const name = String(rc.file || "").split("/").pop() || `${rc.rid}.yaml`;
     const copy = () => navigator.clipboard?.writeText(rc.text).catch(() => {});
@@ -3725,8 +3795,195 @@ class RoomwisePage extends HTMLElement {
     };
     const problems = (rc.problems || []).map((p) => `<div class="row"><span class="small" style="white-space:nowrap">line ${esc(p.line)}</span><span class="grow">${esc(p.text)}${p.suggestion ? ` Did you mean <b>${esc(p.suggestion)}</b>?` : ""}</span></div>`).join("");
     const lines = String(rc.text || "").replace(/\n$/, "").split("\n").map((l) => `<span class="cl">${yamlLine(l) || "&nbsp;"}</span>`).join("");
-    return `<section><div class="sl">The recipe as a file <span class="est">— the same recipe as the other tabs; edit either</span></div><div class="band"><div class="row"><span class="small grow">${esc(path)}</span><button type="button" class="btn sm quiet" ${this._on(copy)}>Copy</button><button type="button" class="btn sm quiet" ${this._on(download)}>Download</button></div>${problems}<pre class="code">${lines}</pre></div></section>
+    return `<section><div class="sl">The recipe as a file <span class="est">— the same recipe as the other tabs; edit either</span></div><div class="band"><div class="row"><span class="small grow">${esc(path)}</span><button type="button" class="btn sm" ${this._on(() => this._edOpen())}>Edit</button><button type="button" class="btn sm quiet" ${this._on(copy)}>Copy</button><button type="button" class="btn sm quiet" ${this._on(download)}>Download</button></div>${problems}<pre class="code">${lines}</pre></div></section>
       <div class="replaces">Edit the file in any editor; Roomwise reads it again when it changes and shows a Problem if a line doesn’t fit.</div>`;
+  }
+
+  // -- File · editing: checked as you type, completion where the cursor is -----------------------------
+
+  /** Opens the editor (with `text` and the cursor at `at` = {line, col}, as the preview opens it). */
+  async _edOpen(text = null, at = null) {
+    const rc = this._rc;
+    if (!rc || rc.loading || rc.gone) return;
+    if (text != null) rc.text = text;
+    rc.ed = { kind: null, ac: null, acSeq: 0, checkT: null, quiet: false, opened: rc.savedText, focusAt: at };
+    this._render();
+    const kind = await editorKind();
+    if (this._rc !== rc || !rc.ed) return;
+    rc.ed.kind = kind;
+    this._render();
+    if (text != null) this._edCheck();
+  }
+
+  _recipeEditor() {
+    const rc = this._rc;
+    const name = String(rc.file || "").split("/").pop() || `${rc.rid}.yaml`;
+    const probs = rc.problems || [];
+    const errs = [...new Set(probs.filter((p) => p.severity !== "warning").map((p) => Number(p.line)))];
+    const label = `Recipe file editor${errs.length ? `, line ${errs[0]} has a problem` : ""}`;
+    const ac = this._edAc();
+    let ed;
+    if (rc.ed.kind === "ha") {
+      ed = `<div class="ed ha" role="group" aria-label="${esc(label)}"><div class="src"><ha-code-editor mode="yaml" autocomplete-entities data-redit aria-label="${esc(name)}"></ha-code-editor>${ac}</div></div>`;
+    } else {
+      const lines = String(rc.text ?? "").split("\n");
+      const bad = new Map(probs.map((p) => [Number(p.line), (String(p.text).match(/“([^”]+)”/) || [])[1]]));
+      const gut = lines.map((_, i) => `<span${errs.includes(i + 1) ? ' class="e"' : ""}>${i + 1}</span>`).join("");
+      const src = lines.map((l, i) => `<span class="cl">${markBad(yamlLine(l), bad.get(i + 1)) || "&nbsp;"}</span>`).join("");
+      // until it's known whether Home Assistant's editor comes, the text shows as it will look
+      const ta = rc.ed.kind === "plain" ? `<textarea data-redit spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="${esc(name)}">${esc(rc.text)}</textarea>` : "";
+      ed = `<div class="ed" role="group" aria-label="${esc(label)}"><div class="gut">${gut}</div><div class="src"><div class="edw">${src}${ta}</div>${ac}</div></div>`;
+    }
+    const errl = probs.map((p) => `<div class="errl"><b>line ${esc(p.line)}</b><span>${problemWords(p)}</span></div>`).join("");
+    const ha = rc.ed.kind === "ha" ? " The page uses Home Assistant’s own code editor, so it looks and behaves like its YAML editor." : "";
+    return `<section><div class="sl">${esc(name)} <span class="est">— checked as you type; Save stays off while anything is wrong</span></div><div class="band">${ed}${errl}</div></section>
+      <div class="replaces">Completion offers what fits where the cursor is: setting kinds after <span class="mono">type:</span>, your inputs after <span class="mono">$</span>, step and block names, and entity ids from Home Assistant.${ha}</div>`;
+  }
+
+  /** The suggestions, drawn under the cursor's line. */
+  _edAc() {
+    const a = this._rc.ed.ac;
+    if (!a || !a.items.length) return "";
+    return `<div class="ac" role="listbox" aria-label="Suggestions" style="left:${a.left}px;top:${a.top}">${a.items.map((x, i) =>
+      `<div${i === a.on ? ' class="on"' : ""} role="option" aria-selected="${i === a.on}" ${this._on(() => this._edPick(i))}>${esc(x.text)} <small>${esc(x.detail || "")}</small></div>`).join("")}</div>`;
+  }
+
+  /** After drawing: Home Assistant's editor gets the text once and `hass` each time; a cursor asked for is put. */
+  _edMount() {
+    const ed = this._rc?.ed;
+    if (!ed?.kind) return;
+    const el = this._root.querySelector("[data-redit]");
+    if (!el) return;
+    if (el.tagName === "HA-CODE-EDITOR") {
+      el.hass = this._hass;
+      if (!el._rwFilled) { el._rwFilled = true; el.value = this._rc.text; }
+    }
+    const at = ed.focusAt;
+    if (!at) return;
+    ed.focusAt = null;
+    const text = String(this._rc.text ?? "");
+    const off = text.split("\n").slice(0, at.line - 1).reduce((n, l) => n + l.length + 1, 0) + at.col;
+    setTimeout(() => {
+      if (el.tagName === "TEXTAREA") { el.focus(); el.setSelectionRange(off, off); } else el.codemirror?.dispatch({ selection: { anchor: off } });
+      this._edComplete();
+    }, 0);
+  }
+
+  /** Where the cursor is in whichever editor shows: the text, the offset, its line, column and the line before it. */
+  _edCaret() {
+    const el = this._root.querySelector("[data-redit]");
+    if (!el) return null;
+    let text, at;
+    if (el.tagName === "TEXTAREA") { text = el.value; at = el.selectionStart ?? text.length; } else {
+      const cm = el.codemirror;
+      if (!cm) return null;
+      text = cm.state.doc.toString();
+      at = cm.state.selection.main.head;
+    }
+    const head = text.slice(0, at);
+    const before = head.slice(head.lastIndexOf("\n") + 1);
+    return { el, text, at, line: head.split("\n").length, col: before.length, before };
+  }
+
+  /** A key typed (or the text changed in Home Assistant's editor): checked after a pause, completion asked. */
+  _edInput(text) {
+    const rc = this._rc;
+    if (!rc?.ed) return;
+    rc.text = text;
+    clearTimeout(rc.ed.checkT);
+    rc.ed.checkT = setTimeout(() => this._edCheck(), CHECK_AFTER_MS);
+    if (rc.ed.quiet) { rc.ed.quiet = false; rc.ed.ac = null; } else this._edComplete();
+    this._render();
+  }
+
+  /** recipe/check: the problems by line; a text that reads gives the other tabs its model. */
+  _edCheck() {
+    const rc = this._rc;
+    if (!rc?.ed) return null;
+    clearTimeout(rc.ed.checkT);
+    rc.ed.checkT = null;
+    const text = rc.text;
+    rc.pending = (async () => {
+      const res = await this._ws({ type: "roomwise/recipe/check", recipe_id: rc.rid, text });
+      if (this._rc !== rc || rc.text !== text || !res) return;
+      rc.problems = res.problems || [];
+      if (res.model) { rc.model = res.model; rc.tabs = RecipeTabs(res); if (!rc.saved) rc.saved = clone(res.model); }
+      this._render();
+    })();
+    return rc.pending;
+  }
+
+  /** recipe/complete when the cursor is where something fits; the list closes anywhere else. */
+  async _edComplete() {
+    const rc = this._rc;
+    const c = this._edCaret();
+    if (!rc?.ed || !c) return;
+    const seq = ++rc.ed.acSeq;
+    if (!COMPLETES.test(c.before)) { if (rc.ed.ac) { rc.ed.ac = null; this._render(); } return; }
+    const res = await this._ws({ type: "roomwise/recipe/complete", text: c.text, line: c.line, col: c.col });
+    if (this._rc !== rc || !rc.ed || seq !== rc.ed.acSeq) return;
+    const items = (res?.suggestions || []).slice(0, 8);
+    rc.ed.ac = items.length ? { items, on: 0, ...this._edAcPlace(c, items.length) } : null;
+    this._render();
+  }
+
+  /** The list's place in .src: under the cursor's line, kept inside what shows of the editor. */
+  _edAcPlace(c, n) {
+    const src = this._root.querySelector(".ed .src");
+    if (c.el.tagName !== "TEXTAREA") {
+      const p = c.el.codemirror?.coordsAtPos?.(c.at);
+      const box = src?.getBoundingClientRect();
+      if (!p || !box) return { left: 16, top: "12px" };
+      return { left: Math.max(0, Math.min(Math.round(p.left - box.left), box.width - 284)), top: `${Math.round(p.bottom - box.top + 4)}px` };
+    }
+    const probe = document.createElement("span");
+    probe.textContent = "0000000000";
+    probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
+    c.el.parentElement.appendChild(probe);
+    const ch = probe.getBoundingClientRect().width / 10 || 7.8;
+    probe.remove();
+    const ed = src.closest(".ed");
+    const room = ed.scrollLeft + ed.clientWidth - 44 - 284;
+    // under the line when the list fits there, else above it (the editor clips what sticks out)
+    const lines = c.text.split("\n").length, rows = Math.min(8, n) * 29.4 / 22.1;
+    const top = lines - c.line >= rows || c.line - 1 < rows ? `calc(12px + 1.7em * ${c.line})` : `calc(12px + 1.7em * ${c.line - 1} - ${Math.ceil(Math.min(8, n) * 29.4)}px)`;
+    return { left: Math.round(Math.max(0, Math.min(16 + c.col * ch, room))), top };
+  }
+
+  /** A suggestion taken: it replaces what was typed of it. */
+  _edPick(i) {
+    const rc = this._rc;
+    const a = rc?.ed?.ac;
+    const c = this._edCaret();
+    if (!a || !c || !a.items[i]) return;
+    const s = a.items[i].text;
+    const typeAt = c.before.match(/\btype:\s*([^,{}]*)$/);
+    const cut = s.startsWith("$") ? (c.before.match(/\$\w*$/) || [""])[0].length : typeAt ? typeAt[1].length : (c.before.match(/\w*$/) || [""])[0].length;
+    const from = c.at - cut;
+    rc.ed.ac = null;
+    rc.ed.quiet = true;
+    if (c.el.tagName === "TEXTAREA") {
+      c.el.value = c.text.slice(0, from) + s + c.text.slice(c.at);
+      c.el.focus();
+      c.el.setSelectionRange(from + s.length, from + s.length);
+      this._edInput(c.el.value);
+    } else {
+      c.el.codemirror.dispatch({ changes: { from, to: c.at, insert: s }, selection: { anchor: from + s.length } });
+      c.el.codemirror.focus();
+    }
+  }
+
+  /** ↑ ↓ move through the suggestions, Enter or Tab takes one, Escape closes them. */
+  _edKey(e) {
+    const a = this._rc?.ed?.ac;
+    if (!a || !e.composedPath?.().some((n) => n?.dataset?.redit !== undefined)) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") a.on = (a.on + (e.key === "ArrowDown" ? 1 : -1) + a.items.length) % a.items.length;
+    else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); e.stopPropagation(); this._edPick(a.on); return; }
+    else if (e.key === "Escape") this._rc.ed.ac = null;
+    else { if (/^(ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/.test(e.key)) { this._rc.ed.ac = null; this._render(); } return; }
+    e.preventDefault();
+    e.stopPropagation();
+    this._render();
   }
 
   // ---- Relations: what makes each light and fan run --------------------------------------------

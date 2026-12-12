@@ -586,3 +586,46 @@ def test_recipe_screen_talks_to_the_websocket():
                  'class="ihead"', 'class="irow', 'class="nb"', 'class="tpl"', 'class="legendline"', 'class="code"',
                  "/config/", 'op: "set"', 'op: "move"', 'op: "remove"', 'op: "add"', "chip ph", "navigator.clipboard"):
         assert here in js, here
+
+
+# --- 0.2 Task 22: the YAML editor on the File tab ---------------------------------------------
+
+DECLS_22 = [
+    ".ed{display:grid;grid-template-columns:44px minmax(0,1fr);background:var(--canvas);font:400 13px/1.7 'Roboto Mono',monospace;overflow-x:auto}",
+    ".ed .gut{padding:12px 0;text-align:right;color:var(--disabled);border-right:1px solid var(--line);user-select:none}",
+    ".ed .gut span{display:block;padding-right:10px}",
+    ".ed .gut span.e{color:var(--danger);font-weight:500}",
+    ".ed .src{padding:12px 16px;white-space:pre;color:var(--ink);position:relative}",
+    ".ed .src span.cl{display:block}",
+    ".ed .k{color:var(--c-when)}.ed .s{color:var(--accent-ink)}.ed .n{color:var(--c-fan)}.ed .c{color:var(--muted)}",
+    ".ed .bad{text-decoration:underline wavy var(--danger);text-underline-offset:3px}",
+    ".ac{position:absolute;left:236px;top:calc(12px + 1.7em * 8);z-index:5;min-width:280px;background:var(--raised);border:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.35);font:400 13px/1 Barlow}",
+    ".ac div{display:flex;justify-content:space-between;gap:16px;padding:8px 12px;color:var(--ink);white-space:nowrap}",
+    ".ac div.on{background:var(--wash);box-shadow:inset 3px 0 0 var(--accent)}",
+    ".ac small{color:var(--muted);font:400 12px/1 'Roboto Mono',monospace}",
+    ".errl{display:flex;gap:10px;align-items:baseline;padding:10px 20px;background:var(--danger-wash);font:400 13px/1.45 Barlow}",
+    ".errl b{color:var(--danger);font:600 12px/1 'Roboto Mono',monospace;white-space:nowrap}",
+]
+COPY_22 = [
+    "<span class=\"est\">— checked as you type; Save stays off while anything is wrong</span>",
+    "Completion offers what fits where the cursor is: setting kinds after <span class=\"mono\">type:</span>, your inputs after <span class=\"mono\">$</span>, step and block names, and entity ids from Home Assistant.",
+    "The page uses Home Assistant’s own code editor, so it looks and behaves like its YAML editor.",
+    "Did you mean <b style=\"font-family:Barlow\">",
+]
+
+
+def test_editor_declarations_and_copy():
+    js = PAGE.read_text()
+    for d in DECLS_22:
+        assert d in own_css(js), d
+    for c in COPY_22:
+        assert c in js, c
+
+
+def test_editor_checks_as_you_type_and_completes():
+    js = PAGE.read_text()
+    for here in ('type: "roomwise/recipe/check", recipe_id', 'type: "roomwise/recipe/complete", text',
+                 'customElements.get("ha-code-editor")', "window.loadCardHelpers?.()", 'mode="yaml"', "autocomplete-entities",
+                 'class="ed"', 'class="gut"', 'class="errl"', 'class="ac" role="listbox"', 'role="option"',
+                 "CHECK_AFTER_MS = 300", "ArrowDown", "ArrowUp", "Escape", "value-changed"):
+        assert here in js, here

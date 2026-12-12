@@ -349,6 +349,37 @@ def recipe_get(rid: str = "staircase") -> dict:
     }
 
 
+# The File tab's editor as the canvas draws it ("Recipe · File · editing"): line 8 has the problem,
+# the cursor is after `$to` on line 12.
+EDITOR_TEXT = """\
+recipe: staircase
+name: Staircase
+inputs:
+  bottom:     { type: motion sensor, label: Bottom of the stairs }
+  top:        { type: motion sensor, label: Top of the stairs }
+  top_max:    { type: metres, default: 1.5 }
+  lights:     { type: lights }
+  down_for:   { type: minuets, default: 3 }
+
+steps:
+  - when:
+      - { sensor: $top, within: $to }
+  - if: { period: [evening, night] }
+"""
+
+
+def editor() -> dict:
+    """recipe/check and recipe/complete for the drawn text, as websocket.py answers them."""
+    from custom_components.roomwise.recipes.fileformat import complete, parse
+
+    line = EDITOR_TEXT.split("\n")[11]
+    col = line.rindex("$to") + 3
+    return {"text": EDITOR_TEXT, "line": 12, "col": col,
+            "problems": [{"line": x.line, "text": x.text, "suggestion": x.suggestion, "severity": x.severity}
+                         for x in parse(EDITOR_TEXT, "staircase")[1]],
+            "suggestions": [{"text": x.text, "detail": x.detail} for x in complete(EDITOR_TEXT, 12, col)]}
+
+
 IMPORT_LINE = "34 automations in Home Assistant · 29 Roomwise can read · 3 already in Roomwise"
 
 
@@ -369,7 +400,7 @@ def main() -> None:
     act = {k: {"days": days(every, NOW, TZ, k == "all"), "foot": foot(every, k == "all")} for k in ("key", "all")}
     blob = json.dumps({"activity": act, "data": data, "no_problems": quiet["problems"], "details": details, "recipes": recipe_tiles(), "book": recipe_book(),
                        "stairs_update": STAIRS_UPDATE, "import_rows": IMPORT_ROWS, "import_line": IMPORT_LINE,
-                       "recipe_get": {rid: recipe_get(rid) for rid in ("staircase", "fan")},
+                       "recipe_get": {rid: recipe_get(rid) for rid in ("staircase", "fan")}, "editor": editor(),
                        "candidates": candidates(), "buttons": BUTTONS,
                        "house": {"house": HOUSE.to_dict(), "lights": {"light.kitchen_led": {"steps": [10, 50, 100]}}}},
                       ensure_ascii=False, indent=1, default=str)
@@ -400,6 +431,8 @@ FIXTURE_HASS = """(() => {
     "roomwise/recipe/get": (m) => F.recipe_get[m.recipe_id] || F.recipe_get.staircase,
     "roomwise/recipe/dump": (m) => { const r = F.recipe_get[m.recipe_id] || F.recipe_get.staircase; return { ...r, model: m.model }; },
     "roomwise/recipe/save": (m) => (m.confirm ? { ok: true } : { confirm: "Save Staircase? 1 automation uses it: Staircase lights. It gets the new setting at its default, 1.5 m, and keeps everything you set before.", count: 1, button: "Save and update 1 automation" }),
+    "roomwise/recipe/check": (m) => (m.text === F.editor.text ? { problems: F.editor.problems } : { problems: [] }),
+    "roomwise/recipe/complete": (m) => (/\\$\\w*$/.test(m.text.split("\\n")[m.line - 1].slice(0, m.col)) ? { suggestions: F.editor.suggestions } : { suggestions: [] }),
     "roomwise/recipe/new": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
     "roomwise/recipe/update": () => ({ ok: true }),
     "roomwise/import/list": (m) => ({ line: F.import_line, rows: m.show === "all" ? F.import_rows : F.import_rows.filter((r) => r.becomes !== "already") }),

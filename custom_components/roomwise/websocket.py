@@ -821,8 +821,13 @@ def ws_recipe_dump(hass, connection, msg, co) -> None:
 
 @_command({"type": "recipe/check", vol.Required("recipe_id"): str, vol.Required("text"): str}, is_async=False)
 def ws_recipe_check(hass, connection, msg, co) -> None:
-    """The text's problems as the editor shows them (nothing is saved)."""
-    connection.send_result(msg["id"], {"problems": [_problem(p) for p in parse(msg["text"], msg["recipe_id"])[1]]})
+    """The text's problems as the editor shows them (nothing is saved); when the text reads, what the
+    other tabs draw from it (`_tabs`), so an edit on the File tab shows on Settings, Steps and Words."""
+    r, problems = parse(msg["text"], msg["recipe_id"])
+    out = {"problems": [_problem(p) for p in problems]}
+    if r is not None:
+        out.update(_tabs(hass, co, msg["recipe_id"], r))
+    connection.send_result(msg["id"], out)
 
 
 @_command({"type": "recipe/complete", vol.Required("text"): str, vol.Required("line"): int,

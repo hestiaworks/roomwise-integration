@@ -10641,6 +10641,59 @@ window.RW_FIXTURE = {
    "update": null
   }
  },
+ "editor": {
+  "text": "recipe: staircase\nname: Staircase\ninputs:\n  bottom:     { type: motion sensor, label: Bottom of the stairs }\n  top:        { type: motion sensor, label: Top of the stairs }\n  top_max:    { type: metres, default: 1.5 }\n  lights:     { type: lights }\n  down_for:   { type: minuets, default: 3 }\n\nsteps:\n  - when:\n      - { sensor: $top, within: $to }\n  - if: { period: [evening, night] }\n",
+  "line": 12,
+  "col": 35,
+  "problems": [
+   {
+    "line": 8,
+    "text": "“minuets” isn’t a kind of setting. Did you mean minutes? Kinds: seconds, minutes, metres, percent, lights, motion sensor, …",
+    "suggestion": "minutes",
+    "severity": "error"
+   },
+   {
+    "line": 11,
+    "text": "This step needs an id: — a name no other step has.",
+    "suggestion": null,
+    "severity": "error"
+   },
+   {
+    "line": 12,
+    "text": "There’s no setting “to”. Did you mean top?",
+    "suggestion": "top",
+    "severity": "error"
+   },
+   {
+    "line": 13,
+    "text": "This step needs an id: — a name no other step has.",
+    "suggestion": null,
+    "severity": "error"
+   }
+  ],
+  "suggestions": [
+   {
+    "text": "$top_max",
+    "detail": "metres · 1.5"
+   },
+   {
+    "text": "$top",
+    "detail": "motion sensor"
+   },
+   {
+    "text": "$bottom",
+    "detail": "motion sensor"
+   },
+   {
+    "text": "$lights",
+    "detail": "lights"
+   },
+   {
+    "text": "$down_for",
+    "detail": "minuets · 3"
+   }
+  ]
+ },
  "candidates": {
   "light": {
    "entities": [
@@ -11728,6 +11781,8 @@ window.RW_FIXTURE = {
     "roomwise/recipe/get": (m) => F.recipe_get[m.recipe_id] || F.recipe_get.staircase,
     "roomwise/recipe/dump": (m) => { const r = F.recipe_get[m.recipe_id] || F.recipe_get.staircase; return { ...r, model: m.model }; },
     "roomwise/recipe/save": (m) => (m.confirm ? { ok: true } : { confirm: "Save Staircase? 1 automation uses it: Staircase lights. It gets the new setting at its default, 1.5 m, and keeps everything you set before.", count: 1, button: "Save and update 1 automation" }),
+    "roomwise/recipe/check": (m) => (m.text === F.editor.text ? { problems: F.editor.problems } : { problems: [] }),
+    "roomwise/recipe/complete": (m) => (/\$\w*$/.test(m.text.split("\n")[m.line - 1].slice(0, m.col)) ? { suggestions: F.editor.suggestions } : { suggestions: [] }),
     "roomwise/recipe/new": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
     "roomwise/recipe/update": () => ({ ok: true }),
     "roomwise/import/list": (m) => ({ line: F.import_line, rows: m.show === "all" ? F.import_rows : F.import_rows.filter((r) => r.becomes !== "already") }),

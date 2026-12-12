@@ -11,7 +11,8 @@
  *             "Bath fan · Steps", "Staircase · Now", "Staircase · Settings", "Staircase · Steps",
  *             "Staircase · Trips", "Staircase switch · Settings", "Toilet fan · Now",
  *             "Toilet fan · Settings", "Gentle curtains · Settings", "Activity",
- *             "Activity · why open", "Settings"; 0.2: "Automations · Import from Home Assistant", "Recipes"
+ *             "Activity · why open", "Settings"; 0.2: "Automations · Import from Home Assistant", "Recipes",
+ *             "Recipe · Settings" | "Steps" | "Words" | "File", "Recipe · File · editing"
  * --problems  One | None
  * --confirm   "Switching on Pantry light": the moving-over question under the Pantry light row
  * --expanded  an automation's name ("Bath fan"), opened in place on Automations
@@ -47,7 +48,7 @@ const TOP = { "Now": "#now", "Automations": "#automations", "Automations · runn
   // 0.2 (Roomwise 0.2.dc.html)
   "Automations · Import from Home Assistant": "#import", "Recipes": "#recipes",
   "Recipe · Settings": "#r/staircase/settings", "Recipe · Steps": "#r/staircase/steps", "Recipe · Words": "#r/staircase/words",
-  "Recipe · File": "#r/staircase/file" };
+  "Recipe · File": "#r/staircase/file", "Recipe · File · editing": "#r/staircase/file" };
 const [who, part] = screen.includes(" · ") && WHO[screen.split(" · ")[0]] ? screen.split(" · ") : [null, null];
 const hash = who ? `#a/${WHO[who]}${part === "Now" ? "" : "/" + part.toLowerCase()}` : TOP[screen];
 if (!hash) { console.error(`unknown screen ${screen}`); process.exit(2); }
@@ -74,6 +75,7 @@ setTimeout(()=>{
   Object.assign(el._s, ${JSON.stringify(state)});
   ${expanded ? `el._s.open=card(${JSON.stringify(expanded)})?.id ?? null;` : ""}
   ${confirm ? `const c=card(${JSON.stringify(confirm.replace(/^Switching on /, ""))}); if (c) el._s.ask={id:c.id,mode:"on"};` : ""}
+  ${screen === "Recipe · File · editing" ? "const E=window.RW_FIXTURE.editor; el._edOpen(E.text, { line: E.line, col: E.col });" : ""}
   ${opt("js", "")} ; el._render();
 }, 400);</script>`;
 const browser = await webkit.launch();
