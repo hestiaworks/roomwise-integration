@@ -810,3 +810,34 @@ def test_blocks_screen_reuses_the_recipes_markup():
     for here in ('class="lib"', 'class="acts"', 'class="rwadd"', 'class="quiet-line"', 'class="replaces"', "kw br"):
         assert here in body, here
     assert "_removeRow(" in js
+
+
+# --- 0.3 Task 15: the block screen --------------------------------------------------------------
+
+COPY_BLOCK = [
+    "Your <b>", "</b> block, added from the Library", "</b> block", "All blocks", "Used by ", "When the Library’s ",
+    " improves, you’ll see what changed and decide whether to take it.", "Gives", "— the outcomes a recipe can branch on",
+    "+ Add an outcome", "Remembers", "— kept through restarts", "Starts as", "+ Add", "start", "after", "goes to", "gives",
+    "+ Add a state", "Edit in the file", "The block as a file", "— the same block as the other tabs; edit either",
+    "Edit the file in any editor; Roomwise reads it again when it changes and shows a Problem if a line doesn’t fit.",
+    "Blocks",
+]
+
+
+def test_block_screen_copy():
+    js = PAGE.read_text()
+    for c in COPY_BLOCK:
+        assert c in js, c
+
+
+def test_block_screen_talks_to_the_websocket_and_shares_the_recipe_code():
+    js = PAGE.read_text()
+    for here in ('type: "roomwise/block/save", block_id: rid, text, confirm', 'type: "roomwise/block/check", block_id: rc.rid, text',
+                 '"roomwise/block/complete"', 'type: "roomwise/block/get", block_id', "_blockSettings()", "_blockSteps()",
+                 "_blockStates()", "_saveConfirm(rc)", 'class="irow', 'class="ihead"', 'class="rwr', 'class="kw br"',
+                 "textInsert", "_rcOp({ op: \"add\", at: \"\", row: { kind: \"block\", block:"):
+        assert here in js, here
+    for fn in ("_recipeScreen", "_blockScreen"):
+        assert f"  {fn}() {{" in js
+    # one editor, one save bar, one confirm row: nothing is copied for blocks
+    assert js.count("  _recipeEditor() {") == 1 and js.count("  _recipeSaveBar() {") == 1
