@@ -673,6 +673,34 @@ async def test_recipe_get_check_complete(hass, rw_stairs, hass_ws_client):
     assert missing["error"]["code"] == "not_found"
 
 
+async def test_recipe_get_gives_the_tabs_their_model(hass, rw_stairs, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = (await ask(ws, {"type": "roomwise/recipe/get", "recipe_id": "staircase"}))["result"]
+    assert r["model"]["inputs"][0]["key"] == "bottom" and r["model"]["steps"][0]["id"] == "stairs.when"
+    assert r["labels"]["down_lights"] == "Going down · Lights"
+    block = next(s for s in r["steps"] if s["kw"] == "BLOCK")
+    assert {"text": "The other sensor within", "cls": "chip ph"}.items() <= next(
+        p for p in block["parts"] if p["cls"] == "chip ph").items()
+    assert r["preview_of"] == STAIRS.name and any(p["cls"].startswith("chip") for p in r["preview"])
+
+
+async def test_recipe_dump_writes_the_model_as_the_file_tab_shows_it(hass, rw_stairs, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    got = (await ask(ws, {"type": "roomwise/recipe/get", "recipe_id": "staircase"}))["result"]
+    m = got["model"]
+    m["inputs"].append({"key": "extra_s", "kind": "seconds", "default": 5, "label": "Extra", "section": "stairs"})
+    r = (await ask(ws, {"type": "roomwise/recipe/dump", "recipe_id": "staircase", "model": m}))["result"]
+    assert "  extra_s:" in r["text"] and r["problems"] == [] and r["model"]["inputs"][-1]["key"] == "extra_s"
+    assert r["steps"] and r["sections"][1]["inputs"][-1] == "extra_s"
+    # a Steps-tab edit, then the text checked: a setting that isn't one is a problem, not an error
+    r = (await ask(ws, {"type": "roomwise/recipe/dump", "recipe_id": "staircase", "model": m,
+                        "op": {"op": "set", "row_id": "stairs.direction", "path": "settings/window_s", "value": "$nope"}}))["result"]
+    assert r["problems"] and r["model"]["steps"][3]["with"]["window_s"] == "$nope" and "steps" not in r
+    r = (await ask(ws, {"type": "roomwise/recipe/dump", "recipe_id": "staircase", "model": m,
+                        "op": {"op": "remove", "row_id": "nope"}}))["result"]
+    assert r == {"errors": {"op": "That step isn’t in the recipe any more."}}
+
+
 async def test_recipe_add_and_new(hass, rw_stairs, hass_ws_client):
     ws = await hass_ws_client(hass)
     assert (await ask(ws, {"type": "roomwise/recipe/add", "recipe_id": "fan"}))["result"] == {"id": "fan"}

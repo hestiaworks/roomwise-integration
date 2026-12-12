@@ -55,8 +55,8 @@ from .model import Automation, Replaced, row_from_dict, row_to_dict, validate_ro
 from .recipe_book import FOLDER
 from .recipes import kinds_buttons, words
 from .recipes.compile import template_rows
-from .recipes import apply
-from .recipes.fileformat import Input, complete, form_sections, parse
+from .recipes import apply, edit
+from .recipes.fileformat import Input, complete, dump, form_sections, parse
 from .recipes.kinds import KINDS
 from .tariff_zones import Tariff
 
@@ -746,10 +746,36 @@ def ws_recipes(hass, connection, msg, co) -> None:
                                        "tiles": [_tile(r) for r in recipes.RECIPES.values()]})
 
 
+def _tabs(hass, co, rid: str, r) -> dict:
+    """What the recipe's Settings, Steps and Words tabs draw for a file that reads: the form's
+    sections and inputs, the model they edit, the steps in words with blanks, each input's chip
+    name, the words, and `does` as the first automation made from it would say it (`preview_of`)."""
+    a = next((x for x in co.config.automations.values() if x.recipe is not None and x.recipe.id == rid), None)
+    preview: list[dict] = []
+    if a is not None:
+        names = {s.entity_id: s.name for s in hass.states.async_all()}
+        try:
+            preview = [{"text": p.text, "cls": p.cls} for p in words.does(r, recipes.effective_form(a, co.config.house), names)]
+        except Exception:  # noqa: BLE001 - words that can't be said yet leave the preview empty
+            preview = []
+    return {
+        "sections": [{"key": sec.key, "title": sec.title, "sub": sec.sub, "inputs": [i.key for i in inputs]}
+                     for sec, inputs in form_sections(r)],
+        "inputs": [{**asdict(i), "options": list(i.options)} for i in r.inputs],
+        "template_steps": [row_to_dict(x) for x in template_rows(r)],
+        "steps": edit.worded_steps(r),
+        "labels": edit.labels(r),
+        "model": edit.model_of(r),
+        "words": dict(r.words),
+        "preview": preview,
+        "preview_of": a.name if a is not None else None,
+    }
+
+
 @_command({"type": "recipe/get", vol.Required("recipe_id"): str}, is_async=False)
 def ws_recipe_get(hass, connection, msg, co) -> None:
     """One of My recipes: its file and text (as it is on disk, a broken one too), its problems,
-    the form's sections and inputs, its steps with blanks, its words, who uses it, its update."""
+    who uses it, its update; and, when the file reads, what its tabs draw (`_tabs`)."""
     book, rid = co.book, msg["recipe_id"]
     if rid not in book.mine and rid not in book.texts:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"There is no recipe {rid}")
@@ -760,14 +786,37 @@ def ws_recipe_get(hass, connection, msg, co) -> None:
         "file": str(Path(*FOLDER) / f"{rid}.yaml"),
         "text": book.texts.get(rid) or (r.text if r else ""),
         "problems": [_problem(p) for p in book.problems.get(rid, ())],
-        "sections": [{"key": sec.key, "title": sec.title, "sub": sec.sub, "inputs": [i.key for i in inputs]}
-                     for sec, inputs in form_sections(r)] if r else [],
-        "inputs": [{**asdict(i), "options": list(i.options)} for i in r.inputs] if r else [],
-        "template_steps": [row_to_dict(x) for x in template_rows(r)] if r else [],
-        "words": dict(r.words) if r else {},
+        "sections": [], "inputs": [], "template_steps": [], "words": {},
+        **(_tabs(hass, co, rid, r) if r else {}),
         "used_by": _used_by(co, rid),
         "update": {**asdict(update), "changes": list(update.changes), "lost": list(update.lost)} if update else None,
     })
+
+
+@_command({"type": "recipe/dump", vol.Required("recipe_id"): str, vol.Required("model"): dict,
+           vol.Optional("op"): dict}, is_async=False)
+def ws_recipe_dump(hass, connection, msg, co) -> None:
+    """The Settings, Steps and Words tabs' model (after `op`, a Steps-tab edit) written as the file:
+    `{text, model, problems}`, and what the tabs draw (`_tabs`) when the text reads. Nothing is
+    saved; Save sends `text` to `recipe/save`."""
+    rid, m = msg["recipe_id"], msg["model"]
+    if "op" in msg:
+        try:
+            m = edit.apply_op(m, msg["op"])
+        except (KeyError, IndexError, ValueError, TypeError):
+            connection.send_result(msg["id"], {"errors": {"op": "That step isn’t in the recipe any more."}})
+            return
+    try:
+        text = dump(edit.file_of(m, rid))
+    except (KeyError, IndexError, ValueError, TypeError) as err:
+        connection.send_result(msg["id"], {"errors": {"model": f"The recipe can’t be written: {err}"}})
+        return
+    r, problems = parse(text, rid)
+    out = {"text": text, "model": m, "problems": [_problem(p) for p in problems]}
+    if r is not None:
+        out.update(_tabs(hass, co, rid, r))
+        out["model"] = m
+    connection.send_result(msg["id"], out)
 
 
 @_command({"type": "recipe/check", vol.Required("recipe_id"): str, vol.Required("text"): str}, is_async=False)
@@ -1040,7 +1089,7 @@ def ws_listen(hass, connection, msg, co) -> None:
 
 COMMANDS = (ws_subscribe, ws_get, ws_save, ws_quick, ws_create, ws_enable, ws_disable, ws_steps_view, ws_edit_steps,
             ws_delete, ws_house_get, ws_house_save, ws_light_save, ws_recipes, ws_activity, ws_trips, ws_candidates,
-            ws_buttons, ws_listen, ws_recipe_get, ws_recipe_check, ws_recipe_complete, ws_recipe_add, ws_recipe_new,
+            ws_buttons, ws_listen, ws_recipe_get, ws_recipe_dump, ws_recipe_check, ws_recipe_complete, ws_recipe_add, ws_recipe_new,
             ws_recipe_save, ws_recipe_update, ws_make_setting, ws_helper_rename, ws_made, ws_unused,
             ws_tariff_get, ws_tariff_save, ws_tariff_enable, ws_tariff_disable, ws_engine_get, ws_engine_save,
             ws_import_list, ws_import_run)

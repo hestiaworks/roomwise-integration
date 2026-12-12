@@ -8270,6 +8270,1327 @@ window.RW_FIXTURE = {
  "import_line": "34 automations in Home Assistant · 29 Roomwise can read · 3 already in Roomwise",
  "recipe_get": {
   "staircase": {
+   "file": "roomwise/recipes/staircase.yaml",
+   "text": "recipe: staircase\nname: Staircase\nversion: 2\nfrom: {recipe: staircase, version: 2}\nsections:\n  sensors: {title: Sensors, sub: the order they see you in is the direction}\n  stairs:  {title: The stairs, sub: \"evening and night, both directions\"}\n  down:    {title: Going down, sub: also a light on the 1st floor}\ninputs:\n  bottom:           {type: motion sensor, label: Bottom of the stairs, section: sensors}\n  top:              {type: motion sensor, label: Top of the stairs, section: sensors}\n  bottom_distance:  {type: sensor, label: Bottom sensor’s distance, optional: true, section: sensors}\n  max_m:            {type: metres, default: 2.6, label: Bottom sensor counts within, section: sensors,\n                     help: \"Farther is someone walking past on the 1st floor. 0 m: any distance.\"}\n  top_distance:     {type: sensor, label: Top sensor distance, optional: true, section: sensors}\n  top_max_m:        {type: metres, default: 1.5, label: Top sensor counts within, section: sensors,\n                     help: \"Farther is someone walking past upstairs, not going down.\"}\n  window_s:         {type: seconds, default: 30, least: 1, label: The other sensor within, section: sensors}\n  lights:           {type: lights, default: [], label: Lights, section: stairs}\n  evening_pct:      {type: percent, default: house.brightness.evening, label: Evening · night, pair: night_pct, section: stairs}\n  night_pct:        {type: percent, default: house.brightness.night, section: stairs}\n  off_after_s:      {type: seconds, default: 10, label: Off after you’ve left, section: stairs}\n  one_end_s:        {type: seconds, default: 20, label: \"Only one end saw someone: off after\", section: stairs}\n  down_lights:      {type: lights, default: [], label: Lights, optional: true, section: down,\n                     help: \"Not picked. The stairs work without it: going down just lights the stairs.\"}\n  down_evening_pct: {type: percent, default: 60, label: Evening · night, pair: down_night_pct, section: down}\n  down_night_pct:   {type: percent, default: 40, section: down}\n  down_for_s:       {type: seconds, default: 180, label: On for, section: down}\n  keep_on_while:    {type: sensor, label: Longer while someone is seen by, help: \"Or nobody: just the minutes.\",\n                     optional: true, section: down}\nsteps:\n  # each sensor counts only within its distance (0 m: any distance), going up and going down\n  - id: stairs.when\n    when:\n      - {sensor: $bottom, to: \"on\", from: \"off\", within: $max_m, distance: $bottom_distance, only_if: $bottom}\n      - {sensor: $top, to: \"on\", from: \"off\", within: $top_max_m, distance: $top_distance, only_if: $top}\n  - {id: stairs.if, if: {period: [evening, night]}}\n  - {id: stairs.then, then: {light_on: $lights, brightness: {evening: $evening_pct, night: $night_pct}}, holds: true}\n  - id: stairs.direction\n    block: direction\n    with: {a: $bottom, b: $top, a_distance: $bottom_distance, a_max_m: $max_m, b_distance: $top_distance,\n           b_max_m: $top_max_m, window_s: $window_s}\n    words_for: [evening, night]\n    branches:\n      up:\n        - {id: stairs.up, then: {light_off: $lights, after: $off_after_s}, holds: true}\n      down:\n        - {id: stairs.down, then: {light_on: $down_lights, brightness: {evening: $down_evening_pct, night: $down_night_pct},\n           for: $down_for_s, keep_on_while: $keep_on_while}, holds: true, only_if: $down_lights}\n        - {id: stairs.down_stairs, then: {light_off: $lights, after: $off_after_s}, holds: true}\n      one_end:\n        - {id: stairs.one_end, then: {light_off: $lights, after: $one_end_s}, holds: true}\nwords:\n  does: \"Evening and night: {bottom|say:bottom|chip:sn} or {top|say:top|chip:sn} sensor sees someone → {lights|chips:lt} on[ · going down also {down_lights|chips:lt} for {down_for_s|minutes|chip:num}]\"\n  line: \"Evening and night: stairs + handrail on[ · going down also *{down_lights|names}* for *{down_for_s|minutes}*]\"\n  tile: \"Evening and night: {bottom|ph:bottom sensor} or {top|ph:top sensor} → {lights|ph:stair lights} on · going down also {down_lights|ph:a light below} for {down_for_s|minutes|chip:num}\"\n  # the trips' \"what it did\" and the Activity line, as the canvas words each: going up \"Night, so …\",\n  # going down \"It’s night, so …\"\n  outcomes:\n    up:\n      did: \"Stairs {pct@period} %\"\n      say:\n        so: \"{Period}, so the stairs and handrail went to {pct@period} % and off {off_after_s|minutes} after.\"\n        light: [\"Stairs {pct@period} %\", \"off {off_after_s|minutes} after\"]\n    down:\n      did: \"Stairs {pct@period} %[, {down_lights} {down_pct@period} % for {down_for_s|minutes}]\"\n      say:\n        so: \"It’s {period}, so the stairs and handrail went to {pct@period} %[ and the {down_lights} to {down_pct@period} % for {down_for_s|minutes}[, longer while {keep_on_while} sees someone].| and off {off_after_s|minutes} after.]\"\n        light: [\"[{down_lights} {down_pct@period} %|Stairs {pct@period} %]\",\n                \"[for {down_for_s|minutes}{down_lights|hide}|off {off_after_s|minutes} after]\"]\n    one_end:\n      did: \"One end only · stairs lit {one_end_s|minutes}\"\n      say:\n        so: \"It’s {period}, so the stairs go off {one_end_s|minutes} later.\"\n        light: [\"Stairs {pct@period} %\", \"off {one_end_s|minutes} after\"]\n",
+   "problems": [],
+   "sections": [
+    {
+     "key": "sensors",
+     "title": "Sensors",
+     "sub": "the order they see you in is the direction",
+     "inputs": [
+      "bottom",
+      "top",
+      "bottom_distance",
+      "max_m",
+      "top_distance",
+      "top_max_m",
+      "window_s"
+     ]
+    },
+    {
+     "key": "stairs",
+     "title": "The stairs",
+     "sub": "evening and night, both directions",
+     "inputs": [
+      "lights",
+      "evening_pct",
+      "night_pct",
+      "off_after_s",
+      "one_end_s"
+     ]
+    },
+    {
+     "key": "down",
+     "title": "Going down",
+     "sub": "also a light on the 1st floor",
+     "inputs": [
+      "down_lights",
+      "down_evening_pct",
+      "down_night_pct",
+      "down_for_s",
+      "keep_on_while"
+     ]
+    }
+   ],
+   "inputs": [
+    {
+     "key": "bottom",
+     "kind": "motion sensor",
+     "default": null,
+     "label": "Bottom of the stairs",
+     "help": "",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "top",
+     "kind": "motion sensor",
+     "default": null,
+     "label": "Top of the stairs",
+     "help": "",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "bottom_distance",
+     "kind": "sensor",
+     "default": null,
+     "label": "Bottom sensor’s distance",
+     "help": "",
+     "section": "sensors",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "max_m",
+     "kind": "metres",
+     "default": 2.6,
+     "label": "Bottom sensor counts within",
+     "help": "Farther is someone walking past on the 1st floor. 0 m: any distance.",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "top_distance",
+     "kind": "sensor",
+     "default": null,
+     "label": "Top sensor distance",
+     "help": "",
+     "section": "sensors",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "top_max_m",
+     "kind": "metres",
+     "default": 1.5,
+     "label": "Top sensor counts within",
+     "help": "Farther is someone walking past upstairs, not going down.",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "window_s",
+     "kind": "seconds",
+     "default": 30,
+     "label": "The other sensor within",
+     "help": "",
+     "section": "sensors",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": 1,
+     "options": []
+    },
+    {
+     "key": "lights",
+     "kind": "lights",
+     "default": [],
+     "label": "Lights",
+     "help": "",
+     "section": "stairs",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "evening_pct",
+     "kind": "percent",
+     "default": "house.brightness.evening",
+     "label": "Evening · night",
+     "help": "",
+     "section": "stairs",
+     "optional": false,
+     "placeholder": null,
+     "pair": "night_pct",
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "night_pct",
+     "kind": "percent",
+     "default": "house.brightness.night",
+     "label": "",
+     "help": "",
+     "section": "stairs",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "off_after_s",
+     "kind": "seconds",
+     "default": 10,
+     "label": "Off after you’ve left",
+     "help": "",
+     "section": "stairs",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "one_end_s",
+     "kind": "seconds",
+     "default": 20,
+     "label": "Only one end saw someone: off after",
+     "help": "",
+     "section": "stairs",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "down_lights",
+     "kind": "lights",
+     "default": [],
+     "label": "Lights",
+     "help": "Not picked. The stairs work without it: going down just lights the stairs.",
+     "section": "down",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "down_evening_pct",
+     "kind": "percent",
+     "default": 60,
+     "label": "Evening · night",
+     "help": "",
+     "section": "down",
+     "optional": false,
+     "placeholder": null,
+     "pair": "down_night_pct",
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "down_night_pct",
+     "kind": "percent",
+     "default": 40,
+     "label": "",
+     "help": "",
+     "section": "down",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "down_for_s",
+     "kind": "seconds",
+     "default": 180,
+     "label": "On for",
+     "help": "",
+     "section": "down",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "keep_on_while",
+     "kind": "sensor",
+     "default": null,
+     "label": "Longer while someone is seen by",
+     "help": "Or nobody: just the minutes.",
+     "section": "down",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    }
+   ],
+   "template_steps": [
+    {
+     "id": "stairs.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "state",
+       "entity": "$bottom",
+       "to": "on",
+       "from": "off",
+       "within_m": "$max_m",
+       "distance": "$bottom_distance"
+      },
+      {
+       "kind": "state",
+       "entity": "$top",
+       "to": "on",
+       "from": "off",
+       "within_m": "$top_max_m",
+       "distance": "$top_distance"
+      }
+     ]
+    },
+    {
+     "id": "stairs.if",
+     "kind": "if",
+     "condition": {
+      "kind": "period",
+      "periods": [
+       "evening",
+       "night"
+      ]
+     }
+    },
+    {
+     "id": "stairs.then",
+     "kind": "then",
+     "action": {
+      "kind": "light_on",
+      "targets": [
+       "$lights"
+      ],
+      "brightness": {
+       "evening": "$evening_pct",
+       "night": "$night_pct"
+      }
+     },
+     "settings": {
+      "holds": true
+     }
+    },
+    {
+     "id": "stairs.direction",
+     "kind": "block",
+     "block": "direction",
+     "settings": {
+      "a": "$bottom",
+      "b": "$top",
+      "a_distance": "$bottom_distance",
+      "a_max_m": "$max_m",
+      "b_distance": "$top_distance",
+      "b_max_m": "$top_max_m",
+      "window_s": "$window_s"
+     },
+     "branches": {
+      "up": [
+       {
+        "id": "stairs.up",
+        "kind": "then",
+        "action": {
+         "kind": "light_off",
+         "targets": [
+          "$lights"
+         ],
+         "after_s": "$off_after_s"
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ],
+      "down": [
+       {
+        "id": "stairs.down",
+        "kind": "then",
+        "action": {
+         "kind": "light_on",
+         "targets": [
+          "$down_lights"
+         ],
+         "brightness": {
+          "evening": "$down_evening_pct",
+          "night": "$down_night_pct"
+         },
+         "for_s": "$down_for_s",
+         "keep_on_while": "$keep_on_while"
+        },
+        "settings": {
+         "holds": true
+        }
+       },
+       {
+        "id": "stairs.down_stairs",
+        "kind": "then",
+        "action": {
+         "kind": "light_off",
+         "targets": [
+          "$lights"
+         ],
+         "after_s": "$off_after_s"
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ],
+      "one_end": [
+       {
+        "id": "stairs.one_end",
+        "kind": "then",
+        "action": {
+         "kind": "light_off",
+         "targets": [
+          "$lights"
+         ],
+         "after_s": "$one_end_s"
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "steps": [
+    {
+     "kw": "WHEN",
+     "kw_cls": "kw when",
+     "parts": [
+      {
+       "text": "Bottom of the stairs",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.when",
+        "path": "triggers/0/entity",
+        "kind": "entity",
+        "role": "sensor",
+        "blank": "bottom"
+       }
+      },
+      {
+       "text": "sees someone within",
+       "cls": "w"
+      },
+      {
+       "text": "Bottom sensor counts within",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.when",
+        "path": "triggers/0/within_m",
+        "kind": "number",
+        "unit": "m",
+        "scale": 1,
+        "int": false,
+        "min": 0,
+        "max": null,
+        "blank": "max_m"
+       }
+      },
+      {
+       "text": "· or",
+       "cls": "w"
+      },
+      {
+       "text": "Top of the stairs",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.when",
+        "path": "triggers/1/entity",
+        "kind": "entity",
+        "role": "sensor",
+        "blank": "top"
+       }
+      },
+      {
+       "text": "sees someone within",
+       "cls": "w"
+      },
+      {
+       "text": "Top sensor counts within",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.when",
+        "path": "triggers/1/within_m",
+        "kind": "number",
+        "unit": "m",
+        "scale": 1,
+        "int": false,
+        "min": 0,
+        "max": null,
+        "blank": "top_max_m"
+       }
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "stairs.when"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "IF",
+     "kw_cls": "kw if",
+     "parts": [
+      {
+       "text": "it is",
+       "cls": "w"
+      },
+      {
+       "text": "evening",
+       "cls": "chip",
+       "edit": {
+        "id": "stairs.if",
+        "path": "condition/periods",
+        "kind": "periods"
+       }
+      },
+      {
+       "text": "or",
+       "cls": "w"
+      },
+      {
+       "text": "night",
+       "cls": "chip",
+       "edit": {
+        "id": "stairs.if",
+        "path": "condition/periods",
+        "kind": "periods"
+       }
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "stairs.if"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "THEN",
+     "kw_cls": "kw then",
+     "parts": [
+      {
+       "text": "Lights",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.then",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light",
+        "blank": "lights"
+       }
+      },
+      {
+       "text": "on at",
+       "cls": "w"
+      },
+      {
+       "text": "Evening · night",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.then",
+        "path": "action/brightness/evening",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 1,
+        "max": 100,
+        "blank": "evening_pct"
+       }
+      },
+      {
+       "text": "evening,",
+       "cls": "w"
+      },
+      {
+       "text": "Night pct",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.then",
+        "path": "action/brightness/night",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 1,
+        "max": 100,
+        "blank": "night_pct"
+       }
+      },
+      {
+       "text": "night",
+       "cls": "w"
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "stairs.then"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "BLOCK",
+     "kw_cls": "kw blk",
+     "parts": [
+      {
+       "text": "Direction",
+       "cls": ""
+      },
+      {
+       "text": "— bottom then top within",
+       "cls": "w"
+      },
+      {
+       "text": "The other sensor within",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.direction",
+        "path": "settings/window_s",
+        "kind": "number",
+        "unit": "s",
+        "scale": 1,
+        "blank": "window_s"
+       }
+      },
+      {
+       "text": "is up, the other way down",
+       "cls": "w"
+      }
+     ],
+     "note": "Remembers which end saw someone first, through a restart. Every trip shows in Trips.",
+     "ind": false,
+     "ids": [
+      "stairs.direction"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "up",
+     "kw_cls": "kw br",
+     "parts": [
+      {
+       "text": "then",
+       "cls": "w"
+      },
+      {
+       "text": "Lights",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.up",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light",
+        "blank": "lights"
+       }
+      },
+      {
+       "text": "off",
+       "cls": "w"
+      },
+      {
+       "text": "after",
+       "cls": "w"
+      },
+      {
+       "text": "Off after you’ve left",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.up",
+        "path": "action/after_s",
+        "kind": "number",
+        "unit": "s",
+        "scale": 1,
+        "blank": "off_after_s"
+       }
+      }
+     ],
+     "note": "",
+     "ind": true,
+     "ids": [
+      "stairs.up"
+     ],
+     "at": "stairs.direction/up"
+    },
+    {
+     "kw": "down",
+     "kw_cls": "kw br",
+     "parts": [
+      {
+       "text": "then",
+       "cls": "w"
+      },
+      {
+       "text": "Going down · Lights",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.down",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light",
+        "blank": "down_lights"
+       }
+      },
+      {
+       "text": "on at",
+       "cls": "w"
+      },
+      {
+       "text": "Going down · Evening · night",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.down",
+        "path": "action/brightness/evening",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 1,
+        "max": 100,
+        "blank": "down_evening_pct"
+       }
+      },
+      {
+       "text": "Down night pct",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.down",
+        "path": "action/brightness/night",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 1,
+        "max": 100,
+        "blank": "down_night_pct"
+       }
+      },
+      {
+       "text": "for",
+       "cls": "w"
+      },
+      {
+       "text": "On for",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.down",
+        "path": "action/for_s",
+        "kind": "number",
+        "unit": "min",
+        "scale": 60,
+        "blank": "down_for_s"
+       }
+      },
+      {
+       "text": "· longer while",
+       "cls": "w"
+      },
+      {
+       "text": "Longer while someone is seen by",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.down",
+        "path": "action/keep_on_while",
+        "kind": "entity",
+        "role": "presence",
+        "blank": "keep_on_while"
+       }
+      },
+      {
+       "text": "sees someone · stairs off after",
+       "cls": "w"
+      },
+      {
+       "text": "Off after you’ve left",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.down_stairs",
+        "path": "action/after_s",
+        "kind": "number",
+        "unit": "s",
+        "scale": 1,
+        "blank": "off_after_s"
+       }
+      }
+     ],
+     "note": "",
+     "ind": true,
+     "ids": [
+      "stairs.down",
+      "stairs.down_stairs"
+     ],
+     "at": "stairs.direction/down"
+    },
+    {
+     "kw": "one end",
+     "kw_cls": "kw br",
+     "parts": [
+      {
+       "text": "then",
+       "cls": "w"
+      },
+      {
+       "text": "Lights",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.one_end",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light",
+        "blank": "lights"
+       }
+      },
+      {
+       "text": "off",
+       "cls": "w"
+      },
+      {
+       "text": "after",
+       "cls": "w"
+      },
+      {
+       "text": "Only one end saw someone: off after",
+       "cls": "chip ph",
+       "edit": {
+        "id": "stairs.one_end",
+        "path": "action/after_s",
+        "kind": "number",
+        "unit": "s",
+        "scale": 1,
+        "blank": "one_end_s"
+       }
+      }
+     ],
+     "note": "",
+     "ind": true,
+     "ids": [
+      "stairs.one_end"
+     ],
+     "at": "stairs.direction/one_end"
+    }
+   ],
+   "labels": {
+    "bottom": "Bottom of the stairs",
+    "top": "Top of the stairs",
+    "bottom_distance": "Bottom sensor’s distance",
+    "max_m": "Bottom sensor counts within",
+    "top_distance": "Top sensor distance",
+    "top_max_m": "Top sensor counts within",
+    "window_s": "The other sensor within",
+    "lights": "Lights",
+    "evening_pct": "Evening · night",
+    "night_pct": "Night pct",
+    "off_after_s": "Off after you’ve left",
+    "one_end_s": "Only one end saw someone: off after",
+    "down_lights": "Going down · Lights",
+    "down_evening_pct": "Going down · Evening · night",
+    "down_night_pct": "Down night pct",
+    "down_for_s": "On for",
+    "keep_on_while": "Longer while someone is seen by"
+   },
+   "model": {
+    "id": "staircase",
+    "name": "Staircase",
+    "version": 2,
+    "from": [
+     "staircase",
+     2
+    ],
+    "next_id": 1,
+    "sections": [
+     {
+      "key": "sensors",
+      "title": "Sensors",
+      "sub": "the order they see you in is the direction"
+     },
+     {
+      "key": "stairs",
+      "title": "The stairs",
+      "sub": "evening and night, both directions"
+     },
+     {
+      "key": "down",
+      "title": "Going down",
+      "sub": "also a light on the 1st floor"
+     }
+    ],
+    "inputs": [
+     {
+      "key": "bottom",
+      "kind": "motion sensor",
+      "default": null,
+      "label": "Bottom of the stairs",
+      "help": "",
+      "section": "sensors",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "top",
+      "kind": "motion sensor",
+      "default": null,
+      "label": "Top of the stairs",
+      "help": "",
+      "section": "sensors",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "bottom_distance",
+      "kind": "sensor",
+      "default": null,
+      "label": "Bottom sensor’s distance",
+      "help": "",
+      "section": "sensors",
+      "optional": true,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "max_m",
+      "kind": "metres",
+      "default": 2.6,
+      "label": "Bottom sensor counts within",
+      "help": "Farther is someone walking past on the 1st floor. 0 m: any distance.",
+      "section": "sensors",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "top_distance",
+      "kind": "sensor",
+      "default": null,
+      "label": "Top sensor distance",
+      "help": "",
+      "section": "sensors",
+      "optional": true,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "top_max_m",
+      "kind": "metres",
+      "default": 1.5,
+      "label": "Top sensor counts within",
+      "help": "Farther is someone walking past upstairs, not going down.",
+      "section": "sensors",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "window_s",
+      "kind": "seconds",
+      "default": 30,
+      "label": "The other sensor within",
+      "help": "",
+      "section": "sensors",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": 1,
+      "options": []
+     },
+     {
+      "key": "lights",
+      "kind": "lights",
+      "default": [],
+      "label": "Lights",
+      "help": "",
+      "section": "stairs",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "evening_pct",
+      "kind": "percent",
+      "default": "house.brightness.evening",
+      "label": "Evening · night",
+      "help": "",
+      "section": "stairs",
+      "optional": false,
+      "placeholder": null,
+      "pair": "night_pct",
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "night_pct",
+      "kind": "percent",
+      "default": "house.brightness.night",
+      "label": "",
+      "help": "",
+      "section": "stairs",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "off_after_s",
+      "kind": "seconds",
+      "default": 10,
+      "label": "Off after you’ve left",
+      "help": "",
+      "section": "stairs",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "one_end_s",
+      "kind": "seconds",
+      "default": 20,
+      "label": "Only one end saw someone: off after",
+      "help": "",
+      "section": "stairs",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "down_lights",
+      "kind": "lights",
+      "default": [],
+      "label": "Lights",
+      "help": "Not picked. The stairs work without it: going down just lights the stairs.",
+      "section": "down",
+      "optional": true,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "down_evening_pct",
+      "kind": "percent",
+      "default": 60,
+      "label": "Evening · night",
+      "help": "",
+      "section": "down",
+      "optional": false,
+      "placeholder": null,
+      "pair": "down_night_pct",
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "down_night_pct",
+      "kind": "percent",
+      "default": 40,
+      "label": "",
+      "help": "",
+      "section": "down",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "down_for_s",
+      "kind": "seconds",
+      "default": 180,
+      "label": "On for",
+      "help": "",
+      "section": "down",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "keep_on_while",
+      "kind": "sensor",
+      "default": null,
+      "label": "Longer while someone is seen by",
+      "help": "Or nobody: just the minutes.",
+      "section": "down",
+      "optional": true,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     }
+    ],
+    "steps": [
+     {
+      "id": "stairs.when",
+      "when": [
+       {
+        "sensor": "$bottom",
+        "to": "on",
+        "from": "off",
+        "within": "$max_m",
+        "distance": "$bottom_distance",
+        "only_if": "$bottom"
+       },
+       {
+        "sensor": "$top",
+        "to": "on",
+        "from": "off",
+        "within": "$top_max_m",
+        "distance": "$top_distance",
+        "only_if": "$top"
+       }
+      ]
+     },
+     {
+      "id": "stairs.if",
+      "if": {
+       "period": [
+        "evening",
+        "night"
+       ]
+      }
+     },
+     {
+      "id": "stairs.then",
+      "then": {
+       "light_on": "$lights",
+       "brightness": {
+        "evening": "$evening_pct",
+        "night": "$night_pct"
+       }
+      },
+      "holds": true
+     },
+     {
+      "id": "stairs.direction",
+      "block": "direction",
+      "with": {
+       "a": "$bottom",
+       "b": "$top",
+       "a_distance": "$bottom_distance",
+       "a_max_m": "$max_m",
+       "b_distance": "$top_distance",
+       "b_max_m": "$top_max_m",
+       "window_s": "$window_s"
+      },
+      "words_for": [
+       "evening",
+       "night"
+      ],
+      "branches": {
+       "up": [
+        {
+         "id": "stairs.up",
+         "then": {
+          "light_off": "$lights",
+          "after": "$off_after_s"
+         },
+         "holds": true
+        }
+       ],
+       "down": [
+        {
+         "id": "stairs.down",
+         "then": {
+          "light_on": "$down_lights",
+          "brightness": {
+           "evening": "$down_evening_pct",
+           "night": "$down_night_pct"
+          },
+          "for": "$down_for_s",
+          "keep_on_while": "$keep_on_while"
+         },
+         "holds": true,
+         "only_if": "$down_lights"
+        },
+        {
+         "id": "stairs.down_stairs",
+         "then": {
+          "light_off": "$lights",
+          "after": "$off_after_s"
+         },
+         "holds": true
+        }
+       ],
+       "one_end": [
+        {
+         "id": "stairs.one_end",
+         "then": {
+          "light_off": "$lights",
+          "after": "$one_end_s"
+         },
+         "holds": true
+        }
+       ]
+      }
+     }
+    ],
+    "makes": {},
+    "words": {
+     "does": "Evening and night: {bottom|say:bottom|chip:sn} or {top|say:top|chip:sn} sensor sees someone → {lights|chips:lt} on[ · going down also {down_lights|chips:lt} for {down_for_s|minutes|chip:num}]",
+     "line": "Evening and night: stairs + handrail on[ · going down also *{down_lights|names}* for *{down_for_s|minutes}*]",
+     "tile": "Evening and night: {bottom|ph:bottom sensor} or {top|ph:top sensor} → {lights|ph:stair lights} on · going down also {down_lights|ph:a light below} for {down_for_s|minutes|chip:num}",
+     "outcomes": {
+      "up": {
+       "did": "Stairs {pct@period} %",
+       "say": {
+        "so": "{Period}, so the stairs and handrail went to {pct@period} % and off {off_after_s|minutes} after.",
+        "light": [
+         "Stairs {pct@period} %",
+         "off {off_after_s|minutes} after"
+        ]
+       }
+      },
+      "down": {
+       "did": "Stairs {pct@period} %[, {down_lights} {down_pct@period} % for {down_for_s|minutes}]",
+       "say": {
+        "so": "It’s {period}, so the stairs and handrail went to {pct@period} %[ and the {down_lights} to {down_pct@period} % for {down_for_s|minutes}[, longer while {keep_on_while} sees someone].| and off {off_after_s|minutes} after.]",
+        "light": [
+         "[{down_lights} {down_pct@period} %|Stairs {pct@period} %]",
+         "[for {down_for_s|minutes}{down_lights|hide}|off {off_after_s|minutes} after]"
+        ]
+       }
+      },
+      "one_end": {
+       "did": "One end only · stairs lit {one_end_s|minutes}",
+       "say": {
+        "so": "It’s {period}, so the stairs go off {one_end_s|minutes} later.",
+        "light": [
+         "Stairs {pct@period} %",
+         "off {one_end_s|minutes} after"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "words": {
+    "does": "Evening and night: {bottom|say:bottom|chip:sn} or {top|say:top|chip:sn} sensor sees someone → {lights|chips:lt} on[ · going down also {down_lights|chips:lt} for {down_for_s|minutes|chip:num}]",
+    "line": "Evening and night: stairs + handrail on[ · going down also *{down_lights|names}* for *{down_for_s|minutes}*]",
+    "tile": "Evening and night: {bottom|ph:bottom sensor} or {top|ph:top sensor} → {lights|ph:stair lights} on · going down also {down_lights|ph:a light below} for {down_for_s|minutes|chip:num}",
+    "outcomes": {
+     "up": {
+      "did": "Stairs {pct@period} %",
+      "say": {
+       "so": "{Period}, so the stairs and handrail went to {pct@period} % and off {off_after_s|minutes} after.",
+       "light": [
+        "Stairs {pct@period} %",
+        "off {off_after_s|minutes} after"
+       ]
+      }
+     },
+     "down": {
+      "did": "Stairs {pct@period} %[, {down_lights} {down_pct@period} % for {down_for_s|minutes}]",
+      "say": {
+       "so": "It’s {period}, so the stairs and handrail went to {pct@period} %[ and the {down_lights} to {down_pct@period} % for {down_for_s|minutes}[, longer while {keep_on_while} sees someone].| and off {off_after_s|minutes} after.]",
+       "light": [
+        "[{down_lights} {down_pct@period} %|Stairs {pct@period} %]",
+        "[for {down_for_s|minutes}{down_lights|hide}|off {off_after_s|minutes} after]"
+       ]
+      }
+     },
+     "one_end": {
+      "did": "One end only · stairs lit {one_end_s|minutes}",
+      "say": {
+       "so": "It’s {period}, so the stairs go off {one_end_s|minutes} later.",
+       "light": [
+        "Stairs {pct@period} %",
+        "off {one_end_s|minutes} after"
+       ]
+      }
+     }
+    }
+   },
+   "preview": [
+    {
+     "text": "Evening and night:",
+     "cls": "w"
+    },
+    {
+     "text": "bottom",
+     "cls": "chip sn"
+    },
+    {
+     "text": "or",
+     "cls": "w"
+    },
+    {
+     "text": "top",
+     "cls": "chip sn"
+    },
+    {
+     "text": "sensor sees someone →",
+     "cls": "w"
+    },
+    {
+     "text": "Staircase LED",
+     "cls": "chip lt"
+    },
+    {
+     "text": "Handrail LED",
+     "cls": "chip lt"
+    },
+    {
+     "text": "on · going down also",
+     "cls": "w"
+    },
+    {
+     "text": "Kitchen LED",
+     "cls": "chip lt"
+    },
+    {
+     "text": "for",
+     "cls": "w"
+    },
+    {
+     "text": "3 min",
+     "cls": "chip num"
+    }
+   ],
+   "preview_of": "Staircase lights",
+   "used_by": [
+    "Staircase lights"
+   ],
    "update": {
     "recipe_id": "staircase",
     "mine": 1,
@@ -8281,6 +9602,1043 @@ window.RW_FIXTURE = {
     "diff": "--- staircase.yaml (yours)\n+++ staircase.yaml (Library)\n@@ -14,4 +14,7 @@\n   top_distance:     {type: sensor, label: Top sensor distance, optional: true, section: sensors}\n+  top_max_m:        {type: metres, default: 1.5, label: Top sensor counts within, section: sensors,\n+                     help: \"Farther is someone walking past upstairs, not going down.\"}\n",
     "lost": []
    }
+  },
+  "fan": {
+   "file": "roomwise/recipes/fan.yaml",
+   "text": "recipe: fan\nname: Fan\nversion: 1\nfrom: {recipe: fan, version: 1}\nsections:\n  devices:  {title: Devices}\n  turn_on:  {title: Turn on, sub: \"either way, or both\"}\n  turn_off: {title: Turn off, sub: the rule depends on how it came on}\ninputs:\n  fan:               {type: fan, label: Fan, section: devices}\n  humidity:          {type: sensor, label: Humidity, optional: true, section: devices}\n  light:             {type: light, label: The room’s light, help: its going off starts the clear-the-air countdown, section: devices}\n  by_hand:           {type: on/off, default: true, label: By hand, section: turn_on,\n                      help: The wall switch or the fan itself. Roomwise then only decides when to turn it off.}\n  auto_rise_by:      {type: percent, default: 8, label: Rises by, pair: auto_within_s, section: turn_on,\n                      help: \"A bath or shower. The humidity from before the rise is remembered.\"}\n  auto_within_s:     {type: seconds, default: 600, label: Within, section: turn_on}\n  auto_level:        {type: percent, default: 75, label: Or reaches, help: \"Either can be off: set it to 0.\", section: turn_on}\n  margin:            {type: percent, default: 5, label: \"Back to before, plus\", section: turn_off,\n                      help: \"Off when the humidity is back to where it was before, plus a margin — it never gets quite back.\"}\n  after_s:           {type: seconds, default: 900, least: 1, label: After the light goes off, section: turn_off,\n                      help: \"Light never on: counted from when the fan started. Light on again: the countdown waits.\"}\n  max_s:             {type: seconds, default: 3600, least: 1, label: \"At most, whatever the rule\", section: turn_off,\n                      help: So a light left on can’t run the fan for ever.}\n  handover_by:       {type: percent, label: Counts as a real rise from, pair: handover_within_s, optional: true, section: turn_off,\n                      help: \"That hands over to the humidity rule. Smaller changes, like a person in a small room, are ignored. Same as the automatic-on rise unless changed.\"}\n  handover_within_s: {type: seconds, label: Within, optional: true, section: turn_off}\n  start_event:       {type: trigger, label: Count down from, help: \"Empty: the light goes off.\", optional: true, section: turn_off}\n  on_light_back:     {type: choice, default: cancel, options: [cancel, restart], label: The light on again, section: turn_off}\nsteps:\n  # by hand: the fan turned on at the wall or itself; automatically: the humidity rises or reaches\n  # the level (either may be off: 0). A fan with no humidity sensor has no fan-on rows.\n  - id: fan.when\n    when:\n      - {sensor: $fan, to: \"on\", by_hand: true, only_if: $by_hand}\n      - {rise: $humidity, by: $auto_rise_by, within: $auto_within_s, only_if: [$humidity, $auto_rise_by]}\n      - {level: $humidity, above: $auto_level, only_if: [$humidity, $auto_level]}\n  - {id: fan.if_rose, if: {trigger: [rise, level]}, only_if: [$humidity, [$auto_rise_by, $auto_level]]}\n  - {id: fan.then, then: {turn_on: $fan}, holds: true, only_if: [$humidity, [$auto_rise_by, $auto_level]]}\n  - id: fan.rule\n    block: fan_rule\n    with: {fan: $fan, humidity: $humidity, light: $light, name: $automation_name, by_hand: $by_hand,\n           auto_rise_by: $auto_rise_by, auto_within_s: $auto_within_s, auto_level: $auto_level, margin: $margin,\n           after_s: $after_s, max_s: $max_s, handover_by: $handover_by, handover_within_s: $handover_within_s,\n           start_event: $start_event, on_light_back: $on_light_back}\n    branches:\n      rise:    [{id: fan.rise, then: {turn_off: $fan}, holds: true}]\n      by_hand: [{id: fan.by_hand, then: {turn_off: $fan}, holds: true}]\n      at_most: [{id: fan.at_most, then: {turn_off: $fan}, holds: true}]\nwords:\n  does: \"{humidity|fan_start} {fan|chip:fn} {humidity|fan_off} · at most {max_s|minutes|chip:num}\"\n  line: \"{humidity|fan_line}\"\n  tile: \"By hand, or when {humidity|ph:humidity} rises {auto_rise_by} within {auto_within_s|minutes|chip:num} → {fan|ph:fan} on · off at {margin|plus|chip:num} above before, or {after_s|minutes|chip:num} after {light|ph:the light} goes off\"\n",
+   "problems": [],
+   "sections": [
+    {
+     "key": "devices",
+     "title": "Devices",
+     "sub": "",
+     "inputs": [
+      "fan",
+      "humidity",
+      "light"
+     ]
+    },
+    {
+     "key": "turn_on",
+     "title": "Turn on",
+     "sub": "either way, or both",
+     "inputs": [
+      "by_hand",
+      "auto_rise_by",
+      "auto_within_s",
+      "auto_level"
+     ]
+    },
+    {
+     "key": "turn_off",
+     "title": "Turn off",
+     "sub": "the rule depends on how it came on",
+     "inputs": [
+      "margin",
+      "after_s",
+      "max_s",
+      "handover_by",
+      "handover_within_s",
+      "start_event",
+      "on_light_back"
+     ]
+    }
+   ],
+   "inputs": [
+    {
+     "key": "fan",
+     "kind": "fan",
+     "default": null,
+     "label": "Fan",
+     "help": "",
+     "section": "devices",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "humidity",
+     "kind": "sensor",
+     "default": null,
+     "label": "Humidity",
+     "help": "",
+     "section": "devices",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "light",
+     "kind": "light",
+     "default": null,
+     "label": "The room’s light",
+     "help": "its going off starts the clear-the-air countdown",
+     "section": "devices",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "by_hand",
+     "kind": "on/off",
+     "default": true,
+     "label": "By hand",
+     "help": "The wall switch or the fan itself. Roomwise then only decides when to turn it off.",
+     "section": "turn_on",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "auto_rise_by",
+     "kind": "percent",
+     "default": 8,
+     "label": "Rises by",
+     "help": "A bath or shower. The humidity from before the rise is remembered.",
+     "section": "turn_on",
+     "optional": false,
+     "placeholder": null,
+     "pair": "auto_within_s",
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "auto_within_s",
+     "kind": "seconds",
+     "default": 600,
+     "label": "Within",
+     "help": "",
+     "section": "turn_on",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "auto_level",
+     "kind": "percent",
+     "default": 75,
+     "label": "Or reaches",
+     "help": "Either can be off: set it to 0.",
+     "section": "turn_on",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "margin",
+     "kind": "percent",
+     "default": 5,
+     "label": "Back to before, plus",
+     "help": "Off when the humidity is back to where it was before, plus a margin — it never gets quite back.",
+     "section": "turn_off",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "after_s",
+     "kind": "seconds",
+     "default": 900,
+     "label": "After the light goes off",
+     "help": "Light never on: counted from when the fan started. Light on again: the countdown waits.",
+     "section": "turn_off",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": 1,
+     "options": []
+    },
+    {
+     "key": "max_s",
+     "kind": "seconds",
+     "default": 3600,
+     "label": "At most, whatever the rule",
+     "help": "So a light left on can’t run the fan for ever.",
+     "section": "turn_off",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": 1,
+     "options": []
+    },
+    {
+     "key": "handover_by",
+     "kind": "percent",
+     "default": null,
+     "label": "Counts as a real rise from",
+     "help": "That hands over to the humidity rule. Smaller changes, like a person in a small room, are ignored. Same as the automatic-on rise unless changed.",
+     "section": "turn_off",
+     "optional": true,
+     "placeholder": null,
+     "pair": "handover_within_s",
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "handover_within_s",
+     "kind": "seconds",
+     "default": null,
+     "label": "Within",
+     "help": "",
+     "section": "turn_off",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "start_event",
+     "kind": "trigger",
+     "default": null,
+     "label": "Count down from",
+     "help": "Empty: the light goes off.",
+     "section": "turn_off",
+     "optional": true,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": []
+    },
+    {
+     "key": "on_light_back",
+     "kind": "choice",
+     "default": "cancel",
+     "label": "The light on again",
+     "help": "",
+     "section": "turn_off",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [
+      "cancel",
+      "restart"
+     ]
+    }
+   ],
+   "template_steps": [
+    {
+     "id": "fan.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "state",
+       "entity": "$fan",
+       "to": "on",
+       "by_hand": true
+      },
+      {
+       "kind": "rise",
+       "entity": "$humidity",
+       "by": "$auto_rise_by",
+       "within_s": "$auto_within_s"
+      },
+      {
+       "kind": "level",
+       "entity": "$humidity",
+       "above": "$auto_level"
+      }
+     ]
+    },
+    {
+     "id": "fan.if_rose",
+     "kind": "if",
+     "condition": {
+      "kind": "trigger",
+      "triggers": [
+       "rise",
+       "level"
+      ]
+     }
+    },
+    {
+     "id": "fan.then",
+     "kind": "then",
+     "action": {
+      "kind": "turn_on",
+      "targets": [
+       "$fan"
+      ]
+     },
+     "settings": {
+      "holds": true
+     }
+    },
+    {
+     "id": "fan.rule",
+     "kind": "block",
+     "block": "fan_rule",
+     "settings": {
+      "fan": "$fan",
+      "humidity": "$humidity",
+      "light": "$light",
+      "name": "$automation_name",
+      "by_hand": "$by_hand",
+      "auto_rise_by": "$auto_rise_by",
+      "auto_within_s": "$auto_within_s",
+      "auto_level": "$auto_level",
+      "margin": "$margin",
+      "after_s": "$after_s",
+      "max_s": "$max_s",
+      "handover_by": "$handover_by",
+      "handover_within_s": "$handover_within_s",
+      "start_event": "$start_event",
+      "on_light_back": "$on_light_back"
+     },
+     "branches": {
+      "rise": [
+       {
+        "id": "fan.rise",
+        "kind": "then",
+        "action": {
+         "kind": "turn_off",
+         "targets": [
+          "$fan"
+         ]
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ],
+      "by_hand": [
+       {
+        "id": "fan.by_hand",
+        "kind": "then",
+        "action": {
+         "kind": "turn_off",
+         "targets": [
+          "$fan"
+         ]
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ],
+      "at_most": [
+       {
+        "id": "fan.at_most",
+        "kind": "then",
+        "action": {
+         "kind": "turn_off",
+         "targets": [
+          "$fan"
+         ]
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "steps": [
+    {
+     "kw": "WHEN",
+     "kw_cls": "kw when",
+     "parts": [
+      {
+       "text": "Fan",
+       "cls": "chip ph",
+       "edit": {
+        "id": "fan.when",
+        "path": "triggers/0/entity",
+        "kind": "entity",
+        "role": "fan",
+        "blank": "fan"
+       }
+      },
+      {
+       "text": "is turned on by hand",
+       "cls": "w"
+      },
+      {
+       "text": "· or",
+       "cls": "w"
+      },
+      {
+       "text": "Humidity",
+       "cls": "chip ph",
+       "edit": {
+        "id": "fan.when",
+        "path": "triggers/1/entity",
+        "kind": "entity",
+        "role": "humidity",
+        "blank": "humidity"
+       }
+      },
+      {
+       "text": "rises",
+       "cls": "w"
+      },
+      {
+       "text": "Rises by",
+       "cls": "chip ph",
+       "edit": {
+        "id": "fan.when",
+        "path": "triggers/1/by",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 1,
+        "max": 100,
+        "blank": "auto_rise_by"
+       }
+      },
+      {
+       "text": "within",
+       "cls": "w"
+      },
+      {
+       "text": "Within",
+       "cls": "chip ph",
+       "edit": {
+        "id": "fan.when",
+        "path": "triggers/1/within_s",
+        "kind": "number",
+        "unit": "min",
+        "scale": 60,
+        "blank": "auto_within_s"
+       }
+      },
+      {
+       "text": "· or",
+       "cls": "w"
+      },
+      {
+       "text": "Humidity",
+       "cls": "chip ph",
+       "edit": {
+        "id": "fan.when",
+        "path": "triggers/2/entity",
+        "kind": "entity",
+        "role": "humidity",
+        "blank": "humidity"
+       }
+      },
+      {
+       "text": "reaches",
+       "cls": "w"
+      },
+      {
+       "text": "Or reaches",
+       "cls": "chip ph",
+       "edit": {
+        "id": "fan.when",
+        "path": "triggers/2/above",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 1,
+        "max": 100,
+        "blank": "auto_level"
+       }
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "fan.when"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "THEN",
+     "kw_cls": "kw then",
+     "parts": [
+      {
+       "text": "Fan",
+       "cls": "chip ph",
+       "edit": {
+        "id": "fan.then",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "plug",
+        "blank": "fan"
+       }
+      },
+      {
+       "text": "on",
+       "cls": "w"
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "fan.if_rose",
+      "fan.then"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "BLOCK",
+     "kw_cls": "kw blk",
+     "parts": [
+      {
+       "text": "Fan off rule",
+       "cls": ""
+      },
+      {
+       "text": "— which way did it come on?",
+       "cls": "w"
+      }
+     ],
+     "note": "Remembers the humidity from before a rise, and when the light went off, through a restart.",
+     "ind": false,
+     "ids": [
+      "fan.rule"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "rise",
+     "kw_cls": "kw br",
+     "parts": [
+      {
+       "text": "then off at the humidity before",
+       "cls": "w"
+      },
+      {
+       "text": "Back to before, plus",
+       "cls": "chip ph",
+       "edit": {
+        "id": "fan.rule",
+        "path": "settings/margin",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 0,
+        "max": null,
+        "blank": "margin"
+       }
+      }
+     ],
+     "note": "",
+     "ind": true,
+     "ids": [
+      "fan.rise"
+     ],
+     "at": "fan.rule/rise"
+    },
+    {
+     "kw": "by hand",
+     "kw_cls": "kw br",
+     "parts": [
+      {
+       "text": "then off",
+       "cls": "w"
+      },
+      {
+       "text": "After the light goes off",
+       "cls": "chip ph",
+       "edit": {
+        "id": "fan.rule",
+        "path": "settings/after_s",
+        "kind": "number",
+        "unit": "min",
+        "scale": 60,
+        "blank": "after_s"
+       }
+      },
+      {
+       "text": "after",
+       "cls": "w"
+      },
+      {
+       "text": "The room’s light",
+       "cls": "chip ph",
+       "edit": {
+        "id": "fan.rule",
+        "path": "settings/light",
+        "kind": "entity",
+        "role": "light",
+        "blank": "light"
+       }
+      },
+      {
+       "text": "goes off",
+       "cls": "w"
+      },
+      {
+       "text": "· light never on: after the fan started",
+       "cls": "w"
+      }
+     ],
+     "note": "",
+     "ind": true,
+     "ids": [
+      "fan.by_hand"
+     ],
+     "at": "fan.rule/by_hand"
+    },
+    {
+     "kw": "at most",
+     "kw_cls": "kw br",
+     "parts": [
+      {
+       "text": "then off after",
+       "cls": "w"
+      },
+      {
+       "text": "At most, whatever the rule",
+       "cls": "chip ph",
+       "edit": {
+        "id": "fan.rule",
+        "path": "settings/max_s",
+        "kind": "number",
+        "unit": "min",
+        "scale": 60,
+        "blank": "max_s"
+       }
+      },
+      {
+       "text": "whatever the rule",
+       "cls": "w"
+      }
+     ],
+     "note": "",
+     "ind": true,
+     "ids": [
+      "fan.at_most"
+     ],
+     "at": "fan.rule/at_most"
+    }
+   ],
+   "labels": {
+    "fan": "Fan",
+    "humidity": "Humidity",
+    "light": "The room’s light",
+    "by_hand": "By hand",
+    "auto_rise_by": "Rises by",
+    "auto_within_s": "Within",
+    "auto_level": "Or reaches",
+    "margin": "Back to before, plus",
+    "after_s": "After the light goes off",
+    "max_s": "At most, whatever the rule",
+    "handover_by": "Counts as a real rise from",
+    "handover_within_s": "Turn off · Within",
+    "start_event": "Count down from",
+    "on_light_back": "The light on again"
+   },
+   "model": {
+    "id": "fan",
+    "name": "Fan",
+    "version": 1,
+    "from": [
+     "fan",
+     1
+    ],
+    "next_id": 1,
+    "sections": [
+     {
+      "key": "devices",
+      "title": "Devices",
+      "sub": ""
+     },
+     {
+      "key": "turn_on",
+      "title": "Turn on",
+      "sub": "either way, or both"
+     },
+     {
+      "key": "turn_off",
+      "title": "Turn off",
+      "sub": "the rule depends on how it came on"
+     }
+    ],
+    "inputs": [
+     {
+      "key": "fan",
+      "kind": "fan",
+      "default": null,
+      "label": "Fan",
+      "help": "",
+      "section": "devices",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "humidity",
+      "kind": "sensor",
+      "default": null,
+      "label": "Humidity",
+      "help": "",
+      "section": "devices",
+      "optional": true,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "light",
+      "kind": "light",
+      "default": null,
+      "label": "The room’s light",
+      "help": "its going off starts the clear-the-air countdown",
+      "section": "devices",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "by_hand",
+      "kind": "on/off",
+      "default": true,
+      "label": "By hand",
+      "help": "The wall switch or the fan itself. Roomwise then only decides when to turn it off.",
+      "section": "turn_on",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "auto_rise_by",
+      "kind": "percent",
+      "default": 8,
+      "label": "Rises by",
+      "help": "A bath or shower. The humidity from before the rise is remembered.",
+      "section": "turn_on",
+      "optional": false,
+      "placeholder": null,
+      "pair": "auto_within_s",
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "auto_within_s",
+      "kind": "seconds",
+      "default": 600,
+      "label": "Within",
+      "help": "",
+      "section": "turn_on",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "auto_level",
+      "kind": "percent",
+      "default": 75,
+      "label": "Or reaches",
+      "help": "Either can be off: set it to 0.",
+      "section": "turn_on",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "margin",
+      "kind": "percent",
+      "default": 5,
+      "label": "Back to before, plus",
+      "help": "Off when the humidity is back to where it was before, plus a margin — it never gets quite back.",
+      "section": "turn_off",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "after_s",
+      "kind": "seconds",
+      "default": 900,
+      "label": "After the light goes off",
+      "help": "Light never on: counted from when the fan started. Light on again: the countdown waits.",
+      "section": "turn_off",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": 1,
+      "options": []
+     },
+     {
+      "key": "max_s",
+      "kind": "seconds",
+      "default": 3600,
+      "label": "At most, whatever the rule",
+      "help": "So a light left on can’t run the fan for ever.",
+      "section": "turn_off",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": 1,
+      "options": []
+     },
+     {
+      "key": "handover_by",
+      "kind": "percent",
+      "default": null,
+      "label": "Counts as a real rise from",
+      "help": "That hands over to the humidity rule. Smaller changes, like a person in a small room, are ignored. Same as the automatic-on rise unless changed.",
+      "section": "turn_off",
+      "optional": true,
+      "placeholder": null,
+      "pair": "handover_within_s",
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "handover_within_s",
+      "kind": "seconds",
+      "default": null,
+      "label": "Within",
+      "help": "",
+      "section": "turn_off",
+      "optional": true,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "start_event",
+      "kind": "trigger",
+      "default": null,
+      "label": "Count down from",
+      "help": "Empty: the light goes off.",
+      "section": "turn_off",
+      "optional": true,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": []
+     },
+     {
+      "key": "on_light_back",
+      "kind": "choice",
+      "default": "cancel",
+      "label": "The light on again",
+      "help": "",
+      "section": "turn_off",
+      "optional": false,
+      "placeholder": null,
+      "pair": null,
+      "least": null,
+      "options": [
+       "cancel",
+       "restart"
+      ]
+     }
+    ],
+    "steps": [
+     {
+      "id": "fan.when",
+      "when": [
+       {
+        "sensor": "$fan",
+        "to": "on",
+        "by_hand": true,
+        "only_if": "$by_hand"
+       },
+       {
+        "rise": "$humidity",
+        "by": "$auto_rise_by",
+        "within": "$auto_within_s",
+        "only_if": [
+         "$humidity",
+         "$auto_rise_by"
+        ]
+       },
+       {
+        "level": "$humidity",
+        "above": "$auto_level",
+        "only_if": [
+         "$humidity",
+         "$auto_level"
+        ]
+       }
+      ]
+     },
+     {
+      "id": "fan.if_rose",
+      "if": {
+       "trigger": [
+        "rise",
+        "level"
+       ]
+      },
+      "only_if": [
+       "$humidity",
+       [
+        "$auto_rise_by",
+        "$auto_level"
+       ]
+      ]
+     },
+     {
+      "id": "fan.then",
+      "then": {
+       "turn_on": "$fan"
+      },
+      "holds": true,
+      "only_if": [
+       "$humidity",
+       [
+        "$auto_rise_by",
+        "$auto_level"
+       ]
+      ]
+     },
+     {
+      "id": "fan.rule",
+      "block": "fan_rule",
+      "with": {
+       "fan": "$fan",
+       "humidity": "$humidity",
+       "light": "$light",
+       "name": "$automation_name",
+       "by_hand": "$by_hand",
+       "auto_rise_by": "$auto_rise_by",
+       "auto_within_s": "$auto_within_s",
+       "auto_level": "$auto_level",
+       "margin": "$margin",
+       "after_s": "$after_s",
+       "max_s": "$max_s",
+       "handover_by": "$handover_by",
+       "handover_within_s": "$handover_within_s",
+       "start_event": "$start_event",
+       "on_light_back": "$on_light_back"
+      },
+      "branches": {
+       "rise": [
+        {
+         "id": "fan.rise",
+         "then": {
+          "turn_off": "$fan"
+         },
+         "holds": true
+        }
+       ],
+       "by_hand": [
+        {
+         "id": "fan.by_hand",
+         "then": {
+          "turn_off": "$fan"
+         },
+         "holds": true
+        }
+       ],
+       "at_most": [
+        {
+         "id": "fan.at_most",
+         "then": {
+          "turn_off": "$fan"
+         },
+         "holds": true
+        }
+       ]
+      }
+     }
+    ],
+    "makes": {},
+    "words": {
+     "does": "{humidity|fan_start} {fan|chip:fn} {humidity|fan_off} · at most {max_s|minutes|chip:num}",
+     "line": "{humidity|fan_line}",
+     "tile": "By hand, or when {humidity|ph:humidity} rises {auto_rise_by} within {auto_within_s|minutes|chip:num} → {fan|ph:fan} on · off at {margin|plus|chip:num} above before, or {after_s|minutes|chip:num} after {light|ph:the light} goes off"
+    }
+   },
+   "words": {
+    "does": "{humidity|fan_start} {fan|chip:fn} {humidity|fan_off} · at most {max_s|minutes|chip:num}",
+    "line": "{humidity|fan_line}",
+    "tile": "By hand, or when {humidity|ph:humidity} rises {auto_rise_by} within {auto_within_s|minutes|chip:num} → {fan|ph:fan} on · off at {margin|plus|chip:num} above before, or {after_s|minutes|chip:num} after {light|ph:the light} goes off"
+   },
+   "preview": [
+    {
+     "text": "By hand, or when",
+     "cls": "w"
+    },
+    {
+     "text": "Bathroom Temp Sensor",
+     "cls": "chip sn"
+    },
+    {
+     "text": "rises",
+     "cls": "w"
+    },
+    {
+     "text": "8 %",
+     "cls": "chip num"
+    },
+    {
+     "text": "within",
+     "cls": "w"
+    },
+    {
+     "text": "10 min",
+     "cls": "chip num"
+    },
+    {
+     "text": "→",
+     "cls": "w"
+    },
+    {
+     "text": "Bathroom fan",
+     "cls": "chip fn"
+    },
+    {
+     "text": "on · off at",
+     "cls": "w"
+    },
+    {
+     "text": "+5 %",
+     "cls": "chip num"
+    },
+    {
+     "text": "above before, or",
+     "cls": "w"
+    },
+    {
+     "text": "15 min",
+     "cls": "chip num"
+    },
+    {
+     "text": "after the light goes off · at most",
+     "cls": "w"
+    },
+    {
+     "text": "60 min",
+     "cls": "chip num"
+    }
+   ],
+   "preview_of": "Bath fan",
+   "used_by": [
+    "Bath fan",
+    "Toilet fan"
+   ],
+   "update": null
   }
  },
  "candidates": {
@@ -9368,6 +11726,8 @@ window.RW_FIXTURE = {
     "roomwise/recipes": () => ({ tiles: F.recipes, ...F.book }),
     "roomwise/recipe/add": (m) => ({ id: m.recipe_id }),
     "roomwise/recipe/get": (m) => F.recipe_get[m.recipe_id] || F.recipe_get.staircase,
+    "roomwise/recipe/dump": (m) => { const r = F.recipe_get[m.recipe_id] || F.recipe_get.staircase; return { ...r, model: m.model }; },
+    "roomwise/recipe/save": (m) => (m.confirm ? { ok: true } : { confirm: "Save Staircase? 1 automation uses it: Staircase lights. It gets the new setting at its default, 1.5 m, and keeps everything you set before.", count: 1, button: "Save and update 1 automation" }),
     "roomwise/recipe/new": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
     "roomwise/recipe/update": () => ({ ok: true }),
     "roomwise/import/list": (m) => ({ line: F.import_line, rows: m.show === "all" ? F.import_rows : F.import_rows.filter((r) => r.becomes !== "already") }),

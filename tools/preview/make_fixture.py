@@ -322,6 +322,33 @@ IMPORT_ROWS = [
     {"ha_id": "1000000000006", "entity_id": "automation.garage_fan", "alias": "Garage fan", "area_id": None,
      "becomes": "unreadable", "recipe": None, "note": "", "why": "a template condition Roomwise can’t read", "preview": []},
 ]
+def recipe_get(rid: str = "staircase") -> dict:
+    """`recipe/get` for one of My recipes, as websocket.py answers it (the Library's file as a My copy,
+    its Settings, Steps and Words tabs, the preview with the made-up Staircase lights' settings)."""
+    from dataclasses import asdict
+
+    from custom_components.roomwise.model import row_to_dict
+    from custom_components.roomwise.recipe_book import copy_text
+    from custom_components.roomwise.recipes import edit, effective_form
+    from custom_components.roomwise.recipes.compile import template_rows
+    from custom_components.roomwise.recipes.fileformat import form_sections, parse
+
+    text = copy_text(LIBRARY[rid])
+    r = parse(text, rid)[0]
+    users = [a for a in automations() if a.recipe is not None and a.recipe.id == rid]
+    preview = [{"text": p.text, "cls": p.cls} for p in words.does(r, effective_form(users[0], HOUSE), NAMES)] if users else []
+    return {
+        "file": f"roomwise/recipes/{rid}.yaml", "text": text, "problems": [],
+        "sections": [{"key": sec.key, "title": sec.title, "sub": sec.sub, "inputs": [i.key for i in inputs]}
+                     for sec, inputs in form_sections(r)],
+        "inputs": [{**asdict(i), "options": list(i.options)} for i in r.inputs],
+        "template_steps": [row_to_dict(x) for x in template_rows(r)],
+        "steps": edit.worded_steps(r), "labels": edit.labels(r), "model": edit.model_of(r), "words": dict(r.words),
+        "preview": preview, "preview_of": users[0].name if users else None,
+        "used_by": [a.name for a in users], "update": STAIRS_UPDATE if rid == "staircase" else None,
+    }
+
+
 IMPORT_LINE = "34 automations in Home Assistant · 29 Roomwise can read · 3 already in Roomwise"
 
 
@@ -342,7 +369,7 @@ def main() -> None:
     act = {k: {"days": days(every, NOW, TZ, k == "all"), "foot": foot(every, k == "all")} for k in ("key", "all")}
     blob = json.dumps({"activity": act, "data": data, "no_problems": quiet["problems"], "details": details, "recipes": recipe_tiles(), "book": recipe_book(),
                        "stairs_update": STAIRS_UPDATE, "import_rows": IMPORT_ROWS, "import_line": IMPORT_LINE,
-                       "recipe_get": {"staircase": {"update": STAIRS_UPDATE}},
+                       "recipe_get": {rid: recipe_get(rid) for rid in ("staircase", "fan")},
                        "candidates": candidates(), "buttons": BUTTONS,
                        "house": {"house": HOUSE.to_dict(), "lights": {"light.kitchen_led": {"steps": [10, 50, 100]}}}},
                       ensure_ascii=False, indent=1, default=str)
@@ -371,6 +398,8 @@ FIXTURE_HASS = """(() => {
     "roomwise/recipes": () => ({ tiles: F.recipes, ...F.book }),
     "roomwise/recipe/add": (m) => ({ id: m.recipe_id }),
     "roomwise/recipe/get": (m) => F.recipe_get[m.recipe_id] || F.recipe_get.staircase,
+    "roomwise/recipe/dump": (m) => { const r = F.recipe_get[m.recipe_id] || F.recipe_get.staircase; return { ...r, model: m.model }; },
+    "roomwise/recipe/save": (m) => (m.confirm ? { ok: true } : { confirm: "Save Staircase? 1 automation uses it: Staircase lights. It gets the new setting at its default, 1.5 m, and keeps everything you set before.", count: 1, button: "Save and update 1 automation" }),
     "roomwise/recipe/new": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
     "roomwise/recipe/update": () => ({ ok: true }),
     "roomwise/import/list": (m) => ({ line: F.import_line, rows: m.show === "all" ? F.import_rows : F.import_rows.filter((r) => r.becomes !== "already") }),

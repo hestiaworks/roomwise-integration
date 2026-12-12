@@ -45,7 +45,9 @@ const TOP = { "Now": "#now", "Automations": "#automations", "Automations · runn
   "Automations · Relations": "#automations", "New automation": "#new", "Activity": "#activity",
   "Activity · why open": "#activity", "Settings": "#settings",
   // 0.2 (Roomwise 0.2.dc.html)
-  "Automations · Import from Home Assistant": "#import", "Recipes": "#recipes" };
+  "Automations · Import from Home Assistant": "#import", "Recipes": "#recipes",
+  "Recipe · Settings": "#r/staircase/settings", "Recipe · Steps": "#r/staircase/steps", "Recipe · Words": "#r/staircase/words",
+  "Recipe · File": "#r/staircase/file" };
 const [who, part] = screen.includes(" · ") && WHO[screen.split(" · ")[0]] ? screen.split(" · ") : [null, null];
 const hash = who ? `#a/${WHO[who]}${part === "Now" ? "" : "/" + part.toLowerCase()}` : TOP[screen];
 if (!hash) { console.error(`unknown screen ${screen}`); process.exit(2); }

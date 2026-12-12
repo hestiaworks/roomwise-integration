@@ -522,3 +522,67 @@ def test_import_and_recipes_talk_to_the_websocket():
                  'type: "roomwise/recipe/update", recipe_id', '"#import"', '"#recipes"', "#r/", "From Home Assistant",
                  "From the Library", 'class="imp', 'class="lib"', 'class="tagr', "Take it", "Keep mine"):
         assert here in js, here
+
+
+# --- 0.2 Task 21: the recipe screen — Settings, Steps, Words, File ------------------------------
+
+DECLS_21 = [
+    ".ihead{display:grid;grid-template-columns:24px minmax(0,1.3fr) minmax(0,1fr) minmax(0,.8fr) auto;gap:12px;padding:8px 16px;font:600 11px/1 Barlow;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}",
+    ".ihead span:last-child{width:58px}",
+    ".irow{display:grid;grid-template-columns:24px minmax(0,1.3fr) minmax(0,1fr) minmax(0,.8fr) auto;align-items:center;gap:12px;padding:12px 16px}",
+    ".irow.new{box-shadow:inset 3px 0 0 var(--accent);background:linear-gradient(90deg,var(--wash),transparent 60%)}",
+    ".irow .nm{font:600 14px/1.3 Barlow;min-width:0}",
+    ".irow .nm small{display:block;font:400 12px/1.4 Barlow;color:var(--muted);margin-top:2px}",
+    ".tt{justify-self:start;padding:4px 8px;border:1px solid var(--line);border-radius:2px;font:500 12px/1 'Roboto Mono',monospace;color:var(--muted);white-space:nowrap}",
+    ".dv{font:500 13px/1.3 'Roboto Mono',monospace;color:var(--ink)}",
+    ".tpl{padding:14px 16px;font:400 14px/1.9 'Roboto Mono',monospace;color:var(--ink);background:var(--canvas);border:1px solid var(--line);margin:16px;white-space:normal;overflow-wrap:anywhere}",
+    ".tpl .v{color:var(--accent-ink)}", ".tpl .o{color:var(--c-blk)}",
+    ".code{margin:0;padding:16px 20px;background:var(--canvas);font:400 13px/1.6 'Roboto Mono',monospace;color:var(--ink);overflow-x:auto;white-space:pre}",
+    ".code .k{color:var(--c-when)}.code .s{color:var(--accent-ink)}.code .c{color:var(--muted)}.code .n{color:var(--c-fan)}",
+    ".code .cl{display:block;min-height:1.6em}",
+    ".pop{position:absolute;top:calc(100% + 8px);left:0;z-index:20;width:min(440px,calc(100vw - 48px));background:var(--raised);border:1px solid var(--line);border-radius:2px;box-shadow:0 12px 32px rgba(0,0,0,.4);font:400 14px/1.4 Barlow;color:var(--ink);white-space:normal}",
+    ".pop > * + *{border-top:1px solid var(--line)}", ".pop .ph{padding:12px 16px;font:600 14px/1.3 Barlow}",
+    ".pop .po{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:8px 16px;border:0;background:none;color:var(--ink);font:500 14px/1.3 Barlow;text-align:left;cursor:pointer}",
+    ".pop .po.on{background:var(--wash);box-shadow:inset 3px 0 0 var(--accent)}",
+    ".pop .pf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:14px 16px}",
+    ".pop .pa{display:flex;flex-direction:column;gap:8px;padding:12px 16px}",
+    ".chk{display:flex;align-items:flex-start;gap:10px;font:600 14px/1.35 Barlow;cursor:pointer}",
+    ".chk input{width:18px;height:18px;margin:1px 0 0;accent-color:var(--accent);flex:none}",
+    ".chk small{display:block;font:400 12px/1.4 Barlow;color:var(--muted)}",
+    ".anchor{position:relative;display:inline-flex}", ".chip.sel{outline:2px solid var(--accent);outline-offset:1px}",
+    " .irow,.ihead{grid-template-columns:20px minmax(0,1fr) auto}",
+    " .irow .tt,.irow .dv,.ihead span:nth-child(3),.ihead span:nth-child(4){display:none}",
+    " .pop .pf{grid-template-columns:minmax(0,1fr)}",
+]
+COPY_21 = [
+    "Your <b>${esc(m.name)}</b> recipe, added from the Library",
+    "Used by ${n} automation${n === 1 ? \"\" : \"s\"} · ${esc(rc.used_by.join(\", \"))}. When the Library’s ${esc(m.name)} improves, you’ll see what changed and decide whether to take it.",
+    "All recipes", "+ Add a setting", "or click a chip on Steps and choose “Make it a setting”", "+ Add a section",
+    "Preview the form",
+    "The recipe’s steps. Dashed chips are blanks, filled from each automation’s settings. A plain chip is the same for every automation.",
+    'Steps <span class="est">— the same editor as an automation’s</span>',
+    'What it does <span class="est">— the sentence on Now and in the list</span>',
+    "a setting, shown as its chip", "only when the settings inside are filled", "Type { to pick a setting",
+    'Activity and Trips <span class="est">— one line per outcome</span>',
+    "Leave a sentence empty and Roomwise writes a plain one from the steps, so a quick recipe still reads well.",
+    'The recipe as a file <span class="est">— the same recipe as the other tabs; edit either</span>',
+    ">Copy</button>", ">Download</button>",
+    "Edit the file in any editor; Roomwise reads it again when it changes and shows a Problem if a line doesn’t fit.",
+]
+
+
+def test_recipe_screen_declarations_and_copy():
+    js = PAGE.read_text()
+    for d in DECLS_21:
+        assert d in own_css(js), d
+    for c in COPY_21:
+        assert c in js, c
+
+
+def test_recipe_screen_talks_to_the_websocket():
+    js = PAGE.read_text()
+    for here in ('type: "roomwise/recipe/get", recipe_id', 'type: "roomwise/recipe/dump", recipe_id',
+                 'type: "roomwise/recipe/save", recipe_id: rid, text, confirm', '["Settings", "Steps", "Words", "File"]',
+                 'class="ihead"', 'class="irow', 'class="nb"', 'class="tpl"', 'class="legendline"', 'class="code"',
+                 "/config/", 'op: "set"', 'op: "move"', 'op: "remove"', 'op: "add"', "chip ph", "navigator.clipboard"):
+        assert here in js, here
