@@ -12,12 +12,13 @@ from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
 
 from custom_components.roomwise.house import HouseSettings
 from custom_components.roomwise.importer import gentle_rooms
-from custom_components.roomwise.model import Automation, Row, Trigger, Action, row_to_dict
+from custom_components.roomwise.model import Action, Automation, RecipeLink, Row, Trigger, row_to_dict
 from custom_components.roomwise.moving import async_enable
 from custom_components.roomwise.recipes import new_from_recipe, rows_of
 
 from .blocktest import T0
 from .conftest import TZ_NAME, config_storage, start
+from .stairs import v3
 from .test_gentle_curtains import (  # noqa: F401 - fixtures
     ENTRY_ID,
     GC,
@@ -68,14 +69,28 @@ async def rw_with_old(hass, hass_storage, freezer):
     return await start(hass)
 
 
-STAIRS = replace(new_from_recipe("staircase", None, {
-    "bottom": "binary_sensor.stairs_bottom", "top": "binary_sensor.stairs_top", "lights": ["light.a"]},
-    "Staircase"), enabled=True)
+STAIRS_FORM_0_2 = {"bottom": "binary_sensor.stairs_bottom", "top": "binary_sensor.stairs_top", "lights": ["light.a"]}
+STAIRS = replace(new_from_recipe("staircase", None, v3(STAIRS_FORM_0_2), "Staircase"), enabled=True)
 
 
 @pytest.fixture
 async def rw_stairs(hass, hass_storage, freezer):
     config_storage(hass_storage, STAIRS)
+    freezer.move_to(T0)
+    return await start(hass)
+
+
+@pytest.fixture
+async def rw_stairs_v2(hass, hass_storage, freezer, monkeypatch):
+    """0.2's Library staircase (its night level a house-linked setting of its own), and STAIRS made from it."""
+    from custom_components.roomwise.recipes import LIBRARY
+
+    from .test_recipe_golden_0_2 import STAIRS_V2_FILE
+    monkeypatch.setitem(LIBRARY, "staircase", STAIRS_V2_FILE)
+    a = replace(STAIRS, recipe=RecipeLink("staircase", 2, {
+        **{i.key: None if str(i.default).startswith("house.") else i.default for i in STAIRS_V2_FILE.inputs},
+        **STAIRS_FORM_0_2}))
+    config_storage(hass_storage, a)
     freezer.move_to(T0)
     return await start(hass)
 
@@ -292,10 +307,13 @@ async def test_steps_view_words_draft_rows(hass, rw_two_motion_lights, hass_ws_c
     assert r["success"] is False and r["error"]["code"] == "invalid_format"
 
 
-async def test_saving_settings_keeps_house_values_in_overrides(hass, rw_stairs, hass_ws_client):
+async def test_saving_settings_keeps_house_values_in_overrides(hass, rw_stairs_v2, hass_ws_client):
     """The page shows a value the automation has in its overrides (night brightness) in its form;
-    saving it back keeps it in the overrides only."""
-    await rw_stairs.coordinator.async_put_automation(replace(STAIRS, overrides={"brightness": {"night": 5}}))
+    saving it back keeps it in the overrides only. (0.3: on 0.2's staircase, whose night level is a
+    house-linked setting; version 3's lights carry their own levels.)"""
+    rw_stairs = rw_stairs_v2
+    a0 = rw_stairs.config.automations[STAIRS.id]
+    await rw_stairs.coordinator.async_put_automation(replace(a0, overrides={"brightness": {"night": 5}}))
     ws = await hass_ws_client(hass)
     r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": STAIRS.id,
                        "form": {"night_pct": 5, "evening_pct": None, "window_s": 35},
@@ -417,7 +435,9 @@ async def test_recipes_are_tiles(hass, rw, hass_ws_client):
     # a New automation draft starts from each field's default; house-linked ones say which setting
     fields = {f["key"]: f for f in tiles["staircase"]["fields"]}
     assert fields["window_s"] == {"key": "window_s", "kind": "seconds", "default": 30, "house_key": None}
-    assert fields["evening_pct"]["house_key"] == "brightness.evening" and fields["down_lights"]["default"] == []
+    # 0.3: the staircase's levels are in its lights by time of day; the motion light's times follow the house
+    assert fields["down_lights"]["default"] == {} and "evening_pct" not in fields
+    assert {f["key"]: f for f in tiles["motion_light"]["fields"]}["off_after_s"]["house_key"] == "off_after_s"
 
 
 async def test_activity_days_and_foot(hass, rw, hass_ws_client):
@@ -544,7 +564,7 @@ async def test_a_trigger_entity_that_is_a_list_is_a_row_error(hass, rw_two_motio
 
 async def test_quick_refuses_true_zero_and_out_of_range(hass, rw_stairs, hass_ws_client):
     ws = await hass_ws_client(hass)
-    for field, value in (("window_s", True), ("window_s", 0), ("night_pct", 101)):
+    for field, value in (("window_s", True), ("window_s", 0), ("lights.night", 101)):  # 0.3: night_pct → lights.night
         r = await ask(ws, {"type": "roomwise/automation/quick", "automation_id": STAIRS.id, "field": field, "value": value})
         assert "errors" in r.get("result", {}) or r["success"] is False, (field, value)
     assert rw_stairs.config.automations[STAIRS.id].recipe.form["window_s"] == 30
@@ -923,3 +943,12 @@ async def test_a_new_recipe_input_is_new_until_each_automation_is_saved(hass, ha
     r = await ask(ws, {"type": "roomwise/automation/save", "automation_id": "landing", "name": landing.name,
                        "area_id": landing.area_id, "form": dict(landing.recipe.form)})
     assert r["result"] == {"ok": True} and config.new_inputs == {}
+
+
+async def test_quick_sets_the_level_of_every_stair_light_that_night(hass, rw_stairs, hass_ws_client):
+    """0.3: the staircase's "night" stepper is its lights' night level (lights by time of day)."""
+    ws = await hass_ws_client(hass)
+    r = await ask(ws, {"type": "roomwise/automation/quick", "automation_id": STAIRS.id, "field": "lights.night", "value": 15})
+    assert r["result"] == {"ok": True}
+    lights = rw_stairs.config.automations[STAIRS.id].recipe.form["lights"]
+    assert lights["night"]["levels"] == {"light.a": 15} and "levels" not in lights["evening"]

@@ -1,0 +1,74 @@
+recipe: staircase
+name: Staircase
+version: 2
+sections:
+  sensors: {title: Sensors, sub: the order they see you in is the direction}
+  stairs:  {title: The stairs, sub: "evening and night, both directions"}
+  down:    {title: Going down, sub: also a light on the 1st floor}
+inputs:
+  bottom:           {type: motion sensor, label: Bottom of the stairs, section: sensors}
+  top:              {type: motion sensor, label: Top of the stairs, section: sensors}
+  bottom_distance:  {type: sensor, label: Bottom sensor’s distance, optional: true, section: sensors}
+  max_m:            {type: metres, default: 2.6, label: Bottom sensor counts within, section: sensors,
+                     help: "Farther is someone walking past on the 1st floor. 0 m: any distance."}
+  top_distance:     {type: sensor, label: Top sensor distance, optional: true, section: sensors}
+  top_max_m:        {type: metres, default: 1.5, label: Top sensor counts within, section: sensors,
+                     help: "Farther is someone walking past upstairs, not going down."}
+  window_s:         {type: seconds, default: 30, least: 1, label: The other sensor within, section: sensors}
+  lights:           {type: lights, default: [], label: Lights, section: stairs}
+  evening_pct:      {type: percent, default: house.brightness.evening, label: Evening · night, pair: night_pct, section: stairs}
+  night_pct:        {type: percent, default: house.brightness.night, section: stairs}
+  off_after_s:      {type: seconds, default: 10, label: Off after you’ve left, section: stairs}
+  one_end_s:        {type: seconds, default: 20, label: "Only one end saw someone: off after", section: stairs}
+  down_lights:      {type: lights, default: [], label: Lights, optional: true, section: down,
+                     help: "Not picked. The stairs work without it: going down just lights the stairs."}
+  down_evening_pct: {type: percent, default: 60, label: Evening · night, pair: down_night_pct, section: down}
+  down_night_pct:   {type: percent, default: 40, section: down}
+  down_for_s:       {type: seconds, default: 180, label: On for, section: down}
+  keep_on_while:    {type: sensor, label: Longer while someone is seen by, help: "Or nobody: just the minutes.",
+                     optional: true, section: down}
+steps:
+  # each sensor counts only within its distance (0 m: any distance), going up and going down
+  - id: stairs.when
+    when:
+      - {sensor: $bottom, to: "on", from: "off", within: $max_m, distance: $bottom_distance, only_if: $bottom}
+      - {sensor: $top, to: "on", from: "off", within: $top_max_m, distance: $top_distance, only_if: $top}
+  - {id: stairs.if, if: {period: [evening, night]}}
+  - {id: stairs.then, then: {light_on: $lights, brightness: {evening: $evening_pct, night: $night_pct}}, holds: true}
+  - id: stairs.direction
+    block: direction
+    with: {a: $bottom, b: $top, a_distance: $bottom_distance, a_max_m: $max_m, b_distance: $top_distance,
+           b_max_m: $top_max_m, window_s: $window_s}
+    words_for: [evening, night]
+    branches:
+      up:
+        - {id: stairs.up, then: {light_off: $lights, after: $off_after_s}, holds: true}
+      down:
+        - {id: stairs.down, then: {light_on: $down_lights, brightness: {evening: $down_evening_pct, night: $down_night_pct},
+           for: $down_for_s, keep_on_while: $keep_on_while}, holds: true, only_if: $down_lights}
+        - {id: stairs.down_stairs, then: {light_off: $lights, after: $off_after_s}, holds: true}
+      one_end:
+        - {id: stairs.one_end, then: {light_off: $lights, after: $one_end_s}, holds: true}
+words:
+  does: "Evening and night: {bottom|say:bottom|chip:sn} or {top|say:top|chip:sn} sensor sees someone → {lights|chips:lt} on[ · going down also {down_lights|chips:lt} for {down_for_s|minutes|chip:num}]"
+  line: "Evening and night: stairs + handrail on[ · going down also *{down_lights|names}* for *{down_for_s|minutes}*]"
+  tile: "Evening and night: {bottom|ph:bottom sensor} or {top|ph:top sensor} → {lights|ph:stair lights} on · going down also {down_lights|ph:a light below} for {down_for_s|minutes|chip:num}"
+  # the trips' "what it did" and the Activity line, as the canvas words each: going up "Night, so …",
+  # going down "It’s night, so …"
+  outcomes:
+    up:
+      did: "Stairs {pct@period} %"
+      say:
+        so: "{Period}, so the stairs and handrail went to {pct@period} % and off {off_after_s|minutes} after."
+        light: ["Stairs {pct@period} %", "off {off_after_s|minutes} after"]
+    down:
+      did: "Stairs {pct@period} %[, {down_lights} {down_pct@period} % for {down_for_s|minutes}]"
+      say:
+        so: "It’s {period}, so the stairs and handrail went to {pct@period} %[ and the {down_lights} to {down_pct@period} % for {down_for_s|minutes}[, longer while {keep_on_while} sees someone].| and off {off_after_s|minutes} after.]"
+        light: ["[{down_lights} {down_pct@period} %|Stairs {pct@period} %]",
+                "[for {down_for_s|minutes}{down_lights|hide}|off {off_after_s|minutes} after]"]
+    one_end:
+      did: "One end only · stairs lit {one_end_s|minutes}"
+      say:
+        so: "It’s {period}, so the stairs go off {one_end_s|minutes} later."
+        light: ["Stairs {pct@period} %", "off {one_end_s|minutes} after"]

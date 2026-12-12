@@ -30,6 +30,7 @@ sent while Roomwise is not loaded gets the error `not_loaded`.
 
 from __future__ import annotations
 
+import copy
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, replace
@@ -365,7 +366,12 @@ def _quick_value(a: Automation, q: Mapping, field: str, value: float) -> tuple[A
         return None, err
     form = dict(a.recipe.form)
     own = {k: dict(v) if isinstance(v, Mapping) else v for k, v in a.overrides.items()}
-    if f.house_key is not None and form.get(key) is None:
+    if f.kind == "period_lights":  # lights by time of day: every dimmable light of the period at this level
+        lights = copy.deepcopy(dict(form.get(key) or {}))
+        p = dict(lights.get(sub) or {})
+        p["levels"] = {**(p.get("levels") or {}), **{e: value for e in p.get("dimmable") or ()}}
+        form[key] = {**lights, sub: p}
+    elif f.house_key is not None and form.get(key) is None:
         hkey, _, hsub = f.house_key.partition(".")
         hsub = hsub or sub
         if hsub:
@@ -390,7 +396,7 @@ async def ws_quick(hass, connection, msg, co) -> None:
     if a.recipe is not None:
         form = recipes.effective_form(a, co.config.house)
         names = view.names_for(co, co.ctx(dt_util.utcnow(), a), co.rows_of(a))
-        steppers = {q["field"]: q for q in view.quick(a, form, names)}
+        steppers = {q["field"]: q for q in view.quick(a, form, names, resolve(co.config.house, a.overrides))}
     if field not in steppers or isinstance(msg["value"], bool):
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"{a.name} has no stepper {field}")
         return

@@ -19,6 +19,7 @@ from custom_components.roomwise.recipes import ensure_library, new_from_recipe
 from .blocktest import T0, m
 from .conftest import config_storage, fire_time, set_state, start, turn_off_by_hand, turn_on_by_hand
 from .sim import FORMS, Sim, SimEvent, events, house_of_every_recipe
+from .stairs import v3
 
 SEEDS = range(int(os.environ.get("ROOMWISE_FUZZ_SEEDS", 10)))
 N = int(os.environ.get("ROOMWISE_FUZZ_EVENTS", 1000))
@@ -130,7 +131,7 @@ async def test_seed_0_with_overdue_turn_offs_the_one_end_turns_the_stairs_off(ha
 
 def _seed_0_store(hass_storage, overdue_off: bool) -> None:
     ensure_library()
-    a = replace(new_from_recipe("staircase", None, {"bottom": "binary_sensor.b", "lights": ["light.a"]}, "Stairs"),
+    a = replace(new_from_recipe("staircase", None, v3({"bottom": "binary_sensor.b", "lights": ["light.a"]}), "Stairs"),
                 id="stairs", enabled=True)
     config_storage(hass_storage, a)
     hass_storage["roomwise"]["data"]["engine"] = {"overdue_off": overdue_off}

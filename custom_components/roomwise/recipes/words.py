@@ -32,14 +32,22 @@ from ..sentence import generic as _generic
 from .compile import Values, build_rows
 from .fileformat import PERIODS, Input, RecipeFile, house_key, period_keys
 from .filters import FILTERS
-from .kinds import KINDS
+from .kinds import KINDS, no_lights, with_house_levels
 
 _DOMAIN_CLS = {"light": "lt", "fan": "fn"}
 
 
 def _set(v: Any) -> bool:
-    """Whether `[ … ]` may say a value: anything but `None`, `""`, `False` or an empty list or map."""
-    return not (v is None or v is False or v == "" or (isinstance(v, (list, tuple, Mapping)) and not v))
+    """Whether `[ … ]` may say a value: anything but `None`, `""`, `False`, an empty list or map, or
+    lights by time of day with no light."""
+    return not (v is None or v is False or v == "" or (isinstance(v, (list, tuple, Mapping)) and not v)
+                or no_lights(v))
+
+
+def _entity_list(v: Any) -> bool:
+    """A filter chain's answer that is entity ids (`{down_lights|lights_of}`): said as an entities
+    input says them."""
+    return isinstance(v, list) and all(isinstance(x, str) and "." in x for x in v)
 
 
 # --- Templates -----------------------------------------------------------------------------
@@ -192,13 +200,19 @@ class _Render:
         inp = self.inputs[key]
         if h.filters:
             v = self.vals.get(key)
+            if inp.kind == "lights by time of day" and self.house is not None:
+                v = with_house_levels(v, self.house.brightness)  # "Same as Settings": the house's level
             form = self.as_read()
             for f in h.filters:
                 fname, _, arg = f.partition(":")
                 fn = FILTERS[fname.strip()]
+                if self.period:
+                    arg = arg.replace("@period", self.period)  # `{lights|level:@period}`
                 v = fn(v, form, self.names, arg.strip()) if arg else fn(v, form, self.names)
             if v is None:
                 return self.plain(inp, None)
+            if _entity_list(v):
+                return self.entities(inp, v)
             if isinstance(v, Part):
                 v = [v]
             if isinstance(v, list) and all(isinstance(x, Part) for x in v):
@@ -209,18 +223,23 @@ class _Render:
             return [f"{v:g}" if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v)]
         return self.plain(inp, v)
 
+    def entities(self, inp: Input, v: Any) -> list:
+        """Entities as an entity input says them: `{id}` refs (outcomes), names (line), chips."""
+        empty = inp.placeholder or KINDS[inp.kind].placeholder
+        ents = _entities(v)
+        if self.mode == "refs":
+            return [", ".join(f"{{{e}}}" for e in ents)]
+        if self.mode == "text":
+            return [", ".join(self.names.get(e) or e for e in ents) or empty]
+        if not ents:
+            return [P(empty)]
+        return [C(self.names.get(e) or e, _DOMAIN_CLS.get(e.split(".", 1)[0], "sn")) for e in ents]
+
     def plain(self, inp: Input, v: Any) -> list:
         kind = KINDS[inp.kind]
         empty = inp.placeholder or kind.placeholder
         if kind.field_kind in ("entity", "entities"):
-            ents = _entities(v)
-            if self.mode == "refs":
-                return [", ".join(f"{{{e}}}" for e in ents)]
-            if self.mode == "text":
-                return [", ".join(self.names.get(e) or e for e in ents) or empty]
-            if not ents:
-                return [P(empty)]
-            return [C(self.names.get(e) or e, _DOMAIN_CLS.get(e.split(".", 1)[0], "sn")) for e in ents]
+            return self.entities(inp, v)
         if v is None or v == "":
             if house_key(inp.default) and self.house is None:
                 return ["as in Settings"] if self.mode != "parts" else [C("as in Settings", "num")]
@@ -335,7 +354,10 @@ def outcome_words(r: RecipeFile, form: Mapping, house: HouseSettings, step: Mapp
     block = blocks.REGISTRY.get(step.get("block") or "")
     if not templates or block is None:
         return {}
-    periods = tuple(step.get("words_for") or PERIODS)
+    words_for = step.get("words_for")
+    if isinstance(words_for, str):  # `"$lights|periods:evening,night"`: the periods the lights are on in
+        words_for = Values(r, form, house).sub(words_for)
+    periods = tuple(words_for or PERIODS)
     out: dict[str, dict[str, Any]] = {}
     for outcome, template in templates.items():
         if outcome not in block.outcomes:

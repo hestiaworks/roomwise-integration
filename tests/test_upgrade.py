@@ -114,7 +114,20 @@ def rows_by_automation_0_1() -> dict[str, list[dict]]:
     job (`tests/golden/recipes_0_1.json`, `tools/golden_recipes.py`), not this one's."""
     data = migrate_1_1(_read("0_1", CONFIG_KEY)["data"])
     house = HouseSettings.from_dict(data["house"])
-    return {aid: _rows_dicts(rows_of(automation_from_dict(a), house)) for aid, a in data["automations"].items()}
+    return {aid: _rows_dicts(rows_of(_upgraded(automation_from_dict(a)), house)) for aid, a in data["automations"].items()}
+
+
+def _upgraded(a):
+    """0.3: a link older than its Library file's `upgrade:` read as the first start reads it."""
+    from dataclasses import replace
+
+    from custom_components.roomwise.recipes import LIBRARY
+    from custom_components.roomwise.recipes.apply import upgrade_form
+
+    file = LIBRARY.get(a.recipe.id) if a.recipe is not None else None
+    if file is None or not any(v >= a.recipe.version for v in file.upgrade):
+        return a
+    return replace(a, recipe=replace(a.recipe, form=upgrade_form(None, file, a.recipe.form, a.recipe.version)))
 
 
 def _walk(rows):
@@ -197,7 +210,8 @@ async def test_upgrade_fills_top_distance_from_its_device(hass, hass_storage, fr
     freezer.move_to(saved_at("0_1") + timedelta(minutes=1))
     rw = await start(hass)
     stairs = rw.config.automations["fixture_stairs"]
-    assert stairs.recipe.form["top_distance"] == "sensor.fixture_hallway_distance" and stairs.recipe.version == 2
+    # 0.3: then moved on to version 3 by its `upgrade:` (`_async_upgrade_links`)
+    assert stairs.recipe.form["top_distance"] == "sensor.fixture_hallway_distance" and stairs.recipe.version == 3
     assert hass_storage["roomwise"]["data"]["automations"]["fixture_stairs"]["recipe"]["form"]["top_distance"] == (
         "sensor.fixture_hallway_distance")
 
@@ -209,6 +223,7 @@ async def test_upgrade_tries_the_top_distance_once(hass, hass_storage, freezer):
     freezer.move_to(saved_at("0_1") + timedelta(minutes=1))
     rw = await start(hass)
     stairs = rw.config.automations["fixture_stairs"]
-    assert stairs.recipe.form.get("top_distance") is None and stairs.recipe.version == 2  # no device: left empty
+    # no device: left empty (0.3: and moved on to version 3 by its `upgrade:`)
+    assert stairs.recipe.form.get("top_distance") is None and stairs.recipe.version == 3
     rw = await reload(hass)
-    assert rw.config.automations["fixture_stairs"].recipe.version == 2
+    assert rw.config.automations["fixture_stairs"].recipe.version == 3

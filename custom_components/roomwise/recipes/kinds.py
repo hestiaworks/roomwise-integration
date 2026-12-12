@@ -99,6 +99,8 @@ def field_error(field_kind: str, v: Any, least: float | None = 0) -> str | None:
         return "On or off."
     if field_kind in ("text", "choice") and not isinstance(v, str):
         return "Has to be text."
+    if field_kind == "period_lights" and not isinstance(v, Mapping):
+        return "Pick them from the list."
     if field_kind == "period_lights" and not _levels_fit(v):
         return "From 1 to 100 %."
     return None
@@ -128,12 +130,41 @@ def validate_value(kind: str, value: Any, least: float | None) -> str | None:
 
 def filled(v: Any) -> bool:
     """Whether a value counts as set: not `None`, `""`, `False`, `0` or an empty list or map (0.1's
-    recipes read 0 as "off": a fan's rise of 0 %, a staircase's limit of 0 m)."""
+    recipes read 0 as "off": a fan's rise of 0 %, a staircase's limit of 0 m), nor lights by time
+    of day with no light in any period."""
     if v is None or v is False or v == "":
         return False
     if isinstance(v, (int, float)):
         return v != 0
+    if no_lights(v):
+        return False
     return not (isinstance(v, (list, tuple, Mapping)) and not v)
+
+
+_PERIODS = ("day", "evening", "night")
+
+
+def no_lights(v: Any) -> bool:
+    """Lights by time of day (`{period: {regular, dimmable, levels?}}`) with no light in any period."""
+    if not isinstance(v, Mapping) or not v or not set(v) <= set(_PERIODS):
+        return False
+    return all(isinstance(p, Mapping) and not p.get("regular") and not p.get("dimmable") for p in v.values())
+
+
+def with_house_levels(v: Any, brightness: Mapping[str, int]) -> Any:
+    """Lights by time of day with every dimmable light's level filled in: its own, else the
+    house's for the period (`brightness`, as the rows have it)."""
+    if not isinstance(v, Mapping):
+        return v
+    out: dict[str, Any] = {}
+    for period, p in v.items():
+        if not isinstance(p, Mapping) or not p.get("dimmable") or brightness.get(period) is None:
+            out[period] = p
+            continue
+        own = dict(p.get("levels") or {})
+        out[period] = {**p, "levels": {**{e: brightness[period] for e in p["dimmable"]},
+                                       **{e: x for e, x in own.items() if x is not None}}}
+    return out
 
 
 def action_of(spec: Any) -> Action | None:

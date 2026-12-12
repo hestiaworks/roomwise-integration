@@ -48,7 +48,7 @@ NAMES = {
 
 # recipe id → the version it may now carry (0.1's name stays).
 ALLOWED_VERSION_BUMP: dict[str, int] = {
-    "staircase": 2,  # the top sensor's limit (Task 9)
+    "staircase": 3,  # the top sensor's limit (0.2 Task 9); lights by time of day, a level per light (0.3)
     "appliance": 2,  # detects its own cycle from the plug's power (Task 14)
     "recovery": 2,  # makes its recovery sensor (Task 15)
     "watchdog": 2,  # can make binary_sensor.sensors_silent (Task 15)
@@ -71,6 +71,23 @@ ALLOWED_NEW_FIELDS: dict[str, dict[str, dict]] = {
         "top_max_m": {"key": "top_max_m", "kind": "metres", "default": 1.5, "house_key": None, "least": 0},
     },
 }
+
+# recipe id → (field keys a later version removed, field key → the field it became): fields a later
+# version took away or changed (each named here).
+ALLOWED_CHANGED_FIELDS: dict[str, tuple[tuple[str, ...], dict[str, dict]]] = {
+    # 0.3: the light lists became lights by time of day, the four levels went into them
+    "staircase": (("evening_pct", "night_pct", "down_evening_pct", "down_night_pct"), {
+        "lights": _new("lights", "period_lights", {}), "down_lights": _new("down_lights", "period_lights", {})}),
+}
+
+
+def as_now(rid: str, form: dict) -> dict:
+    """A 0.1 form as the current file reads it: a staircase through version 3's `upgrade:`."""
+    if rid != "staircase":
+        return form
+    from .test_recipe_golden_0_2 import LIBRARY_0_2_UPGRADE
+    return LIBRARY_0_2_UPGRADE[rid](form)
+
 
 # "<rid>: what changed" → (recipe id, which output, is_allowed(case, now) -> bool). An allowed
 # difference is checked by its own rule instead of equality; every other output still must match.
@@ -126,6 +143,15 @@ def _stairs_0_2(case: dict, now: list[dict]) -> bool:
     return now == plain(want)
 
 
+def _stairs_0_3(case: dict, now: list[dict]) -> bool:
+    """0.2's staircase rows (`_stairs_0_2`); with no stair lights, as version 3 builds them: no level
+    to carry (`test_recipe_golden_0_2.no_stair_lights`)."""
+    if case["form"].get("lights"):
+        return _stairs_0_2(case, now)
+    from .test_recipe_golden_0_2 import unlit_rows
+    return _stairs_0_2({**case, "rows": unlit_rows(case["rows"])}, now)
+
+
 def _appliance_0_2(case: dict, now: list[dict]) -> bool:
     """0.1's appliance rows read its cycle sensor through a WHEN row and the block told the targets;
     0.2's block comes first (it watches the sensor itself), its outcomes' branches send the notice
@@ -153,7 +179,8 @@ def _plus_makes(case: dict, now: list[dict]) -> bool:
 
 ALLOWED_DIFFS: dict[str, tuple[str, str, Callable[[dict, Any], bool]]] = {
     **{f"{rid}: empty form says {says}": (rid, "describe", _only_picks) for rid, says in _PICKS.items()},
-    "staircase: each sensor's distance limit is its trigger's; the top has one (0.2)": ("staircase", "rows", _stairs_0_2),
+    "staircase: each sensor's distance limit is its trigger's; the top has one (0.2); no stair lights, no level (0.3)":
+        ("staircase", "rows", _stairs_0_3),
     "appliance: the block comes first, branches send the notice, its own cycle once a plug is picked (0.2)":
         ("appliance", "rows", _appliance_0_2),
     "recovery: makes its recovery sensor (0.2)": ("recovery", "rows", _plus_makes),
@@ -182,6 +209,7 @@ def rows_dicts(rows) -> list[dict]:
 def outputs(rid: str, form: dict) -> dict:
     """What 0.1 recorded for one form: its rows (built with the default house), line and describe."""
     r = RECIPES[rid]
+    form = as_now(rid, form)
     return {"rows": rows_dicts(r.build(form, HouseSettings())),
             "line": r.line(form, NAMES),
             "describe": parts(r.describe(form, NAMES))}
@@ -204,7 +232,9 @@ def test_recipe_matches_0_1(rid):
     assert (r.name, r.version) == (g["name"], g["version"]) or (
         r.name == g["name"] and ALLOWED_VERSION_BUMP.get(rid) == r.version)
     added = ALLOWED_NEW_FIELDS.get(rid, {})
-    assert [field_dict(f) for f in r.fields if f.key not in added] == g["fields"]
+    removed, changed = ALLOWED_CHANGED_FIELDS.get(rid, ((), {}))
+    assert [field_dict(f) for f in r.fields if f.key not in added] == [
+        changed.get(f["key"], f) for f in g["fields"] if f["key"] not in removed]
     assert [field_dict(f) for f in r.fields if f.key in added] == list(added.values())
     assert parts(r.tile()) == g["tile"]
     assert g["cases"]

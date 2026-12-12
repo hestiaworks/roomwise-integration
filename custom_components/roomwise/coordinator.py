@@ -365,6 +365,7 @@ class RoomwiseCoordinator:
         # an edit made while Home Assistant was down is taken as a live edit is (or waits)
         await self._take_incoming()
         await self._async_fill_top_distance()
+        await self._async_upgrade_links()
         self._rows.clear()
         self._recipes_unsub = async_track_time_interval(self.hass, self._recipes_due, RECIPES_CHECK)
         self.runtime.clean_stop = False
@@ -657,7 +658,8 @@ class RoomwiseCoordinator:
     async def _async_fill_top_distance(self) -> None:
         """Once, for each staircase made before its top sensor had a limit (linked to version 1):
         the distance sensor on the top sensor's device becomes its `top_distance` when the device
-        has exactly one; either way the link moves to the file's version, so it is never tried again."""
+        has exactly one; either way the link moves to version 2, so it is never tried again (a later
+        version's `upgrade:` then takes it on: `_async_upgrade_links`)."""
         file = self.book.mine.get(STAIRCASE)
         if file is None or file.version < 2:
             return
@@ -669,7 +671,24 @@ class RoomwiseCoordinator:
             if not form.get("top_distance") and form.get("top") and (found := self._distance_beside(form["top"])):
                 form["top_distance"] = found
                 _LOGGER.info("%s: the top sensor's distance is %s (the one on its device)", a.name, found)
+            self.config.automations[aid] = replace(a, recipe=replace(a.recipe, form=form, version=2))
+            changed = True
+        if changed:
+            await self.config.async_save()
+
+    async def _async_upgrade_links(self) -> None:
+        """Each automation linked to an older version of its recipe than the file it runs on, where
+        the file says how to `upgrade:` that version (a 0.1 staircase meeting version 3 at the first
+        start of 0.3): its form converted, read against the form it has (the old file isn't kept),
+        and its link moved to the file's version."""
+        changed = False
+        for aid, a in list(self.config.automations.items()):
+            file = self.book.mine.get(a.recipe.id) if a.recipe is not None else None
+            if file is None or a.recipe.version >= file.version or not any(v >= a.recipe.version for v in file.upgrade):
+                continue
+            form = apply.upgrade_form(None, file, a.recipe.form, a.recipe.version)
             self.config.automations[aid] = replace(a, recipe=replace(a.recipe, form=form, version=file.version))
+            _LOGGER.info("%s: its settings moved to %s version %s", a.name, file.name, file.version)
             changed = True
         if changed:
             await self.config.async_save()

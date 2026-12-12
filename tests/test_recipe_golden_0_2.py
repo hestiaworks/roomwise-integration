@@ -16,16 +16,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from custom_components.roomwise.house import HouseSettings
 from custom_components.roomwise.model import row_to_dict
 from custom_components.roomwise.recipes import LIBRARY
+from custom_components.roomwise.recipes.apply import upgrade_form
 from custom_components.roomwise.recipes.compile import build_rows, fields_of
-from custom_components.roomwise.recipes.fileformat import RecipeFile
+from custom_components.roomwise.recipes.fileformat import RecipeFile, parse
 from custom_components.roomwise.recipes.words import does, line, outcome_words, tile
 
 from .test_recipe_golden import NAMES as NAMES_0_1
@@ -100,11 +103,53 @@ def _same(form: Mapping) -> dict:
     return dict(form)
 
 
+def _file_0_2(rid: str) -> RecipeFile:
+    """A Library file as 0.2 shipped it (`tests/fixtures/library_0_2/`)."""
+    r, problems = parse((Path(__file__).parent / "fixtures" / "library_0_2" / f"{rid}.yaml").read_text(encoding="utf-8"), rid)
+    assert r is not None, problems
+    return r
+
+
+STAIRS_V2_FILE = _file_0_2("staircase")
+
+
+def _staircase(form: Mapping) -> dict:
+    """A 0.2 staircase form as version 3 reads it: its own `upgrade:` from version 2."""
+    return upgrade_form(STAIRS_V2_FILE, LIBRARY["staircase"], form, 2)
+
+
 # recipe id → a 0.2 form as the current Library file reads it.
-LIBRARY_0_2_UPGRADE: dict[str, Callable[[Mapping], dict]] = {rid: _same for rid in GOLDEN_0_2}
+LIBRARY_0_2_UPGRADE: dict[str, Callable[[Mapping], dict]] = {
+    **{rid: _same for rid in GOLDEN_0_2}, "staircase": _staircase}
 
 # (recipe id, case_key) → why it differs on purpose.
 ALLOWED_DIFFS_0_2: dict[tuple[str, str], str] = {}
+
+_STAIRS_LEVEL = re.compile(r"(Stairs|went to) \d+(\.\d+)? %")
+
+
+def _unsaid(value: Any) -> Any:
+    return json.loads(_STAIRS_LEVEL.sub(r"\1 Pick a light %", json.dumps(value, ensure_ascii=False)))
+
+
+def unlit_rows(rows: list) -> list:
+    """A 0.2 staircase's rows with no stair lights as version 3 builds them (`no_stair_lights`)."""
+    out = _unsaid(rows)  # Direction's row carries the outcome words too
+    for r in out:
+        if r["id"] == "stairs.then" and not r["action"].get("targets"):
+            r["action"].pop("brightness", None)
+    return out
+
+
+def no_stair_lights(case: Mapping, now: Mapping) -> bool:
+    """A 0.2 staircase with no stair lights, upgraded: its evening and night levels had no light to
+    go with, so version 3 has none to carry. Everything is as 0.2 had it but the stairs' level:
+    STAIRS.then lights nothing at no level (0.2: nothing at the house's or its own), and the outcome
+    words (on Direction's row too) say the level as an empty setting ("Stairs Pick a light %")."""
+    if case["form"].get("lights"):
+        return False
+    rows, said = unlit_rows(case["rows"]), _unsaid(case["outcomes"])
+    return (now["rows"], now["line"], now["describe"], now["outcomes"]) == (rows, case["line"], case["describe"], said)
 
 
 def test_every_library_recipe_has_a_0_2_record():
@@ -119,6 +164,9 @@ def test_recipe_matches_0_2(rid):
         if (rid, case_key(case)) in ALLOWED_DIFFS_0_2:
             continue
         form = LIBRARY_0_2_UPGRADE[rid](case["form"])
+        if rid == "staircase" and not case["form"].get("lights"):
+            assert no_stair_lights(case, outputs(r, form)), case["form"]
+            continue
         assert rows_dicts(build_rows(r, form, HouseSettings())) == case["rows"], case["form"]
         assert (line(r, form, NAMES), parts(does(r, form, NAMES))) == (case["line"], case["describe"]), case["form"]
         assert outcomes_of(r, form) == case["outcomes"], case["form"]

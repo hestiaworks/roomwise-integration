@@ -5,6 +5,9 @@ from custom_components.roomwise.importer import import_all, staircase_form
 from custom_components.roomwise.model import Action, Condition, Replaced, Trigger
 from custom_components.roomwise.recipes import RECIPES, effective_form, new_from_recipe, rows_of
 from custom_components.roomwise.sentence import row_parts
+from custom_components.roomwise.view import quick
+
+from .stairs import v3
 
 BOTTOM = "binary_sensor.fixture_stairs_low_presence"
 BOTTOM_M = "sensor.fixture_stairs_low_distance"
@@ -16,13 +19,15 @@ NAMES = {BOTTOM: "Staircase Down Motion Sensor", TOP: "Hallway Motion Sensor", K
          "light.staircase_led": "Staircase LED", "light.fixture_rail_led": "Handrail LED",
          ENTRYWAY: "Entryway Motion Sensor"}
 
-FORM = {"bottom": BOTTOM, "top": TOP, "bottom_distance": BOTTOM_M, "lights": STAIRS, "down_lights": [KITCHEN]}
+# 0.2's form, read as version 3 reads it (`stairs.v3`: lights by time of day)
+FORM_0_2 = {"bottom": BOTTOM, "top": TOP, "bottom_distance": BOTTOM_M, "lights": STAIRS, "down_lights": [KITCHEN]}
+FORM = v3(FORM_0_2)
 STAIRCASE = new_from_recipe("staircase", "staircase", FORM, "Staircase lights")
 R = RECIPES["staircase"]
 
 
-def _rows(form=FORM, house=HouseSettings()):
-    return {r.id: r for r in R.build({**STAIRCASE.recipe.form, **form}, house)}
+def _rows(form=None, house=HouseSettings()):
+    return {r.id: r for r in R.build({**STAIRCASE.recipe.form, **v3({**FORM_0_2, **(form or {})})}, house)}
 
 
 def _branch(rows, outcome):
@@ -30,12 +35,13 @@ def _branch(rows, outcome):
 
 
 def test_form_defaults():
+    # 0.3: lights by time of day with a level per light; the four levels went into them
     assert {f.key: f.default for f in R.fields} == {
         "bottom": None, "top": None, "bottom_distance": None, "max_m": 2.6,
         "top_distance": None, "top_max_m": 1.5,  # 0.2: the top sensor's limit (Task 9)
-        "window_s": 30, "lights": [],
-        "evening_pct": None, "night_pct": None, "off_after_s": 10, "one_end_s": 20, "down_lights": [],
-        "down_evening_pct": 60, "down_night_pct": 40, "down_for_s": 180, "keep_on_while": None}
+        "window_s": 30, "lights": {},
+        "off_after_s": 10, "one_end_s": 20, "down_lights": {},
+        "down_for_s": 180, "keep_on_while": None}
 
 
 def test_template_row_ids_as_drawn():
@@ -127,8 +133,11 @@ def test_tile_as_drawn():
 
 
 def test_effective_form_shows_the_house_brightness():
+    # 0.3: a light with no level of its own keeps none in the form (the house's is read as it runs)
     form = effective_form(STAIRCASE, HouseSettings())
-    assert (form["evening_pct"], form["night_pct"]) == (30, 10)
+    assert "levels" not in form["lights"]["evening"] and "levels" not in form["lights"]["night"]
+    assert [(q["field"], q["val"]) for q in quick(STAIRCASE, form, NAMES, HouseSettings())][:2] == [
+        ("lights.evening", "30"), ("lights.night", "10")]
 
 
 # --- importing the old "Staircase Down Light" ----------------------------------------------
@@ -148,7 +157,10 @@ def test_staircase_form_from_the_old_automation():
     one sensor the top is left for the owner to pick. No entity id is built in."""
     form = staircase_form({**STAIRCASE_DOWN_INPUTS, "motion_entities": [BOTTOM, TOP]})
     assert {k: form[k] for k in ("bottom", "top", "bottom_distance", "max_m", "lights", "down_lights")} == {
-        "bottom": BOTTOM, "top": TOP, "bottom_distance": BOTTOM_M, "max_m": 2.6, "lights": STAIRS, "down_lights": []}
+        "bottom": BOTTOM, "top": TOP, "bottom_distance": BOTTOM_M, "max_m": 2.6, "down_lights": {},
+        # 0.3: lights by time of day — the stairs in the evening and at night, at the house's levels
+        "lights": {"day": {"regular": [], "dimmable": []}, "evening": {"regular": [], "dimmable": STAIRS},
+                   "night": {"regular": [], "dimmable": STAIRS}}}
     assert staircase_form(STAIRCASE_DOWN_INPUTS)["top"] is None
 
 

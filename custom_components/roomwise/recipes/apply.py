@@ -56,8 +56,8 @@ class _OldForm:
     """The old file's form as it reads, for `upgrade:` expressions (a value filter's `vals`):
     defaults filled in, a house-linked `None` kept `None`."""
 
-    def __init__(self, old: RecipeFile, form: Mapping):
-        self.inputs = {i.key: i for i in old.inputs}
+    def __init__(self, old: RecipeFile | None, form: Mapping):
+        self.inputs = {i.key: i for i in old.inputs} if old is not None else {}
         self.form = form
 
     def get(self, key: str) -> Any:
@@ -68,7 +68,7 @@ class _OldForm:
         return copy.deepcopy(inp.default)
 
 
-def _upgraded(old: RecipeFile, new: RecipeFile, form: Mapping, linked_version: int | None) -> dict[str, Any]:
+def _upgraded(old: RecipeFile | None, new: RecipeFile, form: Mapping, linked_version: int | None) -> dict[str, Any]:
     """The values `new.upgrade` gives an automation linked at `linked_version`: every entry for that
     version or a later one below the new file's, oldest first, read against the old form."""
     if linked_version is None:
@@ -88,16 +88,18 @@ def _upgraded(old: RecipeFile, new: RecipeFile, form: Mapping, linked_version: i
     return out
 
 
-def upgrade_form(old: RecipeFile, new: RecipeFile, form: Mapping, linked_version: int) -> dict:
+def upgrade_form(old: RecipeFile | None, new: RecipeFile, form: Mapping, linked_version: int) -> dict:
     """The form an automation linked at `linked_version` of `old` gets under `new`: the values the
-    new file's `upgrade:` gives, then 0.2's keep/reset rules for the rest."""
+    new file's `upgrade:` gives, then 0.2's keep/reset rules for the rest. With no old file (it
+    isn't kept: a link older than the file at a start), the form is read as it is, and a value
+    stays while the new file's setting of that key takes it."""
     return _form(old, new, form, linked_version)[0]
 
 
-def _form(old: RecipeFile, new: RecipeFile, form: Mapping,
+def _form(old: RecipeFile | None, new: RecipeFile, form: Mapping,
           linked_version: int | None = None) -> tuple[dict, list[str]]:
     """The form for the new version, and the keys whose value went back to the default."""
-    before = {i.key: i for i in old.inputs}
+    before = {i.key: i for i in (old or new).inputs}
     upgraded = _upgraded(old, new, form, linked_version)
     out: dict[str, Any] = {}
     reset: list[str] = []

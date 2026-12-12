@@ -165,6 +165,18 @@ def name_or_count(value: Any, form: Mapping, names: Mapping[str, str], arg: str 
     return names.get(ents[0]) or ents[0] if len(ents) == 1 else f"{len(ents)} {arg}s"
 
 
+def and_(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
+    """A list as words: "a, b and c"."""
+    items = [str(x) for x in _list(value)]
+    return ", ".join(items[:-1]) + " and " + items[-1] if len(items) > 1 else "".join(items)
+
+
+def cap(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
+    """The first letter a capital: "evening and night" → "Evening and night"."""
+    text = "" if value is None else str(value)
+    return text[:1].upper() + text[1:]
+
+
 def who(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
     """Notify targets: "Home Assistant, Phone" (a Home Assistant notification is `persistent`)."""
     targets = ["Home Assistant" if t == PERSISTENT else names.get(t) or t for t in _list(value)]
@@ -174,7 +186,10 @@ def who(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
 # --- Word filters: one recipe's phrases ------------------------------------------------------
 
 def lights_of(value: Any, form: Mapping, names: Mapping[str, str]) -> list[str]:
-    """Lights by time of day → every light once, day first: regular, then dimmable."""
+    """Lights by time of day → every light once, day first: regular, then dimmable (a plain light
+    list, as an older form holds, is itself)."""
+    if not isinstance(value, Mapping):
+        return [e for e in _list(value) if e]
     out: list[str] = []
     for period in PERIODS:
         p = (value or {}).get(period) or {}
@@ -383,6 +398,8 @@ FILTERS: dict[str, Callable[..., Any]] = {
     "or_name": or_name,
     "name_or_count": name_or_count,
     "who": who,
+    "and": and_,
+    "cap": cap,
     "lights_of": lights_of,
     "how": how,
     "periods": periods,

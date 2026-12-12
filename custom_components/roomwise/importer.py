@@ -145,7 +145,7 @@ def motion_light_form(inputs: Mapping, house: HouseSettings) -> tuple[dict, dict
 def staircase_form(inputs: Mapping) -> dict:
     """The Staircase form from the old ranged motion light: its first sensor is the bottom, its
     second (if it has one) the top, its first distance sensor the bottom's distance, its range
-    lights the stairs. The rest takes the recipe's defaults (with one sensor the top is left
+    lights the stairs, in the evening and at night. The rest takes the recipe's defaults (with one sensor the top is left
     empty, and no 1st-floor light: the owner picks them)."""
     sensors, distances = _entities(inputs.get("motion_entities")), _entities(inputs.get("distance_sensors"))
     lights: list[str] = []
@@ -157,8 +157,10 @@ def staircase_form(inputs: Mapping) -> dict:
         "bottom": sensors[0] if sensors else None,
         "top": sensors[1] if len(sensors) > 1 else None,
         "bottom_distance": distances[0] if distances else None,
-        "lights": lights,
-        "down_lights": [],
+        # the stairs dimmable in the evening and at night at the house's levels, as before 0.3
+        "lights": {"day": {"regular": [], "dimmable": []}, "evening": {"regular": [], "dimmable": list(lights)},
+                   "night": {"regular": [], "dimmable": list(lights)}} if lights else {},
+        "down_lights": {},
     }
     if max_cm:
         form["max_m"] = max_cm / 100

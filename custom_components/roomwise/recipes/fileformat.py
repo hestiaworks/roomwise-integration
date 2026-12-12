@@ -756,7 +756,8 @@ _ENTITY_KINDS = ("motion sensor", "sensor", "entity", "sensors", "entities")
 _FITS: dict[str, tuple[str, ...]] = {
     "sensor": _ENTITY_KINDS, "entity": _ENTITY_KINDS, "rise": ("sensor", "entity"), "level": ("sensor", "entity"),
     "distance": ("sensor", "entity"), "keep_on_while": _ENTITY_KINDS, "a": _ENTITY_KINDS, "b": _ENTITY_KINDS,
-    "light_on": ("lights", "light"), "light_off": ("lights", "light"), "toggle": ("lights", "light"),
+    "light_on": ("lights", "light", "lights by time of day"), "light_off": ("lights", "light", "lights by time of day"),
+    "toggle": ("lights", "light"),
     "step": ("light", "lights"), "turn_on": ("fan", "switch", "plug", "entity", "entities"),
     "turn_off": ("fan", "switch", "plug", "entity", "entities"), "notify": ("notify targets",),
     "for": ("seconds", "minutes", "hours"), "after": ("seconds", "minutes", "hours"),

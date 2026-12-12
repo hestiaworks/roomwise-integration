@@ -19,6 +19,7 @@ from custom_components.roomwise.recipes import new_from_recipe
 from custom_components.roomwise.view import automation_detail, build_data, day_line_view
 
 from .blocktest import TZ, UTC, at, local
+from .stairs import v3
 
 NOW = at("01:10")
 HOUSE = HouseSettings()
@@ -49,10 +50,10 @@ def made(recipe, name, form, area, **kw):
 
 
 def automations():
-    stairs = made("staircase", "Staircase lights", {
+    stairs = made("staircase", "Staircase lights", v3({
         "bottom": "binary_sensor.stairs_bottom", "top": "binary_sensor.stairs_top",
         "bottom_distance": "sensor.stairs_bottom_distance", "lights": ["light.staircase_led", "light.fixture_rail_led"],
-        "down_lights": ["light.kitchen_led"], "keep_on_while": "binary_sensor.entryway"}, "staircase")
+        "down_lights": ["light.kitchen_led"], "keep_on_while": "binary_sensor.entryway"}), "staircase")
     switch = made("wall_switch", "Staircase Down Switch", {
         "devices": [{"device_id": "dev1", "topic": "zigbee2mqtt/Staircase Down Switch/action"}],
         "buttons": {"dev1|Bottom right": {"single": {"do": "toggle", "targets": ["light.staircase_led"]}}}},
@@ -277,7 +278,8 @@ def test_detail_staircase():
     down = " ".join(p["text"] for p in d["steps"][5]["parts"])
     assert down == "then Kitchen LED on at 60 % 40 % for 3 min · longer while Entryway Motion Sensor sees someone · stairs off after 10 s"
     assert d["steps"][3]["note"].startswith("Remembers which end saw someone first")
-    assert "evening_pct" in d["house_from"] and "max_m" not in d["house_from"]
+    # 0.3: no setting of the staircase follows the house (a light's level without its own does, inside `lights`)
+    assert d["house_from"] == []
 
 
 def test_detail_fans():
@@ -400,7 +402,8 @@ def test_detail_carries_what_settings_edits():
     assert d["overrides"] == {"night": {"kind": "fixed", "time": "22:30", "offset_min": 0}}
     # every entity in the form has its name, for the pickers' rows and chips
     assert d["names"]["binary_sensor.stairs_top"] == "Hallway Motion Sensor"
-    assert set(d["names"]) >= {a.recipe.form["bottom"], *a.recipe.form["lights"]}
+    from custom_components.roomwise.recipes.filters import lights_of  # 0.3: lights by time of day
+    assert set(d["names"]) >= {a.recipe.form["bottom"], *lights_of(a.recipe.form["lights"], {}, {})}
     assert d["old"] == ""
 
 

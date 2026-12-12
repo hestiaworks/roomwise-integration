@@ -14,6 +14,7 @@ from custom_components.roomwise.model import Replaced
 from custom_components.roomwise.recipes import new_from_recipe
 
 from .blocktest import T0, TZ, local
+from .stairs import v3
 from .conftest import DAY, calls, config_storage, fire_time, set_state, start
 
 BOTTOM = "binary_sensor.fixture_stairs_low_presence"
@@ -30,7 +31,8 @@ FORM = {"bottom": BOTTOM, "top": TOP, "bottom_distance": BOTTOM_M, "lights": STA
 
 
 def staircase(**form):
-    a = new_from_recipe("staircase", "staircase", {**FORM, **form}, "Staircase lights")
+    """`form` in 0.2's keys, read as version 3 reads them (`stairs.v3`)."""
+    a = new_from_recipe("staircase", "staircase", v3({**FORM, **form}), "Staircase lights")
     return replace(a, enabled=True)
 
 
@@ -268,7 +270,8 @@ async def test_replaces_staircase_down_light(hass, rw_with_old):
 
 async def test_imported_staircase_has_the_top_sensor_and_its_lights(hass, rw_with_old):
     form = stair_automation(rw_with_old).recipe.form
-    assert (form["bottom"], form["top"], form["lights"], form["down_lights"]) == (BOTTOM, TOP, STAIRS, [])
+    # 0.3: lights by time of day, the stairs in the evening and at night
+    assert (form["bottom"], form["top"], form["lights"], form["down_lights"]) == (BOTTOM, TOP, v3({"lights": STAIRS})["lights"], {})
 
 
 async def test_the_key_activity_sentence_as_drawn(hass, stairs, freezer):

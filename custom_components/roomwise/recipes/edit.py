@@ -28,7 +28,7 @@ from .kinds import KINDS
 
 _DOLLAR = re.compile(r"\$([A-Za-z_]\w*)(?:\|\S*)?")
 _INPUT_FIELDS = ("key", "kind", "default", "label", "help", "section", "optional", "placeholder", "pair", "least",
-                 "options")
+                 "options", "per_light")
 # Kinds whose value is a structure `sentence` would read into: worded as if not set.
 _STRUCTURED = ("period_lights", "ranges", "switches", "buttons", "steps", "start_low", "light_settings", "brightness",
                "covers", "curve", "trigger", "action")
@@ -49,6 +49,7 @@ def model_of(r: RecipeFile) -> dict:
         "inputs": [_input_json(i) for i in r.inputs],
         "steps": copy.deepcopy([dict(s) for s in r.steps]),
         "makes": copy.deepcopy(dict(r.makes)), "words": copy.deepcopy(dict(r.words)),
+        "upgrade": {str(v): copy.deepcopy(dict(keys)) for v, keys in r.upgrade.items()},
     }
 
 
@@ -62,7 +63,9 @@ def file_of(m: Mapping, recipe_id: str) -> RecipeFile:
     return RecipeFile(recipe_id, str(m.get("name") or ""), int(m.get("version") or 1), inputs, sections,
                       tuple(copy.deepcopy(list(m.get("steps") or ()))), copy.deepcopy(dict(m.get("words") or {})),
                       copy.deepcopy(dict(m.get("makes") or {})), (origin[0], int(origin[1])) if origin else None,
-                      int(m.get("next_id") or 1))
+                      int(m.get("next_id") or 1),
+                      upgrade={int(v): copy.deepcopy(dict(keys)) for v, keys in (m.get("upgrade") or {}).items()
+                               if str(v).isdigit() and isinstance(keys, Mapping)})
 
 
 # --- a Steps-tab edit ---------------------------------------------------------------------------

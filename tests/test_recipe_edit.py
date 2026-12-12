@@ -37,8 +37,11 @@ def test_blanks_are_dashed_chips_named_by_their_input():   # row_parts used to c
     assert words(block) == "Direction — bottom then top within [The other sensor within] is up, the other way down"
     window = next(p for p in block["parts"] if p["cls"] == "chip ph")
     assert window["edit"] == {**window["edit"], "id": "stairs.direction", "path": "settings/window_s", "blank": "window_s"}
-    # a fixed value is a plain chip
-    assert [p["cls"] for p in steps[1]["parts"] if p["text"] == "evening"] == ["chip"]
+    # a fixed value is a plain chip (0.2's staircase: evening and night written in its IF)
+    from .test_recipe_golden_0_2 import STAIRS_V2_FILE
+    assert [p["cls"] for p in worded_steps(STAIRS_V2_FILE)[1]["parts"] if p["text"] == "evening"] == ["chip"]
+    # 0.3: the periods come from its lights, a setting's chip
+    assert [(p["text"], p["cls"]) for p in steps[1]["parts"]] == [("it is", "w"), ("Lights", "chip ph")]
 
 
 @pytest.mark.parametrize("rid", sorted(LIBRARY))
@@ -73,3 +76,12 @@ def test_move_place_remove_and_add():
     assert into["steps"][3]["branches"]["up"][-1]["id"] == "step.2"
     with pytest.raises(KeyError):
         apply_op(m, {"op": "remove", "row_id": "nope"})
+
+
+def test_the_model_keeps_upgrade_and_per_light_through_json():   # 0.3: the page edits a model over the websocket
+    import json
+
+    m = json.loads(json.dumps(model_of(STAIRS)))
+    r, problems = parse(dump(file_of(m, "staircase")), "staircase")
+    assert r is not None, problems
+    assert r.upgrade == STAIRS.upgrade and [i.per_light for i in r.inputs] == [i.per_light for i in STAIRS.inputs]

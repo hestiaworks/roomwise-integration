@@ -39,6 +39,8 @@ from custom_components.roomwise.house import HouseSettings
 from custom_components.roomwise.model import Automation
 from custom_components.roomwise.recipes import ensure_library, new_from_recipe, rows_of
 
+from .stairs import v3
+
 T0 = datetime(2026, 12, 1, 5, 0, tzinfo=timezone.utc)
 CATCH_UP = timedelta(minutes=30)   # Settings' defaults
 GONE_AFTER = timedelta(minutes=10)
@@ -66,8 +68,9 @@ FORMS: dict[str, tuple[str, dict]] = {
     "motion_one": ("motion_light", {"sensors": [M1], "lights": _lights(A, B), "off_after_s": 60}),
     "motion_two": ("motion_light", {"sensors": [M2], "lights": _lights(B, C), "distance_sensors": [DIST],
                                     "max_distance_m": 2.0}),
-    "stairs": ("staircase", {"bottom": BOTTOM, "top": TOP, "bottom_distance": DIST, "lights": [C],
-                             "down_lights": [A], "keep_on_while": M2}),
+    # 0.2's form, read as version 3 reads it (lights by time of day)
+    "stairs": ("staircase", v3({"bottom": BOTTOM, "top": TOP, "bottom_distance": DIST, "lights": [C],
+                                "down_lights": [A], "keep_on_while": M2})),
     "switch": ("wall_switch", {"devices": [{"device_id": DEVICE, "topic": TOPIC}], "buttons": {
         f"{DEVICE}|Top left": {"single": {"do": "toggle", "targets": [A]},
                                "double": {"do": "on", "targets": [B]},

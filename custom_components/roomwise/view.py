@@ -26,11 +26,12 @@ from .activity import today_key
 from .blocks.humidity import LOOK_BACK_S, margin_of, samples_of
 from .blocks.pause import hhmm
 from .blocks.presence import _all_lights
-from .house import HouseSettings, own_keys
+from .house import HouseSettings, own_keys, resolve
 from .importer import switch_on_words
 from .gentle.block import covers_of
 from .model import Automation, lanes, row_to_dict
 from .recipes import kinds_buttons
+from .recipes.kinds import with_house_levels
 from .sentence import C, W
 
 _ARROW = {"up": "↑ Going up", "down": "↓ Going down", "near": "One end only"}
@@ -106,23 +107,40 @@ def names_for(co, ctx, rows) -> Mapping[str, str]:
 def stair_form(rows, form: Mapping) -> Mapping | None:
     """What the staircase screens read, as the Staircase form names it: the form itself, or (an own
     copy, your own steps) the Direction block's settings and the lights its lane and its "down"
-    branch turn on. None without a Direction block."""
+    branch turn on. None without a Direction block. A form with lights by time of day (0.3) reads its
+    lights and their levels from the rows as an own copy does: a period's level while its lights
+    share one."""
     row = next((r for r in _walk(rows) if r.kind == "block" and r.block == "direction"), None)
     if row is None:
         return None
-    if "window_s" in form:
+    if "window_s" in form and not isinstance(form.get("lights"), Mapping):
         return form
     s = row.settings
     lit = next((r.action for _w, lane in lanes(rows) if row in lane for r in lane
                 if r.kind == "then" and r.action is not None and r.action.kind == "light_on"), None)
     down = next((r.action for r in row.branches.get("down", ()) if r.action is not None and r.action.kind == "light_on"), None)
-    pct = lambda act, p: act.brightness.get(p) if act is not None and isinstance(act.brightness, Mapping) else None  # noqa: E731
+    if "window_s" in form:
+        return {**form, "lights": list(lit.targets) if lit is not None else [],
+                "down_lights": list(down.targets) if down is not None else [],
+                **{f"{p}_pct": _stair_pct(lit, p) for p in ("evening", "night")},
+                **{f"down_{p}_pct": _stair_pct(down, p) for p in ("evening", "night")}}
+    pct = _stair_pct
     return {"bottom": s.get("a"), "top": s.get("b"), "bottom_distance": s.get("a_distance"), "max_m": s.get("a_max_m"),
             "window_s": s.get("window_s"), "lights": list(lit.targets) if lit is not None else [],
             "down_lights": list(down.targets) if down is not None else [],
             "keep_on_while": down.keep_on_while if down is not None else None,
             **{f"{p}_pct": pct(lit, p) for p in ("evening", "night")},
             **{f"down_{p}_pct": pct(down, p) for p in ("evening", "night")}}
+
+
+def _stair_pct(act, period: str) -> int | None:
+    """A light_on's level in a period: its brightness for it, or the one level its lights share."""
+    if act is None:
+        return None
+    if act.levels:
+        pcts = set((act.levels.get(period) or {}).values())
+        return pcts.pop() if len(pcts) == 1 else None
+    return act.brightness.get(period) if isinstance(act.brightness, Mapping) else None
 
 
 def _primary(rows, run):
@@ -311,9 +329,19 @@ def _q(field: str, label: str, val: float, unit: str, step: float, scale: float 
             "step": step, "scale": scale}
 
 
-def quick(a: Automation, form: Mapping, names: Mapping[str, str]) -> list[dict]:
+def _level_of(lights: Any, period: str, house: HouseSettings) -> int | None:
+    """The one level a period's dimmable lights share (their own, else the house's); None when
+    they differ or it has none."""
+    lv = with_house_levels(lights, house.brightness).get(period) if isinstance(lights, Mapping) else None
+    pcts = {(lv.get("levels") or {}).get(e) for e in lv.get("dimmable") or ()} if isinstance(lv, Mapping) else set()
+    return pcts.pop() if len(pcts) == 1 and None not in pcts else None
+
+
+def quick(a: Automation, form: Mapping, names: Mapping[str, str], house: HouseSettings | None = None) -> list[dict]:
+    """The expanded row's steppers (`house`: the automation's, for a light's "Same as Settings" level)."""
     if a.recipe is None:
         return []
+    house = house or HouseSettings()
     r = a.recipe.id
     if r == "motion_light":
         b = form.get("brightness") or {}
@@ -324,11 +352,13 @@ def quick(a: Automation, form: Mapping, names: Mapping[str, str]) -> list[dict]:
         return [*out, _q("after_s", "After the light goes off", form["after_s"], "min", 1, 60),
                 _q("max_s", "At most", form["max_s"], "min", 5, 60)]
     if r == "staircase":
-        out = [_q("evening_pct", "Stairs evening", form["evening_pct"], "%", 5),
-               _q("night_pct", "night", form["night_pct"], "%", 5)]
-        if form.get("down_lights"):
-            light = names.get(form["down_lights"][0]) or form["down_lights"][0]
-            out.append(_q("down_night_pct", f"{light} night", form["down_night_pct"], "%", 5))
+        # a level per time of day while the period's lights share one (lights by time of day)
+        out = [_q(f"lights.{p}", label, pct, "%", 5) for p, label in (("evening", "Stairs evening"), ("night", "night"))
+               if (pct := _level_of(form.get("lights"), p, house)) is not None]
+        down = form.get("down_lights")
+        if (pct := _level_of(down, "night", house)) is not None:
+            light = down["night"]["dimmable"][0]
+            out.append(_q("down_lights.night", f"{names.get(light) or light} night", pct, "%", 5))
         return [*out, _q("window_s", "Other sensor within", form["window_s"], "s", 5)]
     if r == "gentle_curtains":
         return [_q("open_min", "Open over", form["open_min"], "min", 5), _q("close_min", "Close over", form["close_min"], "min", 5)]
@@ -386,7 +416,7 @@ def _card(co, a: Automation, rows, run, ctx, now: datetime, entries=None) -> tup
         card.update(running=live["running"], held=live["held"], live=live["live"], live_sub=live["live_sub"],
                     live_cls=live["hero_cls"], spark=live["spark"],
                     spark_aria=live["spark_aria"], short=short or ran,
-                    quick=quick(a, form, names))
+                    quick=quick(a, form, names, resolve(h, a.overrides)))
         foot = ran or "Not run yet"
         if today_n and a.recipe is not None and a.recipe.id in ("staircase", "wall_switch"):
             word = ("time", "times") if a.recipe.id == "staircase" else ("press", "presses")
@@ -497,6 +527,7 @@ def _lane(a: Automation, form: Mapping, names: Mapping[str, str], room: str, h: 
     srcs: list[dict] = []
     outs: list[dict] = []
     if r == "staircase":
+        form = stair_form(rows, form) or form
         far = form.get("bottom_distance") and form.get("max_m")
         srcs = [_node("sensor", n(form["bottom"]), f"within {_g(form['max_m'])} m" if far else "presence"),
                 _node("sensor", n(form["top"]), "presence")]
