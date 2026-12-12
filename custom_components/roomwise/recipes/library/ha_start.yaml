@@ -13,6 +13,6 @@ steps:
       - {ha_start: true, wait_min: "$wait_min|or_none"}
   - {id: ha_start.do, then: $action}
 words:
-  does: "Home Assistant starts → wait {wait_min} → {action|action_words|chip:lt}"
-  line: "Home Assistant starts → wait *{wait_min}* → {action|action_words|or:nothing yet}"
+  does: "Home Assistant starts → wait {wait_min} → {action}"
+  line: "Home Assistant starts → wait *{wait_min}* → [{action}|nothing yet]"
   tile: "Home Assistant starts → wait {wait_min} → {action|ph:do something}"

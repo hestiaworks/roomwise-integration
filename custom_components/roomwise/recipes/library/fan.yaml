@@ -47,6 +47,9 @@ steps:
       by_hand: [{id: fan.by_hand, then: {turn_off: $fan}, holds: true}]
       at_most: [{id: fan.at_most, then: {turn_off: $fan}, holds: true}]
 words:
-  does: "{humidity|fan_start} {fan|chip:fn} {humidity|fan_off} · at most {max_s|minutes|chip:num}"
-  line: "{humidity|fan_line}"
+  # how it came on, the fan, how it goes off; AUTO: a humidity sensor and a rise or a level (0: off)
+  parts:
+    turns: "[{.to|is:off}goes off|[{.to|is:on}comes on|changes]]"
+  does: "[{humidity|any}{auto_rise_by|any:auto_level}[{by_hand|is:false}When|By hand, or when] {humidity|chip:sn} [{auto_rise_by|any}rises {auto_rise_by} within {auto_within_s|minutes|chip:num}|reaches {auto_level}] →|Turned on by hand →] {fan|chip:fn} [{humidity|any}{auto_rise_by|any:auto_level}on · off at {margin|plus|chip:num} above before[{by_hand|is:false}|, or {after_s|minutes|chip:num} after [{start_event|not}[{light|not}the fan starts|the light goes off]|[{start_event|items|pluck:entity|same:light}[{light|not}the fan starts|the light {start_event|items|each:turns}]|{start_event}]]]|off {after_s|minutes|chip:num} after [{light|any}{start_event|not}{light|chip:lt} goes off|[{start_event|not}[{light|not}the fan starts|the light goes off]|[{start_event|items|pluck:entity|same:light}[{light|not}the fan starts|the light {start_event|items|each:turns}]|{start_event}]]]] · at most {max_s|minutes|chip:num}"
+  line: "[{humidity|any}{auto_rise_by|any:auto_level}[{by_hand|is:false}Humidity|By hand, or humidity] [{auto_rise_by|any}rises *{auto_rise_by}* in *{auto_within_s|minutes}*|reaches *{auto_level}*] → fan on · off at *{margin|plus}*[{by_hand|is:false}|, or *{after_s|minutes}* after [{start_event|not}[{light|not}the fan starts|the light goes off]|[{start_event|items|pluck:entity|same:light}[{light|not}the fan starts|the light {start_event|items|each:turns}]|{start_event}]]]|By hand → off *{after_s|minutes}* after [{start_event|not}[{light|not}the fan starts|the light goes off]|[{start_event|items|pluck:entity|same:light}[{light|not}the fan starts|the light {start_event|items|each:turns}]|{start_event}]] · at most *{max_s|minutes}*]"
   tile: "By hand, or when {humidity|ph:humidity} rises {auto_rise_by} within {auto_within_s|minutes|chip:num} → {fan|ph:fan} on · off at {margin|plus|chip:num} above before, or {after_s|minutes|chip:num} after {light|ph:the light} goes off"

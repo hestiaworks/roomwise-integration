@@ -1,7 +1,8 @@
 """Filters: the phrases and values that need logic. Pure module.
 
 Word filters — `{key|filter}` / `{key|filter:arg}` in a recipe's words. A filter is code, like a
-block. Each takes the value (the input's, a house-linked one read with the house's setting; or the
+block, and general (`GENERAL_FILTERS`): it names no recipe's inputs (another input only through
+its argument), or it reads one input kind's value; a recipe's own phrases are in its file. Each takes the value (the input's, a house-linked one read with the house's setting; or the
 previous filter's when chained: `{a|names|lower}`), the form as it reads (every input, defaults
 filled in) and the names (entity id → name), plus the `arg` after `:` when the words give one. It
 returns text (words in the sentence: they join the words around them), a `sentence.Part` or a list
@@ -22,12 +23,11 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
-from ..blocks.countdown import as_trigger
 from ..blocks.watchdog import PERSISTENT, duration as _duration
 from ..periods import PERIODS
-from ..sentence import C, P, Part, W, num
+from ..sentence import C, P, Part, num
 from . import kinds_buttons
-from .kinds import action_of, filled, kind_items
+from .kinds import filled, kind_items
 
 
 def _list(value: Any) -> list:
@@ -230,20 +230,19 @@ def pluck(value: Any, form: Mapping, names: Mapping[str, str], arg: str = "") ->
 
 def map_(value: Any, form: Mapping, names: Mapping[str, str], arg: str = "") -> Any:
     """Words for values (`map:slow_start=slow at first/even=evenly/*=along its own curve`): a value
-    not named says the `*` words, else its own with `_` as a space ("hold then open"); no value
-    says nothing."""
+    named says its words; any other text says itself with `_` as a space ("hold then open"); a value
+    with no text (none, a list, a map) says the `*` words, else nothing."""
     table: dict[str, str] = {}
     for pair in arg.split("/"):
         k, eq, v = pair.partition("=")
         if eq:
             table[k.strip()] = v.strip()
-    if isinstance(value, (str, bool, int, float)) and _word(value) in table and _word(value) != "*":
-        return table[_word(value)]
+    if isinstance(value, (str, bool, int, float)):
+        word = _word(value)
+        return table[word] if word in table and word != "*" else word.replace("_", " ")
     if "*" in table:
         return table["*"]
-    if value is None or value == "":
-        return None
-    return value.replace("_", " ") if isinstance(value, str) else str(value)
+    return None if value is None else str(value)
 
 
 def join(value: Any, form: Mapping, names: Mapping[str, str], arg: str = ", ") -> str:
@@ -254,7 +253,7 @@ def join(value: Any, form: Mapping, names: Mapping[str, str], arg: str = ", ") -
 def area_names(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
     """Lights by name ("Hall LED, Porch Light"); more than two lights all in one area are that
     area's lights ("kitchen lights")."""
-    ents = [e for e in _list(value) if e]
+    ents = _list(value)
     area = kinds_buttons._area_lights(ents, names)
     return f"{area} lights" if area else ", ".join(names.get(e) or str(e) for e in ents)
 
@@ -300,7 +299,7 @@ def any_(value: Any, form: Mapping, names: Mapping[str, str], arg: str = "") -> 
     return Answer(filled(value) or any(filled(form.get(k.strip())) for k in arg.split(",") if k.strip()))
 
 
-# --- Word filters: one recipe's phrases ------------------------------------------------------
+# --- Word filters: lights by time of day ----------------------------------------------------
 
 def lights_of(value: Any, form: Mapping, names: Mapping[str, str]) -> list[str]:
     """Lights by time of day → every light once, day first: regular, then dimmable (a plain light
@@ -357,142 +356,6 @@ def how(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
     return "on" if not dimmable and len(set(sets)) == 1 else "by time of day"
 
 
-def curtains(value: Any, form: Mapping, names: Mapping[str, str]) -> list[str]:
-    """Covers (`[{entity, variant}]`) → their entities."""
-    out = []
-    for c in _list(value):
-        entity = c.get("entity") if isinstance(c, Mapping) else c
-        if entity:
-            out.append(entity)
-    return out
-
-
-def curve(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
-    """A curve in a list row: "slow start", "even", "own curve"."""
-    return value.replace("_", " ") if isinstance(value, str) else "own curve"
-
-
-def curve_unless_even(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
-    """", slow start" — nothing for the plain even curve."""
-    return "" if value == "even" else f", {curve(value, form, names)}"
-
-
-_HOW = {"slow_start": "slow at first", "even": "evenly", "hold_then_open": "after a pause"}
-
-
-def curve_how(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
-    """A curve in a sentence: "slow at first", "evenly", "along its own curve"."""
-    return _HOW.get(value, value.replace("_", " ")) if isinstance(value, str) else "along its own curve"
-
-
-_VERB = {"off": "goes off", "on": "comes on"}
-
-
-def _fan_rises(form: Mapping) -> bool:
-    return bool(form.get("humidity")) and bool(form.get("auto_rise_by"))
-
-
-def _fan_auto(form: Mapping) -> bool:
-    return _fan_rises(form) or (bool(form.get("humidity")) and bool(form.get("auto_level")))
-
-
-def _fan_by_hand(form: Mapping) -> bool:
-    return form.get("by_hand") is not False
-
-
-def _fan_after(form: Mapping, names: Mapping[str, str]) -> str:
-    """What the clear-the-air countdown waits for: "the light goes off" (the default)."""
-    ev, light = as_trigger(form.get("start_event")), form.get("light")
-    if ev is None or ev.entity == light:
-        if not light:
-            return "the fan starts"
-        subject, to = "the light", ev.to if ev is not None else "off"
-    else:
-        subject, to = (names.get(ev.entity) or ev.entity) if ev.entity else "it", ev.to
-    return f"{subject} {_VERB.get(to, 'changes')}"
-
-
-def fan_start(value: Any, form: Mapping, names: Mapping[str, str]) -> list[Part]:
-    """How the fan comes on, up to its chip: "Turned on by hand →", or "By hand, or when
-    [Bathroom humidity] rises [8 %] within [10 min] →"."""
-    if not _fan_auto(form):
-        return [W("Turned on by hand →")]
-    hum = C((names.get(form["humidity"]) or form["humidity"]) if form.get("humidity") else "humidity", "sn")
-    if _fan_rises(form):
-        how_ = [W("rises"), C(num(form["auto_rise_by"], "%"), "num"), W("within"), C(_t(form["auto_within_s"]), "num")]
-    else:
-        how_ = [W("reaches"), C(num(form["auto_level"], "%"), "num")]
-    return [W("By hand, or when" if _fan_by_hand(form) else "When"), hum, *how_, W("→")]
-
-
-def fan_off(value: Any, form: Mapping, names: Mapping[str, str]) -> list[Part]:
-    """How it goes off, after the fan's chip (the words then say "· at most …")."""
-    after = C(_t(form["after_s"]), "num")
-    if not _fan_auto(form):
-        light = form.get("light")
-        if light and not form.get("start_event"):
-            return [W("off"), after, W("after"), C(names.get(light) or light, "lt"), W("goes off")]
-        return [W("off"), after, W(f"after {_fan_after(form, names)}")]
-    out = [W("on · off at"), C(f"+{num(form['margin'], '%')}", "num")]
-    if _fan_by_hand(form):
-        return [*out, W("above before, or"), after, W(f"after {_fan_after(form, names)}")]
-    return [*out, W("above before")]
-
-
-def fan_line(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
-    """The Fan's list row line: "By hand, or humidity rises *8 %* in *10 min* → fan on · off at
-    *+5 %*, or *15 min* after the light goes off"."""
-    clear = f"*{_t(form['after_s'])}* after {_fan_after(form, names)}"
-    if not _fan_auto(form):
-        return f"By hand → off {clear} · at most *{_t(form['max_s'])}*"
-    if _fan_rises(form):
-        auto = f"humidity rises *{num(form['auto_rise_by'], '%')}* in *{_t(form['auto_within_s'])}*"
-    else:
-        auto = f"humidity reaches *{num(form['auto_level'], '%')}*"
-    start = f"By hand, or {auto}" if _fan_by_hand(form) else auto.capitalize()
-    out = f"{start} → fan on · off at *+{num(form['margin'], '%')}*"
-    return f"{out}, or {clear}" if _fan_by_hand(form) else out
-
-
-def switch_name(value: Any, form: Mapping, names: Mapping[str, str]) -> str | None:
-    """A wall switch's name (its devices'); nothing while no switch is picked."""
-    return kinds_buttons.named({"devices": value}, names)
-
-
-def switch_does(value: Any, form: Mapping, names: Mapping[str, str]) -> list[Part]:
-    """What a wall switch's buttons do: "→ toggle [Kitchen LED] · double click: brightness steps"."""
-    return kinds_buttons.does({"buttons": value}, names)
-
-
-def switch_line(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
-    """A wall switch's list row line: "*4 buttons* · Kitchen LED, kitchen lights off"."""
-    return kinds_buttons.line({"buttons": value}, names)
-
-
-def appliance(value: Any, form: Mapping, names: Mapping[str, str]) -> str | None:
-    """The appliance (its cycle sensor the value): its name, else its sensor's, else "The
-    appliance"; nothing while none of them nor its plug's power is set."""
-    if not (form.get("appliance_name") or value or form.get("power")):
-        return None
-    return form.get("appliance_name") or names.get(value or "") or "The appliance"
-
-
-def appliance_when(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
-    """Which notices: "starts and finishes", "starts", "finishes"."""
-    start, finish = form.get("notify_start") is not False, form.get("notify_finish") is not False
-    return "starts and finishes" if start and finish else "starts" if start else "finishes"
-
-
-def action_words(value: Any, form: Mapping, names: Mapping[str, str]) -> str | None:
-    """An action input: "restart abcd1234_zigbee2mqtt", "turn on Porch Light"; nothing when none."""
-    action = action_of(value)
-    if action is None:
-        return None
-    targets = ", ".join(names.get(t) or t for t in action.targets)
-    verb = "restart" if action.kind == "addon_restart" else action.kind.replace("_", " ")
-    return f"{verb} {targets}".strip()
-
-
 FILTERS: dict[str, Callable[..., Any]] = {
     "names": names,
     "lower": lower,
@@ -521,19 +384,6 @@ FILTERS: dict[str, Callable[..., Any]] = {
     "how": how,
     "periods": periods,
     "level": level,
-    "curtains": curtains,
-    "curve": curve,
-    "curve_unless_even": curve_unless_even,
-    "curve_how": curve_how,
-    "fan_start": fan_start,
-    "fan_off": fan_off,
-    "fan_line": fan_line,
-    "switch_name": switch_name,
-    "switch_does": switch_does,
-    "switch_line": switch_line,
-    "appliance": appliance,
-    "appliance_when": appliance_when,
-    "action_words": action_words,
     "items": items,
     "where": where,
     "pluck": pluck,

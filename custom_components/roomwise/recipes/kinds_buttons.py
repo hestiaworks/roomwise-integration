@@ -10,10 +10,11 @@ Wall-switch commands never hold.
 `buttons` — `{"<device_id or topic>|<label>": {single, double, long?}}`, each click
 `{do: "toggle" | "on" | "off" | None, targets: [...]}` or `{do: "step", light}`.
 
-Also here, from 0.1's Wall switch recipe: `validate` (the form's own steps), `map` (each button and
-what it does, for the expanded row), `switch_name`, and the words the `switch_*` filters say. An
-entity's area name comes in `names` under `"area:<entity_id>"` (for "kitchen lights off"); a
-switch's own name under its device id, else it is read from the topic.
+Also here, from 0.1's Wall switch recipe: `validate` (the form's own steps) and `map` (each button
+and what it does, for the expanded row). An entity's area name comes in `names` under
+`"area:<entity_id>"` (for "kitchen lights off", also the `area_names` word filter). The recipe's
+sentence and line are in its file (`words:`, over `{buttons|items}`); a switch's name is the
+`switches` kind's words (`kinds.kind_words`).
 """
 
 from __future__ import annotations
@@ -23,7 +24,6 @@ from typing import Any
 
 from ..house import validate_house
 from ..model import Action, Row, Trigger
-from ..sentence import C, Part, W
 
 CLICKS = ("single", "double", "long")
 KINDS = {"toggle": "toggle", "on": "turn_on", "off": "turn_off"}
@@ -120,39 +120,11 @@ def _on_off(click: Mapping, names: Mapping[str, str]) -> str:
 
 
 def does_something(click: Mapping | None) -> bool:
+    """A click that does something: a step with its light, or toggle/on/off with targets."""
     click = click or {}
     if click.get("do") == "step":
         return bool(click.get("light"))
     return click.get("do") in KINDS and bool(click.get("targets"))
-
-
-def _clicks(form: Mapping):
-    """(label, click name, click) for every click that does something, in button order."""
-    for key, clicks in (form.get("buttons") or {}).items():
-        for c in CLICKS:
-            if does_something((clicks or {}).get(c)):
-                yield split_key(key)[1], c, clicks[c]
-
-
-def _toggled(form: Mapping) -> list[str]:
-    out: list[str] = []
-    for _label, _c, click in _clicks(form):
-        if click["do"] == "toggle":
-            out += [t for t in click["targets"] if t not in out]
-    return out
-
-
-def _count(form: Mapping) -> str:
-    n = len(form.get("buttons") or {})
-    return f"{n} button" if n == 1 else f"{n} buttons"
-
-
-def line(form: Mapping, names: Mapping[str, str]) -> str:
-    """"*4 buttons* · Kitchen LED, Staircase LED, kitchen lights off"."""
-    parts = _names(_toggled(form), names)
-    parts += [_on_off(click, names) for _l, _c, click in _clicks(form) if click["do"] in ("on", "off")]
-    parts = list(dict.fromkeys(parts))  # a light two buttons act on is said once
-    return " · ".join([f"*{_count(form)}*", ", ".join(parts)]) if parts else f"*{_count(form)}*"
 
 
 def _cap(text: str) -> str:
@@ -178,44 +150,4 @@ def map(form: Mapping, names: Mapping[str, str]) -> list[tuple[str, str]]:  # no
                 what = _on_off(click, names)
             said.append(_cap(what) if c == "single" else f"{c}: {what}")
         out.append((split_key(key)[1], " · ".join(said) or NOTHING))
-    return out
-
-
-def switch_name(form: Mapping, names: Mapping[str, str]) -> str:
-    """The switch's name: its device's, else the middle of its action topic."""
-    return named(form, names) or "a switch"
-
-
-def named(form: Mapping, names: Mapping[str, str]) -> str | None:
-    """The switch's name, or None while no switch is picked."""
-    for d in form.get("devices") or ():
-        if d.get("device_id") and names.get(d["device_id"]):
-            return names[d["device_id"]]
-        topic = str(d.get("topic") or "").strip("/")
-        if topic:
-            parts = topic.split("/")
-            return parts[-2] if len(parts) >= 2 and parts[-1] == "action" else parts[-1]
-    return None
-
-
-def does(form: Mapping, names: Mapping[str, str]) -> list[Part]:
-    """What the buttons do, after the switch's name: "→ toggle [Kitchen LED] [Staircase LED] · double
-    click: brightness steps · top left: kitchen lights off"."""
-    out: list[Part] = []
-    toggled = _names(_toggled(form), names)
-    rest: list[str] = []
-    if any(click["do"] == "step" for _l, _c, click in _clicks(form)):
-        rest.append("double click: brightness steps")
-    for label, c, click in _clicks(form):
-        if click["do"] in ("on", "off"):
-            where = label.lower() if c == "single" else f"{label.lower()} {c}"
-            rest.append(f"{where}: {_on_off(click, names)}")
-    if toggled:
-        out += [W("→ toggle"), *(C(n, "lt") for n in toggled)]
-        if rest:
-            out.append(W("· " + " · ".join(rest)))
-    elif rest:
-        out.append(W("→ " + " · ".join(rest)))
-    else:
-        out.append(W("→ nothing yet"))
     return out

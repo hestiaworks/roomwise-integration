@@ -174,8 +174,11 @@ def test_map_join_and_cap():
 
 def test_map_unmapped():
     assert render("{x|map:even=evenly}", "hold_then_open") == "hold then open"
-    assert render("{x|map:even=evenly/*=its own way}", "hold_then_open") == "its own way"
-    assert render("{x|map:even=evenly/*=its own way}", [[0, 0], [1, 100]]) == "its own way"
+    assert render("{x|map:even=evenly/*=its own way}", "hold_then_open") == "hold then open"  # text says itself
+    assert render("{x|map:even=evenly/*=its own way}", [[0, 0], [1, 100]]) == "its own way"   # `*`: no text
+    assert render("{x|map:even=evenly/*=its own way}", "") == ""
+    assert F.map_(None, {}, {}, "on=comes on/*=changes") == "changes"
+    assert F.map_(None, {}, {}, "on=comes on") is None
 
 
 def test_join():
@@ -240,6 +243,7 @@ def test_kind_words_each_kind():
     assert kind_words("trigger", None, NAMES) is None
     assert kind_words("curve", "slow_start", {}) == "slow start"
     assert kind_words("curve", [[0, 0], [1, 100]], {}) == "own curve"
+    assert kind_words("curve", "", {}) == ""
     assert kind_words("percent", 5, {}) is None
 
 
@@ -341,3 +345,42 @@ def test_words_checks(words, problem):
 
 def test_parts_may_use_fields_and_inputs():
     assert _problems('  parts:\n    p: "{.label|lower} of {buttons|count}"\n  line: "{buttons|items|each:p}"\n') == []
+
+
+# --- Task 7: the Library says its words with general filters only ----------------------------
+
+def filter_names(words) -> set[str]:
+    """Every filter a recipe's words use."""
+    import re
+
+    out: set[str] = set()
+
+    def walk(v):
+        if isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+        elif isinstance(v, str):
+            for m in re.finditer(r"\{([^{}]*)\}", v):
+                out.update(f.partition(":")[0].strip() for f in m.group(1).split("|")[1:])
+
+    walk(dict(words or {}))
+    return out
+
+
+def test_only_general_filters():
+    from custom_components.roomwise.recipes import kinds_buttons
+
+    assert set(FILTERS) == GENERAL_FILTERS
+    assert not {"line", "does", "named", "switch_name"} & set(dir(kinds_buttons))
+
+
+def test_every_library_file_uses_general_filters_only():
+    from custom_components.roomwise.recipes import LIBRARY, ensure_library
+
+    ensure_library()
+    assert LIBRARY
+    for rid, r in LIBRARY.items():
+        assert filter_names(r.words) <= GENERAL_FILTERS, rid

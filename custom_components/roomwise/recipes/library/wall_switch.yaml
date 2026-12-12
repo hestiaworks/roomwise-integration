@@ -15,6 +15,10 @@ steps:
   # one lane per button that does something: switch.<n>.when and switch.<n>.button (code: kinds_buttons)
   - {id: switch.buttons, buttons: $buttons, with: {devices: $devices, steps: $steps, start_low: $start_low}}
 words:
-  does: "Each button of {devices|switch_name|chip:sn} {buttons|switch_does}"
-  line: "{buttons|switch_line}"
+  # what each click that does something does: toggled lights as chips, then the rest
+  parts:
+    onoff: "{.label|lower}[{.click|is:single}| {.click}]: {.targets|area_names} {.do}"
+    onoff_line: "{.targets|area_names} {.do}"
+  does: "Each button of {devices} [{buttons|items|where:do=toggle|any}→ toggle {buttons|items|where:do=toggle|pluck:targets|chips:lt}[{buttons|items|where:do=step,on,off|any} · [{buttons|items|where:do=step|any}double click: brightness steps[{buttons|items|where:do=on,off|any} · ]]{buttons|items|where:do=on,off|each:onoff}]|[{buttons|items|where:do=step,on,off|any}→ [{buttons|items|where:do=step|any}double click: brightness steps[{buttons|items|where:do=on,off|any} · ]]{buttons|items|where:do=on,off|each:onoff}|→ nothing yet]]"
+  line: "*{buttons|count:button}*[{buttons|items|where:do=toggle,on,off|any} · {buttons|items|where:do=toggle|pluck:targets|names}[{buttons|items|where:do=toggle|any}{buttons|items|where:do=on,off|any}, ]{buttons|items|where:do=on,off|each:onoff_line/, /once}]"
   tile: "Each button of {devices|ph:a switch} → toggle, on, off or brightness steps for {buttons|ph:lights}"

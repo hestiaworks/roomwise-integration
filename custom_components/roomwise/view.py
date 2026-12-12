@@ -31,7 +31,7 @@ from .importer import switch_on_words
 from .gentle.block import covers_of
 from .model import Automation, lanes, row_to_dict
 from .recipes import kinds_buttons
-from .recipes.kinds import with_house_levels
+from .recipes.kinds import kind_words, with_house_levels
 from .sentence import C, W
 
 _ARROW = {"up": "↑ Going up", "down": "↓ Going down", "near": "One end only"}
@@ -553,7 +553,7 @@ def _lane(a: Automation, form: Mapping, names: Mapping[str, str], room: str, h: 
             block, sub = "Clear the air", f"{_g(form['after_s'] / 60)} min after the light goes off"
         outs = [_chip(n(form["fan"]), True)] if form.get("fan") else []
     elif r == "wall_switch":
-        srcs = [_node("button", kinds_buttons.switch_name(form, names),
+        srcs = [_node("button", kind_words("switches", form.get("devices"), names) or "a switch",
                       f"{len(form.get('buttons') or {})} buttons · single, double")]
         block, sub = "Button", "toggle · off · brightness steps"
         seen = []

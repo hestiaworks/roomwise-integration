@@ -28,6 +28,6 @@ steps:
       open:  [{id: gentle.open, then: null}]
       close: [{id: gentle.close, then: null}]
 words:
-  does: "{covers|curtains|chip:lt} open over {open_min} in short moves, {open_curve|curve_how} · close over {close_min} {close_curve|curve_how}"
-  line: "Opens over *{open_min}*, {open_curve|curve} · closes over *{close_min}*{close_curve|curve_unless_even}"
-  tile: "{covers|ph:curtains} open over {open_min} in short moves, {open_curve|curve_how} · close over {close_min}"
+  does: "{covers|items|pluck:entity|chip:lt} open over {open_min} in short moves, {open_curve|map:slow_start=slow at first/even=evenly/hold_then_open=after a pause/*=along its own curve} · close over {close_min} {close_curve|map:slow_start=slow at first/even=evenly/hold_then_open=after a pause/*=along its own curve}"
+  line: "Opens over *{open_min}*, {open_curve} · closes over *{close_min}*[{close_curve|is:even}|, {close_curve}]"
+  tile: "{covers|ph:curtains} open over {open_min} in short moves, {open_curve|map:slow_start=slow at first/even=evenly/hold_then_open=after a pause/*=along its own curve} · close over {close_min}"

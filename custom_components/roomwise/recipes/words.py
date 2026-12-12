@@ -11,6 +11,13 @@ Templates (`words.does`, `words.line`, `words.tile`, `words.outcomes`):
 - `[ … ]` — shown only while every input inside is set (a tile shows it, with its chips; a 0 is
   set here, as 0.1 said "for 0 s");
   `[ … | … ]` — the part after `|` instead while not (a tile shows the first);
+- a kind with words of its own (`kinds.KIND_WORDS`) says them for a bare `{key}`: a switch its
+  name chip, curtains a chip each, an action "restart …" (a chip), a trigger "Porch Light goes
+  off", a curve "slow start";
+- test filters (`is:`, `not`, `same:`, `any`) say nothing: inside `[ … ]` a hole whose last filter
+  is one counts as set by its answer (every other hole by its input's value, as in 0.2);
+- `{x|items|each:<part>[/<sep>[/once]]}` — `words.parts.<part>` said once per record, its fields as
+  `{.field}` holes, joined by `sep` (" · "); a filter's argument keeps its spaces (`join:, `);
 - `*…*` — the list row's keys (`line` keeps them; `does` drops them);
 - in outcomes, `{period}`, `{Period}` and `{name@period}` (`pct@period` → `evening_pct`,
   `down_pct@period` → `down_evening_pct`, a bare number: the words carry the unit); entities

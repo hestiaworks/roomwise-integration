@@ -228,8 +228,8 @@ def kind_words(kind: str, value: Any, names: Mapping[str, str]) -> Any:
         entity = value.get("entity")
         subject = (names.get(entity) or entity) if entity else "it"
         return f"{subject} {_TRIGGER_VERB.get(value.get('to'), 'changes')}"
-    if kind == "curve":
-        if value is None or value == "":
+    if kind == "curve":  # text says itself ("" too, as 0.1 said it); a list of points is its own
+        if value is None:
             return None
         return value.replace("_", " ") if isinstance(value, str) else "own curve"
     return None

@@ -55,6 +55,7 @@ makes:
             name: "{appliance_name} monthly {zone|lower}", id: "sensor.{appliance_name|slug}_monthly_{zone|slug}",
             unit: kWh, device_class: energy, state_class: total}
 words:
-  does: "{cycle_sensor|appliance|chip:sn} {notify_start|appliance_when} → tell {notify_targets|chip:lt} {notify_finish|either:time, energy and cost/the time}"
-  line: "{appliance_name|or:The appliance} {notify_start|appliance_when} → tell {notify_targets|names|or:someone} {notify_finish|either:time, energy and cost/the time}"
+  # the appliance: its name, else its cycle sensor's, else "The appliance" once a sensor or plug is picked
+  does: "[{appliance_name|not}{cycle_sensor|not}[{power|say:The appliance|chip:sn}|{cycle_sensor}]|{appliance_name|or_name:cycle_sensor|or:The appliance|chip:sn}] [{notify_start|is:false}finishes|starts[{notify_finish|is:false}| and finishes]] → tell {notify_targets|chip:lt} {notify_finish|either:time, energy and cost/the time}"
+  line: "{appliance_name|or:The appliance} [{notify_start|is:false}finishes|starts[{notify_finish|is:false}| and finishes]] → tell {notify_targets|names|or:someone} {notify_finish|either:time, energy and cost/the time}"
   tile: "{cycle_sensor|ph:An appliance} finishes → tell {notify_targets|ph:someone} time, energy and cost"
