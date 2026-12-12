@@ -266,7 +266,7 @@ def recipe_file_problem(recipe_id: str, name: str, found: list, keeps: bool = Tr
     first = found[0]
     gone = first.text.startswith("The file is gone")
     detail = f"{recipe_id}.yaml: {first.text}" if gone else f"{recipe_id}.yaml, line {first.line}: {first.text}"
-    if not gone and keeps and "last good" not in first.text:
+    if not gone and keeps and "last good" not in first.text and not getattr(first, "words_only", False):
         detail += " Its automations keep running the last good version until the file is fixed."
     if len(found) > 1:
         detail += f" ({len(found) - 1} more on the recipe’s File tab.)"

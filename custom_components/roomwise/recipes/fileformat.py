@@ -110,6 +110,7 @@ class FileProblem:
     suggestion: str | None = None
     severity: Literal["error", "warning"] = "error"
     retry: bool = False  # not the text's fault (it couldn't be read, its block isn't there yet): read it again
+    words_only: bool = False  # only its words can't be said: its steps run as written (`parse_steps_first`)
 
 
 @dataclass(frozen=True)
@@ -597,16 +598,40 @@ _ID = re.compile(r"[a-z0-9_]+")
 CANT_READ = "Roomwise can’t read this file"
 
 
-def parse(text: str, file_id: str | None = None) -> tuple[RecipeFile | None, list[FileProblem]]:
+def parse(text: str, file_id: str | None = None, *, words: bool = True) -> tuple[RecipeFile | None, list[FileProblem]]:
     """The file and its problems (errors and warnings, by line). Any error: no file. Never raises:
-    whatever the file holds, the worst is an error on line 1."""
+    whatever the file holds, the worst is an error on line 1. `words=False`: its `words:` are
+    neither read nor checked (the file has none)."""
     try:
-        return _parse(text, file_id)
+        return _parse(text, file_id, words)
     except Exception as err:  # noqa: BLE001 - a file, however odd, is a problem, never a crash
         return None, [FileProblem(1, f"{CANT_READ}: {type(err).__name__}: {err}.", retry=True)]
 
 
-def _parse(text: str, file_id: str | None) -> tuple[RecipeFile | None, list[FileProblem]]:
+WORDS_ONLY = "Its steps and settings run as written; until its words are fixed, it says what its steps do."
+
+
+def parse_steps_first(text: str, file_id: str | None = None) -> tuple[RecipeFile | None, list[FileProblem]]:
+    """As `parse`, for a file that runs: one whose only errors are in its `words:` (a word filter
+    gone since it was written, a typo) is read without its words — its steps and settings as
+    written, the plain sentence written from its steps — with one problem at the first of them
+    (`words_only`). Any other error: no file, as `parse`."""
+    r, problems = parse(text, file_id)
+    if r is not None:
+        return r, problems
+    bare, bare_problems = parse(text, file_id, words=False)
+    if bare is None:
+        return None, problems
+    in_words = [p for p in problems if p.severity == "error" and p not in bare_problems]
+    if not in_words:
+        return None, problems
+    first = in_words[0]
+    more = f" ({len(in_words) - 1} more in its words.)" if len(in_words) > 1 else ""
+    return bare, [FileProblem(first.line, f"{first.text}{more} {WORDS_ONLY}", first.suggestion, "error",
+                              words_only=True), *bare_problems]
+
+
+def _parse(text: str, file_id: str | None, read_words: bool = True) -> tuple[RecipeFile | None, list[FileProblem]]:
     try:
         node = yaml.compose(text, Loader=yaml.SafeLoader)
         data = yaml.safe_load(text)
@@ -662,7 +687,7 @@ def _parse(text: str, file_id: str | None) -> tuple[RecipeFile | None, list[File
         makes = {}
     c.dollars(makes, ("makes",))
     c.makes(makes, steps)
-    words = c.words(data.get("words"))
+    words = c.words(data.get("words")) if read_words else {}
     upgrade = c.upgrade(data.get("upgrade"), version)
     problems = sorted(c.problems, key=lambda p: p.line)
     if any(p.severity == "error" for p in problems):

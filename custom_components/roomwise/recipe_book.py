@@ -38,7 +38,8 @@ from . import recipes
 from .model import Row
 from .recipes import apply
 from .recipes.compile import makes_of, steps_of
-from .recipes.fileformat import CANT_READ, FileProblem, Input, RecipeFile, dump, parse
+from .recipes.fileformat import CANT_READ, FileProblem, Input, RecipeFile, dump, parse, parse_steps_first
+from .copies_0_2 import upgrade_words
 from .store import ConfigStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -224,26 +225,28 @@ class RecipeBook:
             except OSError as err:
                 self.folder_error = str(err.strerror or err)
                 now = {}
-            return self._read({*now, *self.config.recipes_cache}) if not self.folder_error else {}
+            found = self._read({*now, *self.config.recipes_cache}) if not self.folder_error else {}
+            return self._upgrade_files(found)
 
         try:
             found = await self.hass.async_add_executor_job(read_all)
             cache = self.config.recipes_cache
+            upgraded = self._upgrade_cache()
             for rid, (text, _mtime, _err) in found.items():
                 if text is not None and rid in cache and cache[rid] != text:
-                    if (r := parse(cache[rid], rid)[0]) is not None:
+                    if (r := parse_steps_first(cache[rid], rid)[0]) is not None:
                         self.mine[rid] = r
             if self.folder_error:  # nothing read: what the store remembers runs
                 for rid, text in cache.items():
-                    if (r := parse(text, rid)[0]) is not None:
+                    if (r := parse_steps_first(text, rid)[0]) is not None:
                         self.mine[rid] = r
-            if self._take(found):
+            if self._take(found) or upgraded:
                 await self.config.async_save()
         except Exception as err:  # noqa: BLE001 - My recipes never stop Roomwise from starting
             _LOGGER.exception("Roomwise: My recipes can't be read; the recipes as they last were run")
             self.folder_error = f"{type(err).__name__}: {err}"
             for rid, text in self.config.recipes_cache.items():  # what the store remembers runs
-                if rid not in self.mine and (r := parse(text, rid)[0]) is not None:
+                if rid not in self.mine and (r := parse_steps_first(text, rid)[0]) is not None:
                     self.mine[rid] = r
         self.use()
 
@@ -262,6 +265,37 @@ class RecipeBook:
             self.use()
             return self.mine != before or self.problems != problems or self.incoming != incoming
 
+    # ---- copies from 0.2 ------------------------------------------------------------------------
+
+    def _upgrade_files(self, found: dict[str, tuple[str | None, float | None, str | None]]):
+        """Executor, at the start: each My copy whose words are 0.2's Library words (`words_0_2`)
+        written again once with the 0.3 words, its comments kept; a write that fails leaves the file
+        as it was (it then reads without its words: `parse_steps_first`)."""
+        out = dict(found)
+        for rid, (text, _mtime, error) in found.items():
+            if text is None or error is not None:
+                continue
+            new = upgrade_words(text, rid, recipes.LIBRARY)
+            if new is None:
+                continue
+            try:
+                out[rid] = (new, self._write(rid, new), None)
+            except OSError as err:
+                _LOGGER.warning("Roomwise: %s%s can't be written with its 0.3 words: %s", rid, SUFFIX, err)
+                continue
+            _LOGGER.info("Roomwise: %s%s now says its words as 0.3 does", rid, SUFFIX)
+        return out
+
+    def _upgrade_cache(self) -> bool:
+        """The store's last good texts given the 0.3 words as their files are (`_upgrade_files`);
+        True when any changed."""
+        changed = False
+        for rid, text in list(self.config.recipes_cache.items()):
+            if (new := upgrade_words(text, rid, recipes.LIBRARY)) is not None:
+                self.config.recipes_cache[rid] = new
+                changed = True
+        return changed
+
     def _used(self) -> set[str]:
         return {a.recipe.id for a in self.config.automations.values() if a.recipe is not None}
 
@@ -269,6 +303,17 @@ class RecipeBook:
         """The text as Roomwise would take it: it reads (`parse`) and it builds — with the defaults,
         with every automation made from it, its words and tabs (`apply.trial`)."""
         r, problems = parse(text, recipe_id)
+        if r is None:
+            return None, problems
+        if (p := apply.trial(r, self.mine.get(recipe_id), self.config.automations, self.config.house,
+                             self.config.engine)) is not None:
+            return None, [p, *problems]
+        return r, problems
+
+    def _check_running(self, text: str, recipe_id: str) -> tuple[RecipeFile | None, list[FileProblem]]:
+        """`check` for a file that is read to run: one whose only errors are in its words runs its
+        steps as written, with the plain sentence (`parse_steps_first`)."""
+        r, problems = parse_steps_first(text, recipe_id)
         if r is None:
             return None, problems
         if (p := apply.trial(r, self.mine.get(recipe_id), self.config.automations, self.config.house,
@@ -311,7 +356,7 @@ class RecipeBook:
             self.incoming.pop(rid, None)
             self._fallback(rid, [FileProblem(1, f"{CANT_READ}: {error}.", retry=True)])
             return False
-        r, problems = self.check(text, rid)
+        r, problems = self._check_running(text, rid)
         if r is None:
             self.incoming.pop(rid, None)
             self._fallback(rid, problems)
@@ -365,7 +410,7 @@ class RecipeBook:
         if rid in self.mine:
             return
         good = self.config.recipes_cache.get(rid)
-        r = parse(good, rid)[0] if good is not None else None
+        r = parse_steps_first(good, rid)[0] if good is not None else None
         if r is not None:
             self.mine[rid] = r
 
