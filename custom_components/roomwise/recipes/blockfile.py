@@ -38,7 +38,7 @@ import yaml
 
 from .. import blocks
 from .fileformat import (
-    CANT_READ, PERIODS, RESERVED, FileProblem, Input, Section, Suggestion, _block, _Check, _close, _either,
+    CANT_READ, PERIODS, RESERVED, WORDS_ONLY, FileProblem, Input, Section, Suggestion, _block, _Check, _close, _either,
     _fits, _flow, _input_map, _kind_detail, _lenient, _lenient_inputs, _Lines, _mean, _plain, _ranked, _scalar,
     _show, file_blocks)
 from .filters import FILTERS
@@ -476,20 +476,42 @@ def _used_blocks(steps) -> list[str]:
 
 # --- Parse ---------------------------------------------------------------------------------
 
-def parse_block(text: str, file_id: str | None = None, known: Mapping[str, BlockFile] | None = None
-                ) -> tuple[BlockFile | None, list[FileProblem]]:
+def parse_block(text: str, file_id: str | None = None, known: Mapping[str, BlockFile] | None = None, *,
+                words: bool = True) -> tuple[BlockFile | None, list[FileProblem]]:
     """The block and its problems (errors and warnings, by line). Any error: no block. `known`:
     the other file blocks (a step may use them; a circle through them is refused); None: those
-    in use (`recipes.FILE_BLOCKS`), this one left out. Never raises."""
+    in use (`recipes.FILE_BLOCKS`), this one left out. `words=False`: its `words:` are neither read
+    nor checked. Never raises."""
     if known is None:
         known = {k: v for k, v in file_blocks().items() if k != file_id}
     try:
-        return _parse(text, file_id, known)
+        return _parse(text, file_id, known, words)
     except Exception as err:  # noqa: BLE001 - a file, however odd, is a problem, never a crash
         return None, [FileProblem(1, f"{CANT_READ}: {type(err).__name__}: {err}.", retry=True)]
 
 
-def _parse(text: str, file_id: str | None, known: Mapping[str, BlockFile]) -> tuple[BlockFile | None, list[FileProblem]]:
+def parse_block_steps_first(text: str, file_id: str | None = None, known: Mapping[str, BlockFile] | None = None
+                            ) -> tuple[BlockFile | None, list[FileProblem]]:
+    """As `parse_block`, for a block that runs (`fileformat.parse_steps_first`'s rule): one whose
+    only errors are in its `words:` is read without its words — its steps or states as written —
+    with one problem (`words_only`) at the first of them. Any other error: no block."""
+    b, problems = parse_block(text, file_id, known)
+    if b is not None:
+        return b, problems
+    bare, bare_problems = parse_block(text, file_id, known, words=False)
+    if bare is None:
+        return None, problems
+    in_words = [p for p in problems if p.severity == "error" and p not in bare_problems]
+    if not in_words:
+        return None, problems
+    first = in_words[0]
+    more = f" ({len(in_words) - 1} more in its words.)" if len(in_words) > 1 else ""
+    return bare, [FileProblem(first.line, f"{first.text}{more} {WORDS_ONLY}", first.suggestion, "error",
+                              words_only=True), *bare_problems]
+
+
+def _parse(text: str, file_id: str | None, known: Mapping[str, BlockFile],
+           read_words: bool = True) -> tuple[BlockFile | None, list[FileProblem]]:
     try:
         node = yaml.compose(text, Loader=yaml.SafeLoader)
         data = yaml.safe_load(text)
@@ -582,7 +604,7 @@ def _parse(text: str, file_id: str | None, known: Mapping[str, BlockFile]) -> tu
     if kind in BLOCK_KINDS:
         c.remember = remember
         c.block_makes(makes, kind, steps)
-    words = c.words(data.get("words"))
+    words = c.words(data.get("words")) if read_words else {}
     problems = sorted(c.problems, key=lambda p: p.line)
     if any(p.severity == "error" for p in problems):
         return None, problems

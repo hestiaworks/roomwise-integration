@@ -8,7 +8,7 @@ import pytest
 
 from custom_components.roomwise import blocks
 from custom_components.roomwise.recipes.blockfile import (
-    State, Transition, complete_block, dump_block, duration_s, parse_block)
+    State, Transition, complete_block, dump_block, duration_s, parse_block, parse_block_steps_first)
 from custom_components.roomwise.recipes.fileformat import Input
 
 from .blockfiles import CYCLE_STATES, LIGHT_FOR_A_WHILE, Edit, edit
@@ -222,3 +222,12 @@ def test_durations():
 def test_state_and_transition_shapes():
     assert State("idle") == State("idle", (), None)
     assert Transition({"sensor": "x"}, line=3) == Transition({"sensor": "x"}, line=9)  # lines don't count
+
+
+def test_problems_only_in_its_words_never_discard_its_steps():
+    text = LIGHT_FOR_A_WHILE.replace("{for_s|minutes}", "{for_s|minuts}")
+    assert parse_block(text, "light_for_a_while")[0] is None
+    b, probs = parse_block_steps_first(text, "light_for_a_while")
+    assert b is not None and b.words == {} and [s["id"] for s in b.steps] == ["on", "off", "done"]
+    assert len(probs) == 1 and probs[0].words_only and probs[0].text.startswith("There’s no word filter “minuts”")
+    assert parse_block_steps_first(text.replace("give: done", "give: dun"), "light_for_a_while")[0] is None
