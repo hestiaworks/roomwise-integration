@@ -94,6 +94,16 @@ def _body(src: str, head: str) -> str:
     return src[start:src.index("\n  }\n", start)]
 
 
+def test_a_stale_question_sends_nothing():
+    """Re-review N4: the ask row's button sent the draft as it is now, edited after the question."""
+    src = PAGE.read_text(encoding="utf-8")
+    row = _body(src, "  _askRow(where) {")
+    assert "a.snap = this._askSnap(where)" in row and "a.snap !== this._askSnap(where)" in row
+    assert "if (a.snap === this._askSnap(where)) await a.go();" in row
+    snap = _body(src, "  _askSnap(where) {")
+    assert "this._draft" in snap and "this._zed" in snap
+
+
 def test_my_recipes_rows_can_be_removed():
     """0.2.1: a quiet Remove on each My recipes row, asked first; off with "Used by …" when in use."""
     src = PAGE.read_text(encoding="utf-8")

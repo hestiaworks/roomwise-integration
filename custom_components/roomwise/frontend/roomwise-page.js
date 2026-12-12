@@ -2042,11 +2042,21 @@ class RoomwisePage extends HTMLElement {
   _askRow(where) {
     const a = this._saveAsk;
     if (!a || a.where !== where) return "";
+    // asked about the draft as it was: a change since makes the question stale, and its button
+    // would send the changed draft with confirm. The question goes; Save asks again.
+    if (a.snap === undefined) a.snap = this._askSnap(where);
+    else if (a.snap !== this._askSnap(where)) { this._saveAsk = null; return ""; }
     const used = (a.used || []).length ? ` Used in ${esc(a.used.join(", "))}.` : "";
     const button = a.button || (/^Delete /.test(a.confirm) ? "Delete" : "Save");
-    return `<div class="confirm-row" role="alertdialog" aria-label="${esc(button)}"><span class="grow">${esc(a.confirm).replace(/^(.+?\?)/, "<b>$1</b>")}${used}</span><button type="button" class="btn sm quiet" ${this._on(() => { this._saveAsk = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(async () => { this._saveAsk = null; await a.go(); this._render(); })}>${esc(button)}</button></div>`;
+    return `<div class="confirm-row" role="alertdialog" aria-label="${esc(button)}"><span class="grow">${esc(a.confirm).replace(/^(.+?\?)/, "<b>$1</b>")}${used}</span><button type="button" class="btn sm quiet" ${this._on(() => { this._saveAsk = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(async () => { this._saveAsk = null; if (a.snap === this._askSnap(where)) await a.go(); this._render(); })}>${esc(button)}</button></div>`;
   }
 
+  /** What a save question was asked about: the draft (Settings, Steps) or the zone being edited. */
+  _askSnap(where) {
+    if (/^[as]:/.test(where)) return JSON.stringify(this._draft ?? null);
+    if (where === "tariff") return JSON.stringify(this._zed ? { ...this._zed, err: null } : null);
+    return "";
+  }
 
   /** The foot of every automation's Settings: Delete, asked first in a confirm-row. */
   _deleteSection(d) {
