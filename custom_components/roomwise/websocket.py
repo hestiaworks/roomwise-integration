@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any
 
 import voluptuous as vol
+import yaml
 from homeassistant.components import websocket_api
 from homeassistant.components.websocket_api import messages
 from homeassistant.core import HomeAssistant, callback
@@ -360,6 +361,13 @@ async def ws_save(hass, connection, msg, co) -> None:
         connection.send_result(msg["id"], {"ok": True})
 
 
+def _shown_level(q: Mapping) -> float | None:
+    try:
+        return float(q["val"]) * float(q.get("scale") or 1)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def _quick_value(a: Automation, q: Mapping, field: str, value: float) -> tuple[Automation | None, str | None]:
     """The automation with one stepper's value set. A house-linked value it follows the house for
     (or already sets in its overrides) goes into its overrides, one period at a time; else the form."""
@@ -371,10 +379,12 @@ def _quick_value(a: Automation, q: Mapping, field: str, value: float) -> tuple[A
         return None, err
     form = dict(a.recipe.form)
     own = {k: dict(v) if isinstance(v, Mapping) else v for k, v in a.overrides.items()}
-    if f.kind == "period_lights":  # lights by time of day: every dimmable light of the period at this level
+    if f.kind == "period_lights":  # lights by time of day: the dimmable lights of the period at the level shown
         lights = copy.deepcopy(dict(form.get(key) or {}))
         p = dict(lights.get(sub) or {})
-        p["levels"] = {**(p.get("levels") or {}), **{e: value for e in p.get("dimmable") or ()}}
+        have, shown = p.get("levels") or {}, _shown_level(q)
+        # a light with a level of its own that is not the one shown keeps it: the stepper moves the lights that share it
+        p["levels"] = {**have, **{e: value for e in p.get("dimmable") or () if shown is None or have.get(e, shown) == shown}}
         form[key] = {**lights, sub: p}
     elif f.house_key is not None and form.get(key) is None:
         hkey, _, hsub = f.house_key.partition(".")
@@ -946,6 +956,16 @@ def ws_recipe_get(hass, connection, msg, co) -> None:
     })
 
 
+def _words_in(text: str) -> dict:
+    """The `words:` block of a recipe's text as written, whatever it says ({} when there is none)."""
+    try:
+        found = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return {}
+    words = found.get("words") if isinstance(found, Mapping) else None
+    return dict(words) if isinstance(words, Mapping) else {}
+
+
 @_command({"type": "recipe/dump", vol.Required("recipe_id"): _RECIPE_ID, vol.Required("model"): dict,
            vol.Optional("op"): dict, vol.Optional("text"): str}, is_async=False)
 def ws_recipe_dump(hass, connection, msg, co) -> None:
@@ -960,6 +980,8 @@ def ws_recipe_dump(hass, connection, msg, co) -> None:
             connection.send_result(msg["id"], {"errors": {"op": "That step isn’t in the recipe any more."}})
             return
     try:
+        if msg.get("text") and not m.get("words"):
+            m = {**m, "words": _words_in(msg["text"])}   # the tabs show a file with broken words without them
         text = dump(edit.file_of(m, rid))
         if msg.get("text"):
             text = keep_comments(msg["text"], text)

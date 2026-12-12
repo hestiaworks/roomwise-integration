@@ -954,6 +954,17 @@ async def test_quick_sets_the_level_of_every_stair_light_that_night(hass, rw_sta
     assert lights["night"]["levels"] == {"light.a": 15} and "levels" not in lights["evening"]
 
 
+def test_quick_changes_only_the_lights_at_the_shared_level():
+    """0.3: a light with a level of its own that differs is left alone (a stale stepper never flattens it)."""
+    from custom_components.roomwise.websocket import _quick_value
+    a = replace(STAIRS, recipe=replace(STAIRS.recipe, form={**STAIRS.recipe.form, "lights": {
+        "night": {"regular": [], "dimmable": ["light.a", "light.b", "light.c"], "levels": {"light.a": 30, "light.b": 60}}}}))
+    new, err = _quick_value(a, {"unit": "%", "val": "30", "scale": 1}, "lights.night", 15)
+    assert err is None
+    # a (30) and c (no level of its own: follows the house, which the stepper showed as 30) change; b stays
+    assert new.recipe.form["lights"]["night"]["levels"] == {"light.a": 15, "light.b": 60, "light.c": 15}
+
+
 # --- 0.3: "Make an automation from it" survives a reload; zones renamed by id ---------------------
 
 async def _recipes(ws) -> dict:

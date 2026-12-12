@@ -282,6 +282,11 @@ def test_detail_staircase():
     assert d["house_from"] == []
 
 
+def test_staircase_detail_has_house_brightness():
+    d = automation_detail(drawn(), "staircase_lights", NOW)
+    assert d["house_brightness"] == {"day": 70, "evening": 30, "night": 10}
+
+
 def test_detail_fans():
     co = drawn()
     bath = automation_detail(co, "bath_fan", NOW)

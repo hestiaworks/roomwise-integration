@@ -41,7 +41,7 @@ def test_blanks_are_dashed_chips_named_by_their_input():   # row_parts used to c
     from .test_recipe_golden_0_2 import STAIRS_V2_FILE
     assert [p["cls"] for p in worded_steps(STAIRS_V2_FILE)[1]["parts"] if p["text"] == "evening"] == ["chip"]
     # 0.3: the periods come from its lights, a setting's chip
-    assert [(p["text"], p["cls"]) for p in steps[1]["parts"]] == [("it is", "w"), ("Lights", "chip ph")]
+    assert [(p["text"], p["cls"]) for p in steps[1]["parts"]] == [("it is a time of day with lights in", "w"), ("Lights", "chip ph")]
 
 
 @pytest.mark.parametrize("rid", sorted(LIBRARY))

@@ -233,6 +233,18 @@ def _plain_step(d: Mapping, at: str, found: Mapping[str, str], names: Mapping[st
     return {"kw": kw, "kw_cls": f"kw {cls}", "parts": parts, "note": "", "ind": bool(at), "ids": [d["id"]], "at": at}
 
 
+def _lit_periods(parts: list[dict], inputs: Mapping[str, Input]) -> list[dict]:
+    """"it is [Lights]" reads as it means when the times of day come from lights by time of day:
+    the row is for the times of day that setting has a light in."""
+    out = list(parts)
+    for n, p in enumerate(out):
+        i = inputs.get((p.get("edit") or {}).get("blank", ""))
+        if n and i is not None and i.kind == "lights by time of day" and p["edit"].get("path") == "condition/periods" \
+                and out[n - 1] == {"text": "it is", "cls": "w"}:
+            out[n - 1] = {"text": "it is a time of day with lights in", "cls": "w"}
+    return out
+
+
 def worded_steps(r: RecipeFile) -> list[dict]:
     """The recipe's steps as the Steps screen shows them (`sentence.steps`' shape, parts as dicts),
     every blank a `chip ph` with its input's label and `edit.blank` its key. A row `sentence`
@@ -247,7 +259,7 @@ def worded_steps(r: RecipeFile) -> list[dict]:
     except Exception:  # noqa: BLE001 - a row it can't word is shown plainly
         worded = None
     if worded is not None:
-        return [{**st, "parts": _parts(st, found, names)} for st in worded]
+        return [{**st, "parts": _lit_periods(_parts(st, found, names), inputs)} for st in worded]
     out: list[dict] = []
 
     def walk(items: list[dict], at: str) -> None:

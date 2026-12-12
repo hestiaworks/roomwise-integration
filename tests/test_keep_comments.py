@@ -120,3 +120,19 @@ def test_a_trailing_comment_after_an_apostrophe_stays():
     out = keep_comments(text, dump(r))
     assert _same(out, dump(r)) and "# renamed by me" in out
     assert "it's a note" in keep_comments(TEXT.replace("# what the list shows", "# it's a note"), dump(parse(TEXT, "stairs")[0]))
+
+
+async def test_dump_keeps_the_words_of_a_file_whose_words_are_broken(hass, hass_ws_client, hass_admin_user, rw_two_stairs):  # noqa: F811
+    """0.3: a recipe whose words can't be said still runs, so the tabs show it without words; an edit
+    from Settings or Steps sends the file's text, and the server writes the words block back as it was."""
+    co = rw_two_stairs.coordinator
+    text = yaml.safe_load(co.book.path("staircase").read_text(encoding="utf-8"))
+    text["words"] = {"does": "Lights {lights|nope}"}
+    broken = yaml.safe_dump(text, sort_keys=False, allow_unicode=True)
+    ws = await ws_now(hass, hass_ws_client, hass_admin_user)
+    m = (await ask(ws, {"type": "roomwise/recipe/get", "recipe_id": "staircase"}))["result"]["model"]
+    m["words"] = {}   # what the steps-first read of a file with broken words gives the tabs
+    m["inputs"].append({"key": "extra_s", "kind": "seconds", "default": 5, "label": "Extra", "section": "stairs"})
+    r = (await ask(ws, {"type": "roomwise/recipe/dump", "recipe_id": "staircase", "model": m, "text": broken}))["result"]
+    out = yaml.safe_load(r["text"])
+    assert out["words"] == {"does": "Lights {lights|nope}"} and "extra_s" in out["inputs"]

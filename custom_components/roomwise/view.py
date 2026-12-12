@@ -932,7 +932,7 @@ def automation_detail(co, automation_id: str, now: datetime) -> dict:
         "does": does, "hero": live["hero"], "hero_sub": live["hero_sub"], "hero_cls": live["hero_cls"],
         "facts": facts, "log": _log(co, a, now, ctx.tz), "chart": chart, "trip": trip, "cdown": cdown,
         "steps": steps_view(rows, names, h), "rows": [row_to_dict(r) for r in rows], "recipe_note": note, "form": form, "fields": fields,
-        "made_for_ha": _made(co, a.id),
+        "made_for_ha": _made(co, a.id), "house_brightness": dict(resolve(h, a.overrides).brightness),
         "house_from": [f.key for f in recipes.RECIPES[a.recipe.id].fields if _follows_house(a, f)]
         if a.recipe is not None and a.recipe.id in recipes.RECIPES else [],
     }
