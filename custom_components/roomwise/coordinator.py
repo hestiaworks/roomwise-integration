@@ -210,6 +210,8 @@ class RoomwiseCoordinator:
         self._data_stale = True
         self._data_failed: str | None = None
         self.broken: dict[str, str] = {}  # automation id → what can't run (it is skipped, a Problem says so)
+        # automation id → (when, words): a state machine of it stopped a loop (a Problem until it is saved)
+        self.runaway: dict[str, tuple[datetime, str]] = {}
         self._rows: dict[str, tuple[Automation, HouseSettings, EngineSettings, tuple[Row, ...]]] = {}
         self._page_listeners: list[Callable[[], None]] = []
         self._page_unsub: Callable[[], None] | None = None
@@ -302,6 +304,11 @@ class RoomwiseCoordinator:
             rows = ()
         self._rows[a.id] = (a, house, eng, rows)
         return rows
+
+    def _ran_away(self, aid: str, eff, now: datetime) -> None:
+        """A state machine stopped a loop on this input: a Problem (the automation keeps running)."""
+        if eff.runaway:
+            self.runaway[aid] = (now, eff.runaway[-1])
 
     def _broke(self, a: Automation, err: Exception) -> None:
         """An automation that can't be built or stepped: logged once (then at debug level), skipped,
@@ -821,6 +828,7 @@ class RoomwiseCoordinator:
         """The recipes in use changed: every automation's rows are built again."""
         self._rows.clear()
         self.broken.clear()
+        self.runaway.clear()
         self._rewatch()
         self._arm_timer()
         self._notify()
@@ -860,6 +868,7 @@ class RoomwiseCoordinator:
                 await self._restart_rows(old, gone)
             self.config.automations[a.id] = a
             self.broken.pop(a.id, None)
+            self.runaway.pop(a.id, None)
             await self.config.async_save()
             if restart:
                 await self.runtime.async_save_now()
@@ -915,6 +924,7 @@ class RoomwiseCoordinator:
             self.config.automations.pop(automation_id, None)
             self.runtime.runs.pop(automation_id, None)
             self.broken.pop(automation_id, None)
+            self.runaway.pop(automation_id, None)
             self._rows.pop(automation_id, None)
             self.history.forget(automation_id)  # one made later with the same name starts afresh
             await self.config.async_save()
@@ -1206,8 +1216,10 @@ class RoomwiseCoordinator:
             except Exception as err:  # noqa: BLE001 - one automation must never stop the others
                 self._broke(a, err)
                 return False
-            if not catch_up.only_turns_off(run, eff.commands, eff.run):
+            if not catch_up.only_turns_off(run, eff.commands, eff.run,
+                                           empty=catch_up.empty_counts(self.rows_of(a), key)):
                 return False
+            self._ran_away(aid, eff, now)
             self.runtime.runs[aid] = eff.run
             self._follow_moves(a, run, eff.run)
             lines = [replace(line, why=_late(line.why, late), key=True) for line in eff.log]
@@ -1564,6 +1576,7 @@ class RoomwiseCoordinator:
                 self._broke(a, err)
                 return
             self.runtime.runs[automation_id] = eff.run
+            self._ran_away(automation_id, eff, now)
             self._follow_moves(a, before, eff.run)
             if _cycle_changed(before, eff.run):
                 # a power-cycle starts or ends: on disk before the plug is switched, so a restart
@@ -1802,6 +1815,7 @@ class RoomwiseCoordinator:
             self._broke(a, err)
             return
         self.runtime.runs[aid] = eff.run
+        self._ran_away(aid, eff, at)
         for line in eff.log:
             self.history.add(entry_of(line, a, area))
         for trip in eff.trips:

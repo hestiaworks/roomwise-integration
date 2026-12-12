@@ -171,7 +171,8 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
              cover_ids: Mapping[str, Mapping[str, str]] | None = None,
              broken: Mapping[str, str] | None = None,
              recipe_files: Mapping[str, tuple[str, list]] | None = None,
-             extra: list[Problem] | tuple[Problem, ...] = (), paused: bool = False) -> list[Problem]:
+             extra: list[Problem] | tuple[Problem, ...] = (), paused: bool = False,
+             runaways: Mapping[str, tuple[datetime, str]] | None = None) -> list[Problem]:
     """What is wrong now, critical first. `rows_of` gives an automation's rows as it runs them;
     `mqtt_ok` is `coordinator.buttons_heard is not False`; `failed` is `coordinator.failed`;
     `cover_ids` is the gentle covers' records in `ConfigStore.taken_ids` (automation id → `{own, old}`; a
@@ -179,7 +180,8 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
     `broken` is `coordinator.broken` (automations skipped because they can't run as set up);
     `recipe_files` is {recipe id: (its name, the file's errors)} for My recipes files that can't be
     used now (`RecipeBook.broken`); `extra` are the house settings' own (`tariff_problems`); `paused`:
-    Settings › Roomwise "Pause all" is on (an info line)."""
+    Settings › Roomwise "Pause all" is on (an info line); `runaways`: `coordinator.runaway`
+    (automation id → (when, words): a state machine that stopped a loop)."""
     house = house or HouseSettings()
     out: list[Problem] = []
     owned: list[tuple[Automation, tuple[Row, ...]]] = []
@@ -195,6 +197,8 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
             out.append(_cant_run(a, f"{type(err).__name__}: {err}"))
             continue
         out += found
+        if a.enabled and a.id in (runaways or {}):
+            out.append(runaway(a, runaways[a.id][1], runaways[a.id][0]))
         owned.append((a, rows))
         buttons = buttons or (a.enabled and _has_buttons(rows))
     for rid, (name, found, *keeps) in (recipe_files or {}).items():
@@ -271,6 +275,12 @@ def recipe_file_problem(recipe_id: str, name: str, found: list, keeps: bool = Tr
     if len(found) > 1:
         detail += f" ({len(found) - 1} more on the recipe’s File tab.)"
     return Problem(f"recipe_file:{recipe_id}", "warning", f"The {name} recipe file has a problem", detail, None, None)
+
+
+def runaway(a: Automation, words: str, since: datetime | None) -> Problem:
+    """A state machine of the automation stopped a loop (`Effects.runaway`); it keeps running."""
+    return Problem(f"runaway:{a.id}", "warning", f"{a.name} stopped a loop",
+                   f"{words} {a.name} keeps running; look at that state’s ways out in the block’s file.", a.id, since)
 
 
 def _cant_run(a: Automation, what: str) -> Problem:

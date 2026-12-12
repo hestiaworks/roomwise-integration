@@ -17,7 +17,15 @@ and the last 20 events when an invariant breaks:
 1. a held light is never off (nor turned off by a command while someone still holds it);
 2. every timer fires or is cancelled: nothing is due in the past;
 3. memory reads back as saved: the run state, the holds and the gone sensors survive JSON;
-4. a sensor the Watchdog remembers as out is timed, told, or was left as it was (said in Activity).
+4. a sensor the Watchdog remembers as out is timed, told, or was left as it was (said in Activity);
+5. a state machine is always in one of its declared states, and each of its timers is `after` or
+   `for.<that state>.<n>`.
+
+Besides one automation per Library recipe, two use blocks (made from the recipes below, kept as
+their own steps so the Library's list doesn't change): `washer_states` (the appliance cycle as a
+state machine, turning a light off as "finished" ends) and `hall_lfaw` (lights for a while, a
+block built from steps). `use_sim_blocks()` puts their block files in use; the caller takes them
+out again (`recipes.use_blocks({})`).
 """
 from __future__ import annotations
 
@@ -28,7 +36,8 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from custom_components.roomwise import catch_up, engine, holds
+from custom_components.roomwise import blocks, catch_up, engine, holds
+from custom_components.roomwise.blocks.machine import MachineBlock
 from custom_components.roomwise.blocks.base import Ctx, Reading
 from custom_components.roomwise.catch_up import HA_OFF, PAUSED
 from custom_components.roomwise.engine import EngineInput, RunState
@@ -37,8 +46,12 @@ from custom_components.roomwise.gone import GONE, GoneHold
 from custom_components.roomwise.holds import HoldBook
 from custom_components.roomwise.house import HouseSettings
 from custom_components.roomwise.model import Automation
-from custom_components.roomwise.recipes import ensure_library, new_from_recipe, rows_of
+from custom_components.roomwise.recipes import ensure_library, new_from_recipe, rows_of, use_blocks
+from custom_components.roomwise.recipes.blockfile import parse_block
+from custom_components.roomwise.recipes.compile import build_rows
+from custom_components.roomwise.recipes.fileformat import parse
 
+from .blockfiles import CYCLE_STATES_OFF_AFTER, LIGHT_FOR_A_WHILE
 from .stairs import v3
 
 T0 = datetime(2026, 12, 1, 5, 0, tzinfo=timezone.utc)
@@ -86,13 +99,54 @@ FORMS: dict[str, tuple[str, dict]] = {
 }
 
 
+WASHER_STATES = """\
+recipe: washer_states
+name: Washer states
+inputs:
+  power:  {type: sensor, label: Power}
+  lights: {type: lights, default: [], label: Lights}
+steps:
+  - {id: washer.cycle, block: cycle_states, with: {power: $power, lights: $lights}}
+"""
+
+HALL_LFAW = """\
+recipe: hall_lfaw
+name: Hall for a while
+inputs:
+  sensor: {type: motion sensor, label: Sensor}
+  lights: {type: lights, default: [], label: Lights}
+steps:
+  - {id: hall.when, when: [{sensor: $sensor, to: "on"}]}
+  - {id: hall.lit, block: light_for_a_while, with: {lights: $lights, for_s: 90}}
+"""
+
+BLOCK_FORMS: dict[str, tuple[str, dict]] = {
+    "washer_states": (WASHER_STATES, {"power": WASH, "lights": [A]}),
+    "hall_lfaw": (HALL_LFAW, {"sensor": M1, "lights": [C]}),
+}
+
+
+def use_sim_blocks() -> None:
+    """`cycle_states` (turning its lights off as "finished" ends) and `light_for_a_while` in use."""
+    files = {bid: parse_block(text, bid, {})[0] for bid, text in (
+        ("cycle_states", CYCLE_STATES_OFF_AFTER), ("light_for_a_while", LIGHT_FOR_A_WHILE))}
+    use_blocks(files)
+
+
 def house_of_every_recipe() -> dict[str, Automation]:
-    """One switched-on automation per Library recipe; every light has at least two holders."""
+    """One switched-on automation per Library recipe, and the two that use blocks; every light
+    has at least two holders."""
     ensure_library()
+    use_sim_blocks()
     out = {}
     for aid, (rid, form) in FORMS.items():
         a = new_from_recipe(rid, None, form, aid.replace("_", " ").capitalize())
         out[aid] = replace(a, id=aid, enabled=True)
+    for aid, (text, form) in BLOCK_FORMS.items():
+        name = aid.replace("_", " ").capitalize()
+        r, problems = parse(text, aid)
+        assert r is not None, problems
+        out[aid] = Automation(id=aid, name=name, enabled=True, rows=build_rows(r, form, HouseSettings(), name=name))
     return out
 
 
@@ -267,6 +321,26 @@ class Sim:
                         self.fail(f"{aid}: {e} is out, but nothing is timed, told or left for it")
         if (due := self.gone.next_due()) is not None and due < self.now:
             self.fail(f"a gone sensor's hold ended at {due} and was never delivered (now {self.now})")
+        self._machines_declared()
+
+    def _machines_declared(self) -> None:
+        """Invariant 5: each machine in a declared state, each of its timers `after` or `for.<state>.<n>`."""
+        for aid, rows in self.rows.items():
+            for r in rows:
+                block = blocks.REGISTRY.get(r.block or "") if r.kind == "block" else None
+                if not isinstance(block, MachineBlock):
+                    continue
+                mem = self.runs[aid].memory.get(r.id)
+                state = mem.get("state") if isinstance(mem, dict) else None
+                if mem is not None and state not in block.file.states:
+                    self.fail(f"{aid}: {r.id} is in “{state}”, which its file doesn't declare")
+                for key in self.runs[aid].timers:
+                    row_id, _, name = key.rpartition(":")
+                    if row_id != r.id:
+                        continue
+                    sname, _, n = name.removeprefix("for.").rpartition(".")
+                    if name != "after" and not (name.startswith("for.") and sname == state and n.isdigit()):
+                        self.fail(f"{aid}: timer {key} while in “{state}”")
 
     # -- one event --
 
@@ -488,7 +562,7 @@ class Sim:
             return True
         eff = engine.handle(self.automations[aid], self.rows[aid], run,
                             EngineInput("timer", key=key, late=True, data={"late": late}), self._ctx())
-        if not catch_up.only_turns_off(run, eff.commands, eff.run):
+        if not catch_up.only_turns_off(run, eff.commands, eff.run, empty=catch_up.empty_counts(self.rows[aid], key)):
             return False
         self.runs[aid] = eff.run
         for cmd in eff.commands:

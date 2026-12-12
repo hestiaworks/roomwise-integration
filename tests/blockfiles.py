@@ -62,6 +62,11 @@ makes:
   state: {value: state, domain: sensor, name: "{automation_name} cycle", options: [idle, running, finished]}
 """
 
+# The cycle with a light to turn off as "finished" ends (the random sequences, catch-up's overdue off).
+CYCLE_STATES_OFF_AFTER = CYCLE_STATES.replace(
+    "after: {in: $finished_min, go: idle}", "after: {in: $finished_min, go: idle, do: [{light_off: $lights}]}").replace(
+    "  lockout_min:", "  lights:       {type: lights, default: [], label: Lights}\n  lockout_min:")
+
 
 @dataclass(frozen=True)
 class Edit:

@@ -14,7 +14,7 @@ import pytest
 
 from custom_components.roomwise import runtime_of
 from custom_components.roomwise.holds import HoldBook
-from custom_components.roomwise.recipes import ensure_library, new_from_recipe
+from custom_components.roomwise.recipes import ensure_library, new_from_recipe, use_blocks
 
 from .blocktest import T0, m
 from .conftest import config_storage, fire_time, set_state, start, turn_off_by_hand, turn_on_by_hand
@@ -26,6 +26,14 @@ N = int(os.environ.get("ROOMWISE_FUZZ_EVENTS", 1000))
 HA_N = int(os.environ.get("ROOMWISE_FUZZ_HA_EVENTS", 60))
 
 
+@pytest.fixture
+def blocks_in_use():
+    """`house_of_every_recipe` puts the sim's block files in use; they go again after the test."""
+    yield
+    use_blocks({})
+
+
+@pytest.mark.usefixtures("blocks_in_use")
 @pytest.mark.parametrize("seed", SEEDS)
 def test_random_orders_keep_the_invariants(seed):
     sim = Sim(house_of_every_recipe(), seed)

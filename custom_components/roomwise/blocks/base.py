@@ -138,6 +138,7 @@ class Result:
     cancel: tuple[str, ...] = ()  # bare timer names
     log: tuple[LogLine, ...] = ()
     trips: tuple[Mapping, ...] = ()
+    runaway: str = ""  # a state machine stopped a loop: its words (the engine raises them as a Problem)
 
 
 class Block(Protocol):

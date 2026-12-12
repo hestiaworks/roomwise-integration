@@ -20,6 +20,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 
+from . import blocks
 from .blocks.base import Link, LogLine
 from .blocks.watchdog import duration
 from .engine import RunState
@@ -53,12 +54,31 @@ def _and(names: list[str]) -> str:
 
 
 def thing(automation_name: str, run: RunState, key: str, name_of: Callable[[str], str]) -> str:
-    """What was due, in words: "Hall LED off" (a timed action), "Stairs off timer" (a block's timer)."""
+    """What was due, in words: "Hall LED off" (a timed action), "Stairs off timer" (a block's timer;
+    a state machine's `for.<state>.<n>`: "Washer running timer")."""
     if key.startswith(ACT) and (p := run.pending.get(key)) is not None:
         names = _and([name_of(t) for t in p.action.targets]) or automation_name
         return f"{names} {_STATE.get(p.action.kind, p.action.kind.replace('_', ' '))}"
-    name = key.rpartition(":")[2].replace("_", " ")
-    return f"{automation_name} {name} timer"
+    name = key.rpartition(":")[2]
+    if name.startswith("for.") and name.count(".") == 2:
+        name = name.split(".")[1]
+    return f"{automation_name} {name.replace('_', ' ')} timer"
+
+
+def empty_counts(rows, key: str) -> bool:
+    """Whether a run of this timer that sends nothing counts as only turning off: not for a block
+    that says so (`empty_is_off = False`: a state machine — its state change is more than an off)."""
+    row_id, _, _name = key.rpartition(":")
+    row = next((r for r in _walk(rows) if r.kind == "block" and r.id == row_id), None)
+    block = blocks.REGISTRY.get(row.block or "") if row is not None else None
+    return bool(getattr(block, "empty_is_off", True))
+
+
+def _walk(rows):
+    for r in rows:
+        yield r
+        for sub in r.branches.values():
+            yield from _walk(sub)
 
 
 def drop(run: RunState, key: str) -> tuple[RunState, tuple[str, ...] | None]:
@@ -82,12 +102,16 @@ def left_line(what: str, due: datetime, now: datetime, tz, automation_name: str)
                    (Link("blk", automation_name, "left"),), key=True)
 
 
-def only_turns_off(before: RunState, commands, after: RunState) -> bool:
+def only_turns_off(before: RunState, commands, after: RunState, *, empty: bool = True) -> bool:
     """A run (its commands, the run state it leaves) that only turns things off: every command an
-    off, and every timed action it sets an off too. A run that sends nothing counts."""
+    off, and every timed action it sets an off too. A run that sends nothing counts — unless
+    `empty` is False (`empty_counts`)."""
     if any(c.action.kind not in OFF_KINDS for c in commands):
         return False
-    return all(p.action.kind in OFF_KINDS for k, p in after.pending.items() if before.pending.get(k) != p)
+    new = [p for k, p in after.pending.items() if before.pending.get(k) != p]
+    if not commands and not new:
+        return empty
+    return all(p.action.kind in OFF_KINDS for p in new)
 
 
 def after_start(runs: Mapping[str, RunState], now: datetime, limit: timedelta, left: set[tuple[str, str]]

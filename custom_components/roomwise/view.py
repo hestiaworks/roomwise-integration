@@ -464,7 +464,7 @@ def problem_list(co, now: datetime, ctx=None, autos=None) -> list[problems.Probl
         co.known(), house=co.config.house, failed=co.failed, cover_ids=_covers(co.config.taken_ids),
         broken=getattr(co, "broken", None), recipe_files=_recipe_files(co),
         extra=el.problems() if (el := getattr(co, "electricity", None)) is not None else (),
-        paused=bool(getattr(engine, "paused", False)))
+        paused=bool(getattr(engine, "paused", False)), runaways=getattr(co, "runaway", None))
 
 
 def _problems(co, now: datetime, ctx, autos) -> list[dict]:

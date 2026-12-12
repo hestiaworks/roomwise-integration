@@ -168,8 +168,11 @@ def use(files: Mapping[str, RecipeFile]) -> None:
 def use_blocks(files: Mapping[str, Any]) -> None:
     """`FILE_BLOCKS` becomes these block files, and only these (the recipes are read against them
     from now on)."""
+    from .. import blocks
+
     FILE_BLOCKS.clear()
     FILE_BLOCKS.update(files)
+    blocks.use_files(files)
 
 
 def ensure_library() -> None:

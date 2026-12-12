@@ -88,6 +88,7 @@ class Effects:
     commands: tuple[Command, ...]
     log: tuple[LogLine, ...]
     trips: tuple[Mapping, ...]
+    runaway: tuple[str, ...] = ()  # a block that stopped a loop on this input: its words (a Problem)
 
 
 # --- Matching and conditions -------------------------------------------------
@@ -158,10 +159,11 @@ class _Walk:
         self.commands: list[Command] = []
         self.log: list[LogLine] = []
         self.trips: list[Mapping] = []
+        self.runaway: list[str] = []
         self.since: datetime | None = None  # a block timer's due time: timed actions count from it
 
     def effects(self) -> Effects:
-        return Effects(self.run, tuple(self.commands), tuple(self.log), tuple(self.trips))
+        return Effects(self.run, tuple(self.commands), tuple(self.log), tuple(self.trips), tuple(self.runaway))
 
     def act(self, action: Action, why: str, period: str, holds: bool = False) -> None:
         """Every action (lane and branch `then` rows, block commands, fired pendings)
@@ -238,6 +240,8 @@ class _Walk:
             self.act(cmd.action, cmd.why, self.ctx.period, holds=cmd.holds)
         self.log.extend(res.log)
         self.trips.extend(res.trips)
+        if getattr(res, "runaway", ""):
+            self.runaway.append(res.runaway)
         for out in res.outcomes:
             period = out.data.get("period", self.ctx.period)
             cause = Link("blk", _words(row.block or row.id).capitalize(), _words(out.name))
