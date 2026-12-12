@@ -16013,6 +16013,197 @@ window.RW_FIXTURE = {
    ]
   }
  },
+ "tariff": {
+  "tariff": {
+   "enabled": true,
+   "zones": [
+    {
+     "name": "Night",
+     "price": 4.32,
+     "every_day": [
+      [
+       "23:00",
+       "07:00"
+      ]
+     ],
+     "weekdays": [],
+     "weekends": [],
+     "rest": false
+    },
+    {
+     "name": "Day",
+     "price": 7.2,
+     "every_day": [],
+     "weekdays": [],
+     "weekends": [],
+     "rest": true
+    }
+   ],
+   "meters": [
+    "select.washing_machine_monthly",
+    "select.drying_machine_monthly"
+   ],
+   "currency": "UAH",
+   "replaces": [
+    {
+     "kind": "automation",
+     "id": "automation.electricity_tariff",
+     "name": "Electricity Tariff"
+    }
+   ],
+   "paused_reason": null
+  },
+  "now": {
+   "zone": "Night",
+   "price": 4.32,
+   "until": "07:00",
+   "next": "Day",
+   "next_price": 7.2
+  },
+  "zone_words": [
+   "every day 23:00–07:00",
+   "every day, the rest of the time"
+  ],
+  "check": [],
+  "now_pct": 4.861111111111111,
+  "night": "Night",
+  "meter_names": {
+   "select.washing_machine_monthly": "Washing Machine Monthly",
+   "select.drying_machine_monthly": "Drying Machine Monthly"
+  },
+  "bars": [
+   {
+    "zone": "Night",
+    "left": 0.0,
+    "width": 29.166666666666668
+   },
+   {
+    "zone": "Day",
+    "left": 29.166666666666668,
+    "width": 66.66666666666666
+   },
+   {
+    "zone": "Night",
+    "left": 95.83333333333334,
+    "width": 4.166666666666666
+   }
+  ],
+  "problems": [],
+  "entities": [
+   {
+    "key": "zone",
+    "name": "Electricity tariff",
+    "id": "sensor.electricity_tariff",
+    "state": "night"
+   },
+   {
+    "key": "price",
+    "name": "Electricity price",
+    "id": "sensor.electricity_price",
+    "state": "4.32"
+   },
+   {
+    "key": "night",
+    "name": "Night tariff",
+    "id": "binary_sensor.night_tariff",
+    "state": "on"
+   }
+  ]
+ },
+ "engine": {
+  "paused": false,
+  "catch_up_min": 30,
+  "gone_after_min": 10,
+  "keep_days": 14,
+  "notify_targets": [
+   "notify.phone",
+   "persistent"
+  ]
+ },
+ "made": [
+  {
+   "name": "Washing machine cycle",
+   "by": "Washing machine",
+   "id": "sensor.washing_machine_cycle",
+   "state": "running",
+   "sub": "sensor · House",
+   "automation_id": null
+  },
+  {
+   "name": "Washing machine monthly night",
+   "by": "Washing machine",
+   "id": "sensor.washing_machine_monthly_night",
+   "state": "6.8",
+   "sub": "sensor · House",
+   "automation_id": null
+  },
+  {
+   "name": "Electricity tariff",
+   "by": "Roomwise",
+   "id": "sensor.electricity_tariff",
+   "state": "night",
+   "sub": "sensor · House",
+   "automation_id": null
+  },
+  {
+   "name": "Electricity price",
+   "by": "Roomwise",
+   "id": "sensor.electricity_price",
+   "state": "4.32",
+   "sub": "sensor · House",
+   "automation_id": null
+  },
+  {
+   "name": "Boiler plug recovery",
+   "by": "Boiler plug",
+   "id": "sensor.boiler_plug_recovery",
+   "state": "watching",
+   "sub": "sensor · Utility",
+   "automation_id": null
+  },
+  {
+   "name": "Roomwise problems",
+   "by": "Roomwise",
+   "id": "binary_sensor.roomwise_problems",
+   "state": "off",
+   "sub": "binary sensor · House",
+   "automation_id": null
+  }
+ ],
+ "unused": [
+  {
+   "id": "input_boolean.kitchen_led_helper",
+   "name": "Kitchen LED helper",
+   "why": "the old motion light’s “turned off by hand” memory · Roomwise remembers it now",
+   "deletable": true,
+   "how": "input_boolean/delete",
+   "target_id": "kitchen_led_helper"
+  },
+  {
+   "id": "input_boolean.boiler_recovery_in_progress",
+   "name": "Boiler recovery in progress",
+   "why": "the old power-cycle automation’s memory",
+   "deletable": true,
+   "how": "input_boolean/delete",
+   "target_id": "boiler_recovery_in_progress"
+  },
+  {
+   "id": "counter.boiler_recovery_attempts",
+   "name": "Boiler recovery attempts",
+   "why": "the old power-cycle automation’s counter",
+   "deletable": true,
+   "how": "counter/delete",
+   "target_id": "boiler_recovery_attempts"
+  },
+  {
+   "id": "input_number.electricity_price_day",
+   "name": "Electricity price day",
+   "why": "now a zone price in Settings › Electricity tariff",
+   "deletable": true,
+   "how": "input_number/delete",
+   "target_id": "electricity_price_day"
+  }
+ ],
  "house": {
   "house": {
    "day": {
@@ -16091,6 +16282,14 @@ window.RW_FIXTURE = {
     "roomwise/candidates": (m) => F.candidates[m.role],
     "roomwise/house/get": () => F.house,
     "roomwise/house/save": () => ({ ok: true }),
+    "roomwise/tariff/get": () => F.tariff,
+    "roomwise/tariff/save": () => ({ ok: true }),
+    "roomwise/tariff/enable": () => ({ ok: true }),
+    "roomwise/tariff/disable": () => ({ ok: true }),
+    "roomwise/made": () => F.made,
+    "roomwise/unused": () => F.unused,
+    "roomwise/engine/get": () => ({ engine: F.engine }),
+    "roomwise/engine/save": () => ({ ok: true }),
     "roomwise/lights/save": () => ({ ok: true }),
     "roomwise/switch/buttons": (m) => F.buttons[m.device_id],
     "roomwise/activity": (m) => (m.everything ? F.activity.all : F.activity.key),
@@ -16120,6 +16319,8 @@ window.RW_FIXTURE = {
       // switch/listen: a press on the wall a moment after the screen opens
       if (msg.type === "roomwise/switch/listen") { window.PREVIEW_CALLS.push(msg); setTimeout(() => cb({ button: "Top right", click: "single", at: "2026-12-10T23:10:00+00:00" }), 300); return () => {}; }
       window.__push = (patch) => cb({ ...data, ...(patch || {}) }); setTimeout(() => cb(data), 0); return () => {}; } },
+    states: { "binary_sensor.roomwise_problems": { entity_id: "binary_sensor.roomwise_problems", state: "off", attributes: { count: 0 } } },
+    callApi: async (method, path) => { window.PREVIEW_CALLS.push({ method, path }); return {}; },
     callWS: async (msg) => { window.PREVIEW_CALLS.push(msg); const a = answers[msg.type]; return typeof a === "function" ? a(msg) : a ?? {}; },
   };
 })();

@@ -658,6 +658,26 @@ button.kw{width:100%;padding:0;border:0;cursor:pointer}
  .ent .mono,.ent.head span:nth-child(2),.ent.head span:nth-child(3){display:none}
  .pw{grid-template-columns:minmax(0,1fr)}
 }
+/* 0.2: Settings — the electricity tariff, No longer used */
+.zones{display:flex;flex-direction:column}
+.zone{display:grid;grid-template-columns:14px minmax(0,1fr) minmax(0,1.6fr) minmax(0,1fr) auto;align-items:center;gap:10px 16px;padding:12px 20px}
+.zone + .zone{border-top:1px solid var(--line)}
+.zone .sw{width:12px;height:12px}
+.zone .zn{font:600 14px/1.3 Barlow}
+.zone .zt{font:400 13px/1.4 Barlow;color:var(--muted)}
+.zone .zp{font:500 14px/1.3 'Roboto Mono',monospace;text-align:right}
+.zbar{position:relative;height:28px;margin:4px 20px 0;border:1px solid var(--line);background:var(--canvas)}
+.zbar > div{position:absolute;top:0;bottom:0}
+.zax{display:flex;justify-content:space-between;padding:6px 20px 14px;font:400 12px/1 Barlow;color:var(--muted)}
+.clean{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;align-items:center;gap:6px 16px;padding:12px 20px}
+.clean .nm{font:600 14px/1.3 Barlow}
+.clean .nm small{display:block;font:400 12px/1.4 Barlow;color:var(--muted);margin-top:2px}
+@container page (max-width:640px){
+ .zone{grid-template-columns:14px minmax(0,1fr) auto}
+ .zone .zt,.zone .zp{grid-column:2 / -1;text-align:left}
+ .clean{grid-template-columns:minmax(0,1fr) auto}
+ .clean .mono{display:none}
+}
 /* 0.2: the File tab's editor */
 .ed{display:grid;grid-template-columns:44px minmax(0,1fr);background:var(--canvas);font:400 13px/1.7 'Roboto Mono',monospace;overflow-x:auto}
 .ed .gut{padding:12px 0;text-align:right;color:var(--disabled);border-right:1px solid var(--line);user-select:none}
@@ -921,6 +941,8 @@ const routeOf = (hash) => {
   if (m) return { top: "Automations", aid: decodeURIComponent(m[1]), part: PARTS[m[2] || "now"], recipe: null };
   const rr = h.match(/^r\/([^/]+)(?:\/(settings|steps|words|file))?$/);
   if (rr) return { top: "Recipe", aid: null, part: null, recipe: null, rid: decodeURIComponent(rr[1]), tab: RTABS[rr[2] || "settings"] };
+  const st = h.match(/^settings\/(tariff|made|roomwise)$/);
+  if (st) return { top: "Settings", aid: null, part: null, recipe: null, anchor: st[1] };
   const n = h.match(/^new\/([a-z_]+)$/);
   if (n) return { top: "New", aid: null, part: null, recipe: n[1] };
   const top = Object.keys(TOP_HASH).find((k) => TOP_HASH[k] === `#${h.toLowerCase()}`);
@@ -929,7 +951,7 @@ const routeOf = (hash) => {
 
 const hashOf = (r) => (r.rid != null ? `#r/${encodeURIComponent(r.rid)}/${String(r.tab || "Settings").toLowerCase()}` : r.aid != null
   ? `#a/${encodeURIComponent(r.aid)}${r.part && r.part !== "Now" ? `/${r.part.toLowerCase()}` : ""}`
-  : r.recipe ? "#new/" + r.recipe : TOP_HASH[r.top] || "#now");
+  : r.recipe ? "#new/" + r.recipe : r.top === "Settings" && r.anchor ? `#settings/${r.anchor}` : TOP_HASH[r.top] || "#now");
 
 const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 /** A value in a draft by its path, "form/lights" or "lights/light.kitchen_led/steps" ("/": ids have dots). */
@@ -1083,6 +1105,11 @@ const yamlLine = (line) => {
 
 // 0.1's own forms: the inputs each draws itself. Any other input of the recipe (one added since,
 // or a hand-made one) is drawn under them, in its section, by its kind.
+// Settings › Electricity tariff › Made for Home Assistant: what each of its three entities is.
+const TARIFF_ENTITY_WORDS = { zone: "the current zone’s name", price: "for the Energy dashboard · takes over your sensor, history kept",
+  night: "kept while there are exactly two zones, for anything still using it" };
+/** "A", "A and B", "A, B and C". */
+const andList = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const BESPOKE_KEYS = {
   staircase: ["bottom", "top", "bottom_distance", "max_m", "window_s", "lights", "evening_pct", "night_pct", "off_after_s",
     "one_end_s", "down_lights", "down_evening_pct", "down_night_pct", "down_for_s", "keep_on_while"],
@@ -1321,7 +1348,7 @@ class RoomwisePage extends HTMLElement {
     if (r.top === "Import") { this._loadRecipes(); this._loadImport(); }
     if (r.top === "Recipes") this._loadRecipes(true);
     if (r.top === "Recipe" && this._rc?.rid !== r.rid) this._loadRecipe(r.rid);
-    if (r.top === "Settings" && r.aid == null) this._loadHouse();
+    if (r.top === "Settings" && r.aid == null) { this._loadHouse(); this._loadHouseMore(); }
     if (r.top === "Activity" && r.aid == null) { this._act.shown = 2; this._loadActivity(); }
   }
 
@@ -1414,7 +1441,11 @@ class RoomwisePage extends HTMLElement {
   _follow() {
     const r = routeOf(location.hash);
     const was = this._s.route;
-    if (r.top === was.top && r.aid === was.aid && r.part === was.part && r.recipe === was.recipe && r.rid === was.rid && r.tab === was.tab) return;
+    if (r.top === was.top && r.aid === was.aid && r.part === was.part && r.recipe === was.recipe && r.rid === was.rid && r.tab === was.tab) {
+      // Settings › a section: the same screen, scrolled to it
+      if (r.anchor !== was.anchor) { was.anchor = r.anchor; this._scrolledTo = null; this._render(); }
+      return;
+    }
     this._s.route = r;
     this._s.ask = null;
     this._error = null;
@@ -1443,6 +1474,8 @@ class RoomwisePage extends HTMLElement {
 
   _input(e) {
     const el = e.target;
+    if (el?.dataset?.eng) { if (e.type === "change") this._engineNum(el.dataset.eng, el.value); return; }
+    if (el?.dataset?.zed && this._zed) { this._zed[el.dataset.zed] = el.value; if (e.type === "change") this._render(); return; }
     if (el?.dataset?.hname !== undefined) { if (e.type === "change") this._renameName(el.dataset.hname, el.value); return; }
     if (el?.dataset?.hid !== undefined) { if (e.type === "change") this._renameId(el.dataset.hid, el.value.trim()); return; }
     if (el?.dataset?.mk && this._mk) { this._mk[el.dataset.mk] = el.value; return; }
@@ -1650,6 +1683,7 @@ class RoomwisePage extends HTMLElement {
     this._watchMore();
     this._edMount();
     this._placePops();
+    this._scrollToAnchor();
   }
 
   /** Activity: when the end of the shown days scrolls into sight, two more days show. */
@@ -2894,7 +2928,261 @@ class RoomwisePage extends HTMLElement {
         <div class="row tall"><div class="grow"><div>Start at the lowest step at night</div></div>${low("night")}</div>
       </div>
       <div class="small" style="margin-top:10px">Roomwise remembers each light’s step and direction itself — no helpers needed.</div></section>
+      ${this._houseMore()}
     </main>`;
+  }
+
+  // ---- Settings, after the house's own: the tariff, what Roomwise made, the engine, Health -------
+
+  /** What Settings shows below the house's own: read once the screen opens (and after each change). */
+  async _loadHouseMore() {
+    const [tariff, made, unused, engine] = await Promise.all([
+      this._ws({ type: "roomwise/tariff/get" }), this._ws({ type: "roomwise/made" }),
+      this._ws({ type: "roomwise/unused" }), this._ws({ type: "roomwise/engine/get" })]);
+    this._hs = { tariff, made: made || [], unused: unused || [], engine: engine?.engine || null };
+    if ((this._hs.engine?.notify_targets || []).length) this._candidates("notify");  // the chips' names
+    this._render();
+  }
+
+  async _reloadTariff() {
+    const t = await this._ws({ type: "roomwise/tariff/get" });
+    if (t && this._hs) { this._hs.tariff = t; this._render(); }
+  }
+
+  /** #settings/tariff, #settings/made, #settings/roomwise: scrolled to once their section is drawn. */
+  _scrollToAnchor() {
+    const r = this._s.route;
+    if (r.top !== "Settings" || !r.anchor || this._scrolledTo === r.anchor || !this._hs) return;
+    const el = this._root.querySelector(`[data-anchor="${r.anchor}"]`);
+    if (!el) return;
+    this._scrolledTo = r.anchor;
+    requestAnimationFrame(() => el.scrollIntoView({ block: "start" }));
+  }
+
+  _houseMore() {
+    const hs = this._hs;
+    if (!hs) return "";
+    return `${hs.tariff ? this._tariffHtml(hs.tariff) : ""}${this._madeHtml(hs.made, hs.unused)}${hs.engine ? this._engineHtml(hs.engine) : ""}${this._healthHtml()}`;
+  }
+
+  /** A zone's colour on today's bar and its swatch: the night zone blue, "the rest of the time"
+   * the accent (its bar the wash), any other the next of the step colours. */
+  _zoneLooks(t) {
+    const others = ["var(--c-up)", "var(--c-fan)", "var(--c-when)", "var(--c-occ)"];
+    let k = 0;
+    const out = {};
+    for (const z of t.tariff.zones || []) {
+      if (z.name === t.night) out[z.name] = { sw: "background:var(--c-down);opacity:.6", bar: "background:var(--c-down);opacity:.4" };
+      else if (z.rest) out[z.name] = { sw: "background:var(--accent)", bar: "background:var(--wash)" };
+      else { const c = others[k++ % others.length]; out[z.name] = { sw: `background:${c}`, bar: `background:${c};opacity:.4` }; }
+    }
+    return out;
+  }
+
+  _price(p, cur) {
+    return p == null || p === "" ? "—" : typeof p === "string" ? `from ${this._name(p)}` : `${Number(p).toFixed(2)} ${cur}/kWh`;
+  }
+
+  _tariffHtml(t) {
+    const tf = t.tariff, cur = tf.currency || "UAH", now = t.now;
+    const looks = this._zoneLooks(t);
+    const two = (v) => (v == null ? "—" : Number(v).toFixed(2));
+    const hero = now ? `<div class="hero"><b>${esc(now.zone)} · ${two(now.price)} ${esc(cur)}/kWh</b><span class="small">${now.until ? `until ${esc(now.until)}${now.next ? ` · then ${esc(now.next)}, ${two(now.price)} → ${two(now.next_price)} ${esc(cur)}/kWh` : ""}` : ""}</span></div>` : "";
+    const clock = (pct) => { const m = Math.round(pct / 100 * 1440); return `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
+    const aria = (t.bars || []).map((b, i, all) => `${String(b.zone || "nothing").toLowerCase()} ${i === 0 ? `until ${clock(b.left + b.width)}` : i === all.length - 1 ? `from ${clock(b.left)}` : `${clock(b.left)} to ${clock(b.left + b.width)}`}`).join(", ");
+    const bar = (t.bars || []).length ? `<div class="zbar" role="img" aria-label="Today: ${esc(aria)}">${t.bars.map((b) => `<div style="left:${b.left.toFixed(2)}%;width:${b.width.toFixed(2)}%;${looks[b.zone]?.bar || ""}"></div>`).join("")}<div style="left:${Number(t.now_pct || 0).toFixed(2)}%;width:2px;background:var(--ink)"></div></div>
+      <div class="zax"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>` : "";
+    const zed = this._zed;
+    const zones = (tf.zones || []).map((z, i) => `<div class="zone"><span class="sw box" style="${looks[z.name]?.sw || ""}"></span><div class="zn">${esc(z.name)}</div><div class="zt">${esc(t.zone_words?.[i] || "")}</div><div class="zp">${esc(this._price(z.price, cur))}</div><button type="button" class="btn sm quiet" aria-expanded="${zed?.i === i}" ${this._on(() => this._zoneOpen(i))}>Edit</button></div>${zed?.i === i ? this._zoneEditor(zed, cur) : ""}`).join("");
+    const check = (t.check || []).map((w) => `<div class="errl"><span>${esc(w)}</span></div>`).join("");
+    const problems = (t.problems || []).map((p) => `<div class="row"><span class="small grow">${esc(p.title)}${p.detail ? ` · ${esc(p.detail)}` : ""}</span></div>`).join("");
+    const ask = this._tAsk;
+    const old = (tf.replaces || []).map((x) => x.name);
+    const confirm = !ask ? "" : ask.mode === "on"
+      ? `<div class="confirm-row" role="alertdialog" aria-label="Switch on"><span class="grow"><b>Switch on the electricity tariff?</b> ${esc(andList(ask.names))} ${ask.names.length === 1 ? "does" : "do"} the same job. It is turned off in the same step, so the two never run together.</span><button type="button" class="btn sm quiet" ${this._on(() => { this._tAsk = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(() => this._tariffSwitch(true, true))}>Switch on, turn the old one off</button></div>`
+      : `<div class="confirm-row" role="alertdialog" aria-label="Switch off"><span class="grow"><b>Switch off the electricity tariff?</b> ${esc(andList(old))} did the same job. It can be turned back on in the same step.</span><button type="button" class="btn sm quiet" ${this._on(() => { this._tAsk = null; this._render(); })}>Cancel</button><button type="button" class="btn sm" ${this._on(() => this._tariffSwitch(false, false))}>Switch off, leave the old one off</button><button type="button" class="btn sm primary" ${this._on(() => this._tariffSwitch(false, true))}>Switch off, turn the old one on</button></div>`;
+    const sub = tf.paused_reason === "old_on" ? "Paused: an old automation it replaces was turned on again." : "Roomwise sets the zone and the price, and switches the meters below.";
+    const onRow = (tf.zones || []).length ? this._togRow("Follow this tariff", sub, tf.enabled, () => this._tariffToggle(tf), "Follow this tariff") : "";
+    const names = (tf.zones || []).map((z) => z.name.toLowerCase()).sort();
+    const meters = (tf.meters || []).map((m) => `<span class="chip">${esc(t.meter_names?.[m] || m)}<button type="button" class="ib" style="width:20px;height:20px" aria-label="Remove ${esc(t.meter_names?.[m] || m)}" ${this._on(() => this._tariffSave({ meters: tf.meters.filter((x) => x !== m) }))}>✕</button></span>`).join("");
+    const ents = (t.entities || []).map((e) => {
+      const unit = e.key === "price" ? `<small>${esc(cur)}/kWh</small>` : "";
+      return `<div class="ent"><div class="nm">${esc(e.name)}<small>${esc(TARIFF_ENTITY_WORDS[e.key] || "")}</small></div><span class="mono">${esc(e.id)}</span><div class="st">${esc(e.state || "—")}${unit}</div>${this._openBtn(e.id)}</div>`;
+    }).join("");
+    return `<section data-anchor="tariff">
+      <div class="sl">Electricity tariff <span class="est">— a house setting, like Time of day</span></div>
+      <div class="band">${hero}${bar}<div class="zones">${zones}</div>${zed && zed.i === -1 ? this._zoneEditor(zed, cur) : ""}${check}
+        <div class="rwadd"><button type="button" class="btn sm" ${this._on(() => this._zoneOpen(-1))}>+ Add a zone</button><span class="small">e.g. a peak zone 08:00–11:00 and 20:00–22:00 · weekdays and weekends can differ · a price can come from a sensor</span></div>
+        ${onRow}${confirm}${problems}
+      </div>
+    </section>
+    <section>
+      <div class="sl">Utility meters <span class="est">— switched to the current zone by Roomwise</span></div>
+      <div class="band">
+        <div class="row tall"><div class="grow"><div>Meters that follow the zone</div><div class="chips" style="margin-top:6px">${meters}<button type="button" class="chip add" ${this._on(() => this._openPick("tariff/meters", "select", true, (x) => { if (!tf.meters.includes(x.id)) this._tariffSave({ meters: [...tf.meters, x.id] }); }))}>+ meter</button></div>${this._pickerFor("tariff/meters")}</div></div>
+        ${names.length ? `<div class="row"><span class="small grow">Their tariff names must match the zones: ${esc(names.join(", "))}. Appliance automations can make these meters themselves instead.</span></div>` : ""}
+      </div>
+    </section>
+    ${ents ? `<section><div class="sl">Made for Home Assistant</div><div class="band">${ents}</div></section>` : ""}
+    ${(tf.replaces || []).length ? `<div class="replaces">Replaces the Tariff automation, the night-tariff time sensor, the price template and the two price inputs. Roomwise lists them under “No longer used” once nothing reads them.</div>` : ""}`;
+  }
+
+  /** Edit (or + Add a zone): its name, its price (a number or a sensor), its times, "the rest of the time". */
+  _zoneOpen(i) {
+    if (this._zed?.i === i) { this._zed = null; this._render(); return; }
+    const z = i >= 0 ? this._hs.tariff.tariff.zones[i] : { name: "", price: null, every_day: [], weekdays: [], weekends: [], rest: false };
+    const words = (spans) => (spans || []).map((x) => `${x[0]}–${x[1]}`).join(", ");
+    this._zed = { i, name: z.name, from: typeof z.price === "string" ? "sensor" : "number", price: typeof z.price === "number" ? g(z.price) : "",
+      sensor: typeof z.price === "string" ? z.price : null, split: !!((z.weekdays || []).length || (z.weekends || []).length),
+      every_day: words(z.every_day), weekdays: words(z.weekdays), weekends: words(z.weekends), rest: !!z.rest, err: [] };
+    this._render();
+  }
+
+  _zoneEditor(z, cur) {
+    const text = (label, key, hint = "") => this._field(esc(label), `<input class="inp" data-zed="${key}" value="${esc(z[key] ?? "")}" aria-label="${esc(label)}" style="width:100%">`, { hint });
+    const from = this._ddHtml("zed-from", z.from === "sensor" ? "From a sensor" : "A number", [
+      { label: "A number", on: z.from !== "sensor", pick: () => { z.from = "number"; } },
+      { label: "From a sensor", on: z.from === "sensor", pick: () => { z.from = "sensor"; } }], "Price");
+    const price = z.from === "sensor"
+      ? `${from}<button type="button" class="btn sm${z.sensor ? " quiet" : ""}" ${this._on(() => this._openPick("zed/price", "sensor", false, (x) => { z.sensor = x.id; }))}>${z.sensor ? esc(this._name(z.sensor)) : "Pick"}</button>`
+      : `${from}<input class="inp" inputmode="decimal" data-zed="price" value="${esc(z.price)}" aria-label="Price" style="width:96px"><span class="small">${esc(cur)}/kWh</span>`;
+    const days = this._ddHtml("zed-days", z.split ? "Weekdays and weekends" : "Every day", [
+      { label: "Every day", on: !z.split, pick: () => { z.split = false; } },
+      { label: "Weekdays and weekends", on: z.split, pick: () => { z.split = true; } }], "Days");
+    const hint = "e.g. 23:00–07:00; several with commas";
+    const times = z.split ? `${text("Weekdays", "weekdays", hint)}${text("Weekends", "weekends")}` : text("Times", "every_day", hint);
+    const err = (z.err || []).map((w) => `<div class="errl"><span>${esc(w)}</span></div>`).join("");
+    return `<div class="zed" style="border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="form">${text("Name", "name")}${this._field("Price", price)}${this._pickerFor("zed/price")}${this._field("Days", days)}${times}</div>
+      ${this._togRow("The rest of the time", "Any minute no other zone covers.", z.rest, () => { z.rest = !z.rest; this._render(); })}${err}
+      <div class="rwadd">${z.i >= 0 ? `<button type="button" class="btn sm quiet" ${this._on(() => this._zoneSave(true))}>Delete zone</button>` : ""}<span style="flex:1"></span><button type="button" class="btn sm quiet" ${this._on(() => { this._zed = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(() => this._zoneSave(false))}>Save</button></div></div>`;
+  }
+
+  async _zoneSave(remove) {
+    const z = this._zed, tf = this._hs.tariff.tariff;
+    const spans = (txt) => String(txt || "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => x.split(/\s*[–-]\s*/).slice(0, 2));
+    const raw = String(z.price ?? "").trim().replace(",", ".");
+    const zone = { name: String(z.name || "").trim(), price: z.from === "sensor" ? z.sensor : raw === "" ? null : Number(raw),
+      every_day: z.split ? [] : spans(z.every_day), weekdays: z.split ? spans(z.weekdays) : [], weekends: z.split ? spans(z.weekends) : [], rest: z.rest };
+    const zones = [...tf.zones];
+    if (remove) zones.splice(z.i, 1); else if (z.i >= 0) zones[z.i] = zone; else zones.push(zone);
+    const errors = await this._tariffSave({ zones });
+    if (errors) { z.err = errors; this._render(); return; }
+    this._zed = null;
+    this._render();
+  }
+
+  /** The tariff with a change: `{errors}` gives the zones' problems back; else it is read again. */
+  async _tariffSave(change) {
+    const res = await this._ws({ type: "roomwise/tariff/save", tariff: { ...this._hs.tariff.tariff, ...change } });
+    if (!res) return null;
+    if (res.errors) return res.errors.zones || [];
+    await this._reloadTariff();
+    return null;
+  }
+
+  _tariffToggle(tf) {
+    if (tf.enabled && (tf.replaces || []).length) { this._tAsk = { mode: "off" }; this._render(); return; }
+    this._tariffSwitch(!tf.enabled, false);
+  }
+
+  /** Switching it on while an old one it replaces is on asks first (old and new never both act). */
+  async _tariffSwitch(on, old) {
+    this._tAsk = null;
+    try {
+      this._error = null;
+      await this._hass.callWS(on ? { type: "roomwise/tariff/enable", turn_old_off: old } : { type: "roomwise/tariff/disable", turn_old_on: old });
+    } catch (err) {
+      if (err.code === "old_on") this._tAsk = { mode: "on", names: err.names || [] };
+      else this._error = errText(err);
+    }
+    await this._reloadTariff();
+    this._render();
+  }
+
+  _madeHtml(made, unused) {
+    const rows = made.map((e) => `<div class="ent"><div class="nm">${esc(e.name)}<small>${esc(e.by)}</small></div><span class="mono">${esc(e.id)}</span><div class="st">${esc(e.state || "—")}<small>${esc(e.sub)}</small></div>${this._openBtn(e.id)}</div>`).join("");
+    const ask = this._uAsk;
+    const clean = unused.map((u) => `<div class="clean"><div class="nm">${esc(u.name)}<small>${esc(u.why)}</small></div><span class="mono">${esc(u.id)}</span>${u.deletable && u.how ? `<button type="button" class="btn sm" ${this._on(() => { this._uAsk = u.id; this._render(); })}>Delete</button>` : "<span></span>"}</div>${ask === u.id ? `<div class="confirm-row" role="alertdialog" aria-label="Delete"><span class="grow">Delete ${esc(u.name)}? Nothing in Home Assistant reads it.</span><button type="button" class="btn sm quiet" ${this._on(() => { this._uAsk = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(() => this._deleteUnused(u))}>Delete</button></div>` : ""}`).join("");
+    return `<section data-anchor="made">
+      <div class="sl">Made by Roomwise <span class="est">— entities your automations keep in Home Assistant</span></div>
+      <div class="band">
+        <div class="ent head"><span>Name</span><span>Entity id</span><span style="text-align:right">Now</span><span style="width:60px"></span></div>
+        ${rows}
+      </div>
+    </section>
+    <section>
+      <div class="sl">No longer used <span class="est">— helpers you made by hand that nothing reads any more</span></div>
+      <div class="band">${clean || `<div class="quiet-line">Nothing right now.</div>`}
+        <div class="row"><span class="small grow">Each delete asks first. A helper still used anywhere in Home Assistant is never listed.</span></div>
+      </div>
+    </section>
+    <div class="replaces">Each automation’s entities sit under one device named after it, in its area. Renaming an automation leaves entity ids alone.</div>`;
+  }
+
+  /** Home Assistant's own delete: a helper by its collection's command, a config entry's by its API. */
+  async _deleteUnused(u) {
+    this._uAsk = null;
+    let ok;
+    if (u.how === "config_entry") {
+      try { this._error = null; await this._hass.callApi("DELETE", `config/config_entries/entry/${u.target_id}`); ok = true; } catch (err) { this._error = errText(err); }
+    } else {
+      const domain = u.how.split("/")[0];
+      ok = await this._ws({ type: u.how, [`${domain}_id`]: u.target_id }) !== null;
+    }
+    if (ok) this._hs.unused = this._hs.unused.filter((x) => x.id !== u.id);
+    this._render();
+  }
+
+  _engineHtml(en) {
+    const num = (label, key, unit, aria, hint = "") => this._field(esc(label), `${stepperHtml(`<input class="inp" inputmode="decimal" data-eng="${key}" data-int="1" value="${esc(g(en[key]))}" min="1" step="1" aria-label="${esc(aria)}">`, { min: 1, value: en[key] })}<span class="small">${esc(unit)}</span>${ferrHtml(this._engErr?.[key])}`, { hint });
+    const who = (en.notify_targets || []).map((n) => `<span class="chip">${esc(this._name(n))}<button type="button" class="ib" style="width:20px;height:20px" aria-label="Remove ${esc(this._name(n))}" ${this._on(() => this._engineSave({ notify_targets: en.notify_targets.filter((x) => x !== n) }))}>✕</button></span>`).join("");
+    return `<section data-anchor="roomwise">
+      <div class="sl">Roomwise <span class="est">— how the engine behaves for every automation</span></div>
+      <div class="band">
+        ${this._togRow("Pause all automations", "For maintenance, guests, or when something looks wrong. Lights and fans stay as they are; nothing new happens until you switch it back. Your old automations are not turned on.", !!en.paused, () => this._engineSave({ paused: !en.paused }))}
+        <div class="form">
+          ${num("After a restart, catch up on what was missed", "catch_up_min", "min", "Catch up, minutes", "A light due off 10 min ago goes off now; one due 3 h ago is left as it is and shows in Activity.")}
+          ${num("A sensor counts as gone after", "gone_after_min", "min", "Gone after, minutes", "Until then its last reading still counts.")}
+          ${num("Keep Activity for", "keep_days", "days", "Keep Activity, days")}
+          <div class="field"><span class="fl">Notices go to, unless an automation says otherwise</span><div class="chips">${who}<button type="button" class="chip add" ${this._on(() => this._openPick("engine/notify", "notify", true, (x) => { if (!en.notify_targets.includes(x.id)) this._engineSave({ notify_targets: [...en.notify_targets, x.id] }); }))}>+ who</button></div>${this._pickerFor("engine/notify")}${ferrHtml(this._engErr?.notify_targets)}</div>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  /** A stepper or typed number: saved at once, like every engine setting (a held stepper once it stops). */
+  _engineNum(key, value) {
+    const v = Math.round(Number(String(value).trim().replace(",", ".")));
+    if (!Number.isFinite(v) || !this._hs?.engine) return;
+    this._hs.engine[key] = v;
+    clearTimeout(this._engSoon);
+    this._engSoon = setTimeout(() => this._engineSave({ [key]: v }), 400);
+    this._render();
+  }
+
+  async _engineSave(change) {
+    const engine = { ...this._hs.engine, ...change };
+    this._hs.engine = engine;
+    this._render();
+    const res = await this._ws({ type: "roomwise/engine/save", engine });
+    this._engErr = res?.errors || null;
+    const got = await this._ws({ type: "roomwise/engine/get" });
+    if (got && !this._engErr) this._hs.engine = got.engine;
+    this._render();
+  }
+
+  _healthHtml() {
+    const s = this._hass?.states?.["binary_sensor.roomwise_problems"];
+    const on = s?.state === "on";
+    const n = Number(s?.attributes?.count || 0);
+    const sub = !s ? "" : on ? `${n} problem${n === 1 ? "" : "s"}` : "no problems";
+    return `<section>
+      <div class="sl">Health <span class="est">— one sensor for the panel or your phone</span></div>
+      <div class="band">
+        <div class="ent"><div class="nm">Roomwise problems<small>on while anything is on the Problems list · attributes: how many, which automations, since when</small></div><span class="mono">binary_sensor.roomwise_problems</span><div class="st">${esc(s?.state || "—")}<small>${esc(sub)}</small></div>${this._openBtn("binary_sensor.roomwise_problems")}</div>
+        <div class="row"><span class="small grow">It turns on for: an automation that can’t run as set up, a sensor gone silent, an old automation turned on again by hand, Zigbee2MQTT not heard, a step that failed (a light that didn’t answer).</span></div>
+      </div>
+    </section>`;
   }
 
   // ---- New automation ----------------------------------------------------------------------------
@@ -3658,6 +3946,11 @@ class RoomwisePage extends HTMLElement {
   }
 
   /** "Open in Home Assistant": its more-info dialog. */
+  /** "Open": the entity's own dialog in Home Assistant. */
+  _openBtn(eid, label = "Open") {
+    return `<button type="button" class="btn sm quiet" ${this._on(() => this._moreInfo(eid))}>${esc(label)}</button>`;
+  }
+
   _moreInfo(eid) {
     this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: eid }, bubbles: true, composed: true }));
   }

@@ -12,7 +12,8 @@
  *             "Staircase · Trips", "Staircase switch · Settings", "Toilet fan · Now",
  *             "Toilet fan · Settings", "Gentle curtains · Settings", "Activity",
  *             "Activity · why open", "Settings"; 0.2: "Automations · Import from Home Assistant", "Recipes",
- *             "Recipe · Settings" | "Steps" | "Words" | "File", "Recipe · File · editing"
+ *             "Recipe · Settings" | "Steps" | "Words" | "File", "Recipe · File · editing",
+ *             "Settings · Electricity tariff", "Settings · Made by Roomwise", "Settings · Roomwise"
  * --problems  One | None
  * --confirm   "Switching on Pantry light": the moving-over question under the Pantry light row
  * --expanded  an automation's name ("Bath fan"), opened in place on Automations
@@ -47,6 +48,7 @@ const TOP = { "Now": "#now", "Automations": "#automations", "Automations · runn
   "Activity · why open": "#activity", "Settings": "#settings",
   // 0.2 (Roomwise 0.2.dc.html)
   "Automations · Import from Home Assistant": "#import", "Recipes": "#recipes",
+  "Settings · Electricity tariff": "#settings/tariff", "Settings · Made by Roomwise": "#settings/made", "Settings · Roomwise": "#settings/roomwise",
   "Recipe · Settings": "#r/staircase/settings", "Recipe · Steps": "#r/staircase/steps", "Recipe · Words": "#r/staircase/words",
   "Recipe · File": "#r/staircase/file", "Recipe · File · editing": "#r/staircase/file" };
 const [who, part] = screen.includes(" · ") && WHO[screen.split(" · ")[0]] ? screen.split(" · ") : [null, null];

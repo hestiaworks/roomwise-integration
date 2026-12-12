@@ -692,3 +692,71 @@ def test_automation_screens_talk_to_the_websocket():
         assert here in js, here
     # the cycle sensor's `optional: $power` is not an on/off: no toggle is drawn for a helper itself
     assert "h.optional ? this._tog" not in js
+
+
+# --- 0.2 Task 24: Settings › Electricity tariff, Made by Roomwise, No longer used, Roomwise, Health
+
+DECLS_24 = [
+    ".zones{display:flex;flex-direction:column}",
+    ".zone{display:grid;grid-template-columns:14px minmax(0,1fr) minmax(0,1.6fr) minmax(0,1fr) auto;align-items:center;gap:10px 16px;padding:12px 20px}",
+    ".zone + .zone{border-top:1px solid var(--line)}",
+    ".zone .sw{width:12px;height:12px}",
+    ".zone .zn{font:600 14px/1.3 Barlow}",
+    ".zone .zt{font:400 13px/1.4 Barlow;color:var(--muted)}",
+    ".zone .zp{font:500 14px/1.3 'Roboto Mono',monospace;text-align:right}",
+    ".zbar{position:relative;height:28px;margin:4px 20px 0;border:1px solid var(--line);background:var(--canvas)}",
+    ".zbar > div{position:absolute;top:0;bottom:0}",
+    ".zax{display:flex;justify-content:space-between;padding:6px 20px 14px;font:400 12px/1 Barlow;color:var(--muted)}",
+    ".clean{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;align-items:center;gap:6px 16px;padding:12px 20px}",
+    ".clean .nm{font:600 14px/1.3 Barlow}",
+    ".clean .nm small{display:block;font:400 12px/1.4 Barlow;color:var(--muted);margin-top:2px}",
+    " .zone{grid-template-columns:14px minmax(0,1fr) auto}",
+    " .zone .zt,.zone .zp{grid-column:2 / -1;text-align:left}",
+    " .clean{grid-template-columns:minmax(0,1fr) auto}",
+    " .clean .mono{display:none}",
+]
+COPY_24 = [
+    "Electricity tariff <span class=\"est\">— a house setting, like Time of day</span>",
+    "<span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>",
+    "+ Add a zone", "e.g. a peak zone 08:00–11:00 and 20:00–22:00 · weekdays and weekends can differ · a price can come from a sensor",
+    "Utility meters <span class=\"est\">— switched to the current zone by Roomwise</span>", "Meters that follow the zone", "+ meter",
+    "Their tariff names must match the zones: ", ". Appliance automations can make these meters themselves instead.",
+    "the current zone’s name", "for the Energy dashboard · takes over your sensor, history kept",
+    "kept while there are exactly two zones, for anything still using it",
+    "Replaces the Tariff automation, the night-tariff time sensor, the price template and the two price inputs. Roomwise lists them under “No longer used” once nothing reads them.",
+    "Made by Roomwise <span class=\"est\">— entities your automations keep in Home Assistant</span>",
+    "<div class=\"ent head\"><span>Name</span><span>Entity id</span><span style=\"text-align:right\">Now</span><span style=\"width:60px\"></span></div>",
+    "No longer used <span class=\"est\">— helpers you made by hand that nothing reads any more</span>",
+    "Each delete asks first. A helper still used anywhere in Home Assistant is never listed.",
+    "Each automation’s entities sit under one device named after it, in its area. Renaming an automation leaves entity ids alone.",
+    "? Nothing in Home Assistant reads it.",
+    "Roomwise <span class=\"est\">— how the engine behaves for every automation</span>", "Pause all automations",
+    "For maintenance, guests, or when something looks wrong. Lights and fans stay as they are; nothing new happens until you switch it back. Your old automations are not turned on.",
+    "After a restart, catch up on what was missed",
+    "A light due off 10 min ago goes off now; one due 3 h ago is left as it is and shows in Activity.",
+    "A sensor counts as gone after", "Until then its last reading still counts.", "Keep Activity for",
+    "Notices go to, unless an automation says otherwise",
+    "Health <span class=\"est\">— one sensor for the panel or your phone</span>", "Roomwise problems",
+    "on while anything is on the Problems list · attributes: how many, which automations, since when",
+    "binary_sensor.roomwise_problems", "no problems",
+    "It turns on for: an automation that can’t run as set up, a sensor gone silent, an old automation turned on again by hand, Zigbee2MQTT not heard, a step that failed (a light that didn’t answer).",
+]
+
+
+def test_house_settings_declarations_and_copy():
+    js = PAGE.read_text()
+    for d in DECLS_24:
+        assert d in own_css(js), d
+    for c in COPY_24:
+        assert c in js, c
+
+
+def test_house_settings_talk_to_the_websocket():
+    js = PAGE.read_text()
+    for here in ('type: "roomwise/tariff/get"', 'type: "roomwise/tariff/save", tariff', 'type: "roomwise/tariff/enable", turn_old_off',
+                 'type: "roomwise/tariff/disable", turn_old_on', 'type: "roomwise/made"', 'type: "roomwise/unused"',
+                 'type: "roomwise/engine/get"', 'type: "roomwise/engine/save", engine', 'callApi("DELETE", `config/config_entries/entry/',
+                 "`${domain}_id`", 'class="zbar" role="img"', 'class="zones"', 'class="clean"', 
+                 "settings\\/(tariff|made|roomwise)", 'data-anchor="tariff"', 'data-anchor="made"', 'data-anchor="roomwise"',
+                 "scrollIntoView", 'err.code === "old_on"'):
+        assert here in js, here

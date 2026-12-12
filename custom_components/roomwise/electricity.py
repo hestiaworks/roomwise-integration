@@ -22,7 +22,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import Context, Event, EventStateChangedData, HomeAssistant, callback
@@ -39,7 +39,7 @@ from .helper_specs import HOUSE_DEVICE, HelperSpec
 from .helpers import Provider
 from .model import Replaced
 from .moving import OLD_ON, OldStillOn
-from .tariff_zones import Tariff, Zone, bars, check, next_change, night_zone, price_of, zone_at
+from .tariff_zones import Tariff, Zone, bars, check, next_change, night_zone, price_of, zone_at, zone_words
 
 if TYPE_CHECKING:
     from .coordinator import RoomwiseCoordinator
@@ -414,11 +414,25 @@ class Electricity:
             after = zone_at(nxt, t.zones, tz) if nxt is not None else None
             current = {"zone": zone.name, "price": price_of(zone, self.co.states_view),
                        "until": nxt.astimezone(tz).strftime("%H:%M") if nxt is not None else None,
-                       "next": after.name if after is not None else None}
+                       "next": after.name if after is not None else None,
+                       "next_price": price_of(after, self.co.states_view) if after is not None else None}
         found = self.problems()
+        local = now.astimezone(tz)
+        begin = datetime.combine(local.date(), time(0), tz)
+        end = datetime.combine(local.date() + timedelta(days=1), time(0), tz)
+        night = night_zone(t.zones)
+
+        def named(eid: str) -> str:
+            s = self.hass.states.get(eid)
+            return s.attributes.get("friendly_name", eid) if s is not None else eid
         return {
             "tariff": t.to_dict(), "now": current,
-            "bars": bars(now.astimezone(tz).date(), t.zones, tz) if t.zones else [],
+            # the page's words: each zone's times, what's wrong, where now is on today's bar
+            "zone_words": [zone_words(z) for z in t.zones], "check": check(t.zones) if t.zones else [],
+            "now_pct": (now - begin).total_seconds() / (end - begin).total_seconds() * 100,
+            "night": night.name if night is not None else None,
+            "meter_names": {m: named(m) for m in t.meters},
+            "bars": bars(local.date(), t.zones, tz) if t.zones else [],
             "problems": [{"key": p.key, "severity": p.severity, "title": p.title, "detail": p.detail} for p in found],
             "entities": [m for m in self.co.helpers.made(HOUSE_DEVICE) if m["key"] in {s.key for s in self.specs()}],
         }

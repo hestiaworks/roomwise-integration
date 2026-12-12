@@ -32,6 +32,8 @@ from custom_components.roomwise.periods import Sun  # noqa: E402
 from custom_components.roomwise.recipes import LIBRARY, RECIPES, new_from_recipe, rows_of, words  # noqa: E402
 from custom_components.roomwise.view import automation_detail, build_data  # noqa: E402
 from custom_components.roomwise.recipes import ensure_library  # noqa: E402
+from custom_components.roomwise.tariff_zones import (  # noqa: E402
+    Tariff, Zone, bars, check, next_change, night_zone, zone_at, zone_words)
 
 ensure_library()  # the Library's recipes, as Roomwise reads them at setup
 
@@ -432,6 +434,47 @@ BUTTONS = {dev: {"topic": f"zigbee2mqtt/{name}/action", "buttons": [
                               ("dev2", "Bathroom Inside Switch", ("Top", "Bottom", "Right")))}
 
 
+# Settings › Electricity tariff: two zones, two meters, replacing the old Tariff automation.
+TARIFF = Tariff(True, (Zone("Night", 4.32, every_day=(("23:00", "07:00"),)), Zone("Day", 7.20, rest=True)),
+                ("select.washing_machine_monthly", "select.drying_machine_monthly"), "UAH",
+                (Replaced("automation", "automation.electricity_tariff", "Electricity Tariff"),))
+METER_NAMES = {"select.washing_machine_monthly": "Washing Machine Monthly", "select.drying_machine_monthly": "Drying Machine Monthly"}
+
+
+def tariff_view() -> dict:
+    """tariff/get, as electricity.py answers it."""
+    t, z = TARIFF, zone_at(NOW, TARIFF.zones, TZ)
+    nxt = next_change(NOW, t.zones, TZ)
+    after = zone_at(nxt, t.zones, TZ)
+    begin = NOW.astimezone(TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    return {"tariff": t.to_dict(),
+            "now": {"zone": z.name, "price": z.price, "until": nxt.astimezone(TZ).strftime("%H:%M"), "next": after.name, "next_price": after.price},
+            "zone_words": [zone_words(x) for x in t.zones], "check": check(t.zones),
+            "now_pct": (NOW - begin).total_seconds() / 864, "night": night_zone(t.zones).name, "meter_names": METER_NAMES,
+            "bars": bars(NOW.astimezone(TZ).date(), t.zones, TZ), "problems": [],
+            "entities": [{"key": "zone", "name": "Electricity tariff", "id": "sensor.electricity_tariff", "state": "night"},
+                         {"key": "price", "name": "Electricity price", "id": "sensor.electricity_price", "state": "4.32"},
+                         {"key": "night", "name": "Night tariff", "id": "binary_sensor.night_tariff", "state": "on"}]}
+
+
+# Settings › Made by Roomwise and No longer used, as the canvas lists them (made-up ids).
+MADE_BY = [
+    ("Washing machine cycle", "Washing machine", "sensor.washing_machine_cycle", "running", "sensor · House"),
+    ("Washing machine monthly night", "Washing machine", "sensor.washing_machine_monthly_night", "6.8", "sensor · House"),
+    ("Electricity tariff", "Roomwise", "sensor.electricity_tariff", "night", "sensor · House"),
+    ("Electricity price", "Roomwise", "sensor.electricity_price", "4.32", "sensor · House"),
+    ("Boiler plug recovery", "Boiler plug", "sensor.boiler_plug_recovery", "watching", "sensor · Utility"),
+    ("Roomwise problems", "Roomwise", "binary_sensor.roomwise_problems", "off", "binary sensor · House"),
+]
+UNUSED = [
+    ("input_boolean.kitchen_led_helper", "Kitchen LED helper", "the old motion light’s “turned off by hand” memory · Roomwise remembers it now", "input_boolean/delete"),
+    ("input_boolean.boiler_recovery_in_progress", "Boiler recovery in progress", "the old power-cycle automation’s memory", "input_boolean/delete"),
+    ("counter.boiler_recovery_attempts", "Boiler recovery attempts", "the old power-cycle automation’s counter", "counter/delete"),
+    ("input_number.electricity_price_day", "Electricity price day", "now a zone price in Settings › Electricity tariff", "input_number/delete"),
+]
+ENGINE = {"paused": False, "catch_up_min": 30, "gone_after_min": 10, "keep_days": 14, "notify_targets": ["notify.phone", "persistent"]}
+
+
 def main() -> None:
     co = coordinator(problems=True)
     data = {**build_data(co, NOW), "house": HOUSE.to_dict()}
@@ -442,7 +485,9 @@ def main() -> None:
     blob = json.dumps({"activity": act, "data": data, "no_problems": quiet["problems"], "details": details, "recipes": recipe_tiles(), "book": recipe_book(),
                        "stairs_update": STAIRS_UPDATE, "import_rows": IMPORT_ROWS, "import_line": IMPORT_LINE,
                        "recipe_get": {rid: recipe_get(rid) for rid in ("staircase", "fan")}, "editor": editor(),
-                       "candidates": candidates(), "buttons": BUTTONS,
+                       "candidates": candidates(), "buttons": BUTTONS, "tariff": tariff_view(), "engine": ENGINE,
+                       "made": [{"name": n, "by": b, "id": i, "state": st, "sub": sub, "automation_id": None} for n, b, i, st, sub in MADE_BY],
+                       "unused": [{"id": i, "name": n, "why": w, "deletable": True, "how": h, "target_id": i.split(".")[1]} for i, n, w, h in UNUSED],
                        "house": {"house": HOUSE.to_dict(), "lights": {"light.kitchen_led": {"steps": [10, 50, 100]}}}},
                       ensure_ascii=False, indent=1, default=str)
     out = Path(__file__).with_name("fixture.js")
@@ -481,6 +526,14 @@ FIXTURE_HASS = """(() => {
     "roomwise/candidates": (m) => F.candidates[m.role],
     "roomwise/house/get": () => F.house,
     "roomwise/house/save": () => ({ ok: true }),
+    "roomwise/tariff/get": () => F.tariff,
+    "roomwise/tariff/save": () => ({ ok: true }),
+    "roomwise/tariff/enable": () => ({ ok: true }),
+    "roomwise/tariff/disable": () => ({ ok: true }),
+    "roomwise/made": () => F.made,
+    "roomwise/unused": () => F.unused,
+    "roomwise/engine/get": () => ({ engine: F.engine }),
+    "roomwise/engine/save": () => ({ ok: true }),
     "roomwise/lights/save": () => ({ ok: true }),
     "roomwise/switch/buttons": (m) => F.buttons[m.device_id],
     "roomwise/activity": (m) => (m.everything ? F.activity.all : F.activity.key),
@@ -510,6 +563,8 @@ FIXTURE_HASS = """(() => {
       // switch/listen: a press on the wall a moment after the screen opens
       if (msg.type === "roomwise/switch/listen") { window.PREVIEW_CALLS.push(msg); setTimeout(() => cb({ button: "Top right", click: "single", at: "2026-12-10T23:10:00+00:00" }), 300); return () => {}; }
       window.__push = (patch) => cb({ ...data, ...(patch || {}) }); setTimeout(() => cb(data), 0); return () => {}; } },
+    states: { "binary_sensor.roomwise_problems": { entity_id: "binary_sensor.roomwise_problems", state: "off", attributes: { count: 0 } } },
+    callApi: async (method, path) => { window.PREVIEW_CALLS.push({ method, path }); return {}; },
     callWS: async (msg) => { window.PREVIEW_CALLS.push(msg); const a = answers[msg.type]; return typeof a === "function" ? a(msg) : a ?? {}; },
   };
 })();

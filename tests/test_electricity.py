@@ -203,10 +203,30 @@ async def test_save_and_get(hass, hass_ws_client, hass_admin_user, rw_tariff_on)
     house = {"zones": [NIGHT.to_dict(), DAY.to_dict()], "meters": list(METERS), "currency": "UAH"}
     assert (await ask(ws, {"type": "roomwise/tariff/save", "tariff": house}))["result"] == {"ok": True}
     got = (await ask(ws, {"type": "roomwise/tariff/get"}))["result"]
-    assert got["now"] == {"zone": "Night", "price": 4.32, "until": "07:00", "next": "Day"}
+    assert got["now"] == {"zone": "Night", "price": 4.32, "until": "07:00", "next": "Day", "next_price": 7.2}
     assert [b["zone"] for b in got["bars"]] == ["Night", "Day", "Night"] and got["tariff"]["enabled"] is True
     assert {e["id"] for e in got["entities"]} == {"sensor.electricity_tariff", "sensor.electricity_price",
                                                  "binary_sensor.night_tariff"}
+
+
+async def test_get_gives_the_page_its_words(hass, hass_ws_client, hass_admin_user, rw_tariff_on, meters):
+    """Settings › Electricity tariff: each zone's times in words, what's wrong, where now is on the
+    day's bar, which zone is the night one, and the meters' names for their chips."""
+    ws = await ws_now(hass, hass_ws_client, hass_admin_user)
+    got = (await ask(ws, {"type": "roomwise/tariff/get"}))["result"]
+    assert got["zone_words"] == ["every day 23:00–07:00", "every day, the rest of the time"]
+    assert got["check"] == [] and got["night"] == "Night"
+    assert 0 <= got["now_pct"] < 100
+    assert got["meter_names"] == {"select.washer_monthly": "Washer Monthly", "select.dryer_monthly": "Dryer Monthly"}
+
+
+async def test_switching_on_over_the_websocket_asks_about_the_old_one(hass, hass_ws_client, hass_admin_user,
+                                                                      rw_tariff_with_old):
+    ws = await ws_now(hass, hass_ws_client, hass_admin_user)
+    r = await ask(ws, {"type": "roomwise/tariff/enable"})
+    assert r["error"]["code"] == "old_on" and r["error"]["names"] == ["Electricity Tariff Switch"]
+    r = await ask(ws, {"type": "roomwise/tariff/enable", "turn_old_off": True})
+    assert r["result"] == {"ok": True} and rw_tariff_with_old.config.tariff.enabled
 
 
 async def test_import_offers_the_old_tariff_automation(hass, hass_storage, freezer, tmp_path):

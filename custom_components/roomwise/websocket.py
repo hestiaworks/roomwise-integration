@@ -529,9 +529,6 @@ async def ws_tariff_enable(hass, connection, msg, co) -> None:
         out = messages.error_message(msg["id"], moving.OLD_ON,
                                      f"{_and(err.names)} {'is' if len(err.names) == 1 else 'are'} still on")
         out["error"]["names"] = err.names
-        a = co.config.automations[msg["automation_id"]]
-        if (words := moving.switch_on_words(a, moving.cycle_id(hass, co, a))) is not None:
-            out["error"].update(words)  # replacing an Appliance Cycle entry: the canvas's question and foot line
         connection.send_message(messages.message_to_json_bytes(out))
         return
     except HomeAssistantError as err:
