@@ -52,6 +52,10 @@ class RecipeDef:
 
 
 RECIPES: dict[str, RecipeDef] = {}
+# The block files in use (My blocks over the Library's), by id: a recipe's `block:` may name one;
+# a block built from steps is expanded where its step stands (`expand`), a state machine runs as
+# a block row (`blocks.use_files` registers it).
+FILE_BLOCKS: dict[str, Any] = {}
 
 
 def rows_of(a: Automation, house: HouseSettings, engine=None) -> tuple[Row, ...]:

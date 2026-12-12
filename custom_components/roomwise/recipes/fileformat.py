@@ -200,6 +200,7 @@ class _Check:
         self.inputs: dict[str, Input] = {}
         self.step_ids: set[str] = set()
         self.parts: set[str] = set()  # `words: parts:` names, for `each:`
+        self.file_blocks: Mapping | None = None  # the blocks of files a `block:` may name (None: `FILE_BLOCKS`)
 
     def add(self, path: tuple, text: str, suggestion: str | None = None, *, key: bool = False,
             severity: Literal["error", "warning"] = "error", retry: bool = False) -> None:
@@ -398,9 +399,13 @@ class _Check:
 
     def _block(self, step: Mapping, path: tuple) -> None:
         kind = step["block"]
+        files = self.file_blocks if self.file_blocks is not None else file_blocks()
+        if isinstance(kind, str) and kind in files:
+            self._file_block(step, path, files[kind])
+            return
         block = blocks.REGISTRY.get(kind) if isinstance(kind, str) else None
         if block is None:
-            sug = _close(kind, blocks.REGISTRY)
+            sug = _close(kind, [*blocks.REGISTRY, *files])
             # a block of My blocks may come later (its file read after this one): read this again then
             self.add((*path, "block"), f"There is no “{kind}” block.{_mean(sug)}", sug, retry=True)
             return
@@ -425,6 +430,38 @@ class _Check:
                 sug = _close(outcome, block.outcomes)
                 gives = f"it gives {_either(block.outcomes)}" if block.outcomes else "it gives nothing to branch on"
                 self.add(bp, f"{_words(kind).capitalize()} has no “{_words(str(outcome))}” — {gives}.", sug, key=True)
+            if not isinstance(sub, list):
+                self.add(bp, f"“{outcome}” is a list of steps.", key=True)
+                continue
+            for i, s in enumerate(sub):
+                self.step(s, (*bp, i), str(outcome))
+
+    def _file_block(self, step: Mapping, path: tuple, fb: Any) -> None:
+        """A block of a file (`blockfile.BlockFile`): `with:` gives each of its settings that has no
+        default, and only its settings; `branches:` only its outputs."""
+        with_ = step.get("with")
+        if with_ is not None and not isinstance(with_, Mapping):
+            self.add((*path, "with"), "with: is the block’s settings, key: value.")
+            with_ = {}
+        with_ = with_ or {}
+        keys = [i.key for i in fb.inputs]
+        for k in with_:
+            if k not in keys:
+                sug = _close(k, keys)
+                self.add((*path, "with", str(k)), f"{fb.name} has no setting “{k}”.{_mean(sug)}", sug, key=True)
+        for i in fb.inputs:
+            if i.default is None and not i.optional and i.key not in with_:
+                self.add((*path, "block"), f"{fb.name} needs “{i.key}” (in with:).")
+        branches = step.get("branches") or {}
+        if not isinstance(branches, Mapping):
+            self.add((*path, "branches"), "branches: is outcome: a list of steps.")
+            return
+        for outcome, sub in branches.items():
+            bp = (*path, "branches", str(outcome))
+            if outcome not in fb.outputs:
+                sug = _close(outcome, fb.outputs)
+                gives = f"it gives {_either(fb.outputs)}" if fb.outputs else "it gives nothing to branch on"
+                self.add(bp, f"{fb.name} has no “{_words(str(outcome))}” — {gives}.", sug, key=True)
             if not isinstance(sub, list):
                 self.add(bp, f"“{outcome}” is a list of steps.", key=True)
                 continue
@@ -579,6 +616,13 @@ class _Check:
         if not at or what != "period":
             return False
         return any(key in self.inputs for p in PERIODS for key in period_keys(base, p))
+
+
+def file_blocks() -> Mapping:
+    """The blocks of My blocks and the Library's block files now in use (`recipes.FILE_BLOCKS`)."""
+    from . import FILE_BLOCKS
+
+    return FILE_BLOCKS
 
 
 def _is_ref(v: Any) -> bool:
