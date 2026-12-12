@@ -4168,7 +4168,8 @@ class RoomwisePage extends HTMLElement {
     rc.ask = null;
     this._render();
     rc.pending = (async () => {
-      const res = await this._ws({ type: "roomwise/recipe/dump", recipe_id: rc.rid, model: rc.model, ...(op ? { op } : {}) });
+      // the file's text goes too: the comments written in it are kept
+      const res = await this._ws({ type: "roomwise/recipe/dump", recipe_id: rc.rid, model: rc.model, ...(op ? { op } : {}), ...(rc.text ? { text: rc.text } : {}) });
       if (this._rc !== rc || rc.seq !== seq || !res) return;
       if (res.errors) { this._error = Object.values(res.errors)[0]; this._render(); return; }
       rc.model = res.model;

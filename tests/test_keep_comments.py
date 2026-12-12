@@ -1,0 +1,101 @@
+"""Structured recipe edits keep the file's comments (fix wave, decided item 2): the Settings,
+Steps and Words tabs and Make it a setting write the file again from the model; the comments the
+person wrote in it are carried over to the lines they were written above (or after)."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import yaml
+
+from custom_components.roomwise.recipes import edit
+from custom_components.roomwise.recipes.fileformat import dump, keep_comments, parse
+
+from .test_websocket import STAIRS, ask, rw_two_stairs, ws_now  # noqa: F401 - fixture
+
+LIB = Path(__file__).parents[1] / "custom_components/roomwise/recipes/library/staircase.yaml"
+
+TEXT = """# my stairs, tuned for the winter
+recipe: stairs
+name: Stairs   # what the list shows
+version: 1
+inputs:
+  # the one at the bottom
+  bottom: {type: motion sensor, label: Bottom}
+  lights: {type: lights, default: [], label: Lights}
+steps:
+  # first: someone at the bottom
+  - id: stairs.1
+    when:
+      - {sensor: $bottom, to: "on"}
+  # then the wait
+  - id: stairs.2
+    then: {light_on: $lights}
+"""
+
+
+def _same(a: str, b: str) -> bool:
+    return yaml.safe_load(a) == yaml.safe_load(b)
+
+
+def test_a_dump_of_the_same_recipe_keeps_every_comment():
+    r, problems = parse(TEXT, "stairs")
+    assert r is not None and not problems
+    out = keep_comments(TEXT, dump(r))
+    assert _same(out, dump(r))
+    for c in ("# my stairs, tuned for the winter", "# what the list shows", "# the one at the bottom",
+              "# first: someone at the bottom", "# then the wait"):
+        assert c in out, c
+    assert out.index("# first: someone") < out.index("- id: stairs.1") < out.index("# then the wait") < out.index("- id: stairs.2")
+
+
+def test_a_new_input_and_a_removed_step_keep_the_others_comments():
+    r, _ = parse(TEXT, "stairs")
+    m = edit.model_of(r)
+    m["inputs"].append({"key": "a_much_longer_key", "kind": "seconds", "default": 5, "label": "Extra"})
+    m = edit.apply_op(m, {"op": "remove", "row_id": "stairs.2"})
+    new = dump(edit.file_of(m, "stairs"))
+    out = keep_comments(TEXT, new)
+    assert _same(out, new)
+    assert "# the one at the bottom" in out and "# first: someone at the bottom" in out
+    assert out.index("# the one at the bottom") < out.index("  bottom:")
+    assert "# then the wait" not in out   # it went with its step
+
+
+def test_a_hash_inside_a_block_string_is_text_not_a_comment():
+    text = TEXT + "words:\n  does: |\n    # not a comment\n    turns it on\n"
+    r, problems = parse(text, "stairs")
+    assert r is not None and not problems
+    new = dump(r)
+    out = keep_comments(text, new)
+    assert _same(out, new) and "# then the wait" in out
+
+
+def test_the_library_staircase_keeps_its_comments():
+    text = LIB.read_text(encoding="utf-8")
+    r, _ = parse(text, "staircase")
+    out = keep_comments(text, dump(r))
+    assert _same(out, dump(r))
+    wanted = [line.strip() for line in text.splitlines() if line.strip().startswith("#")]
+    assert wanted and all(c in out for c in wanted)
+
+
+async def test_recipe_dump_with_the_file_text_keeps_comments(hass, hass_ws_client, hass_admin_user, rw_two_stairs):  # noqa: F811
+    co = rw_two_stairs.coordinator
+    text = co.book.path("staircase").read_text(encoding="utf-8")
+    assert "# each sensor counts" in text
+    ws = await ws_now(hass, hass_ws_client, hass_admin_user)
+    m = (await ask(ws, {"type": "roomwise/recipe/get", "recipe_id": "staircase"}))["result"]["model"]
+    m["inputs"].append({"key": "extra_s", "kind": "seconds", "default": 5, "label": "Extra", "section": "stairs"})
+    r = (await ask(ws, {"type": "roomwise/recipe/dump", "recipe_id": "staircase", "model": m, "text": text}))["result"]
+    assert "# each sensor counts" in r["text"] and "  extra_s:" in r["text"] and r["problems"] == []
+
+
+async def test_make_it_a_setting_keeps_the_files_comments(hass, hass_ws_client, hass_admin_user, rw_two_stairs):  # noqa: F811
+    book = rw_two_stairs.coordinator.book
+    ws = await ws_now(hass, hass_ws_client, hass_admin_user)
+    r = (await ask(ws, {"type": "roomwise/automation/make_setting", "automation_id": STAIRS.id, "row_id": "stairs.when",
+                        "path": "triggers/0/to", "value": "on", "to": "recipe",
+                        "input": {"key": "bottom_to", "kind": "text", "label": "Bottom counts at", "section": "sensors"}}))["result"]
+    assert r["ok"] is True
+    after = book.path("staircase").read_text(encoding="utf-8")
+    assert "$bottom_to" in after and "# each sensor counts" in after

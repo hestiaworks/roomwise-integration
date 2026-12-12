@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 from ..house import HouseSettings, resolve
 from ..model import ACTION_KINDS, Automation, RecipeLink
 from .compile import build_rows
-from .fileformat import CONDITION_KINDS, TRIGGER_KINDS, FileProblem, Input, RecipeFile, dump, house_key
+from .fileformat import CONDITION_KINDS, TRIGGER_KINDS, FileProblem, Input, RecipeFile, dump, house_key, keep_comments
 from .kinds import validate_value
 from .words import number_words
 
@@ -293,7 +293,7 @@ def make_setting(r: RecipeFile, row_id: str, path: str, value: Any, new_input: I
     if new_input.default is None and value is not None:
         new_input = replace(new_input, default=copy.deepcopy(value))
     out = replace(r, inputs=(*r.inputs, new_input), steps=tuple(steps))
-    return replace(out, text=dump(out))
+    return replace(out, text=keep_comments(r.text, dump(out)) if r.text else dump(out))
 
 
 _JSON = {"from_": "from", "is_": "is"}

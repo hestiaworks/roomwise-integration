@@ -820,3 +820,130 @@ def complete(text: str, line: int, col: int) -> list[Suggestion]:
                  "then": "what it does", "block": "a block and its branches", "buttons": "a switch’s buttons"}
         return [Suggestion(k, words[k]) for k in _ranked(["id", *STEP_KINDS], m.group(1))]
     return []
+
+
+# --- Keeping the person's comments --------------------------------------------------------
+
+_BLOCK_START = re.compile(r"[:\-]\s*[|>][+\-0-9]*\s*(#.*)?$")
+
+
+def _lines_of(text: str) -> list[tuple[str, str, str | None]]:
+    """Each line as (kind, line, inline comment): kind "comment" (a whole-line comment, or a blank
+    line), "text" (inside a block string: never a comment) or "line" (YAML)."""
+    out: list[tuple[str, str, str | None]] = []
+    block: int | None = None
+    for line in text.splitlines():
+        indent = len(line) - len(line.lstrip(" "))
+        if block is not None:
+            if not line.strip() or indent > block:
+                out.append(("text", line, None))
+                continue
+            block = None
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            out.append(("comment", line, None))
+            continue
+        body, note = _split_comment(line)
+        out.append(("line", body, note))
+        if _BLOCK_START.search(body.rstrip()):
+            block = indent
+    return out
+
+
+def _split_comment(line: str) -> tuple[str, str | None]:
+    """`key: value  # note` → ("key: value", "# note"): a # outside quotes after a space."""
+    quote: str | None = None
+    for i, ch in enumerate(line):
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in "\"'":
+            quote = ch
+        elif ch == "#" and i > 0 and line[i - 1] in " \t":
+            return line[:i].rstrip(), line[i:]
+    return line, None
+
+
+def _key(line: str) -> str:
+    return " ".join(line.split())
+
+
+def _head(line: str) -> str:
+    """What a line is about: `- id: stairs.1` and `bottom: {...}` keep it when their values change."""
+    s = line.strip()
+    return s.split(":", 1)[0] if ":" in s else s
+
+
+def keep_comments(old: str, new: str) -> str:
+    """`new` (the file written again from the tabs' model) with the comments `old` (the file as it
+    was) had: each whole-line comment above the line it was above, each `# note` after its line —
+    matched by their text, so lines that moved or changed keep them; one whose line is gone goes
+    with it. What `new` means never changes: if the merged text reads differently it is `new`."""
+    was = _lines_of(old)
+    if not any(k == "comment" and line.strip() for k, line, _ in was) and not any(n for _, _, n in was):
+        return new
+    old_lines = [(i, line, note) for i, (k, line, note) in enumerate(was) if k != "comment"]
+    # comments gathered by the code line they sit above (by position among code lines)
+    above: dict[int, list[str]] = {}
+    n = -1
+    pending = []
+    for k, line, _ in was:
+        if k == "comment":
+            pending.append(line)
+            continue
+        n += 1
+        if pending:
+            above[n] = pending
+            pending = []
+    tail = pending
+    now = _lines_of(new)
+    new_code = [i for i, (k, _, _) in enumerate(now) if k != "comment"]
+    a = [_key(line) for _, line, _ in old_lines]
+    b = [_key(now[i][1]) for i in new_code]
+    where: dict[int, int] = {}      # old code line → new code line
+    matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            for d in range(i2 - i1):
+                where[i1 + d] = j1 + d
+        elif tag == "replace":
+            heads = {}
+            for j in range(j1, j2):
+                heads.setdefault(_head(now[new_code[j]][1]), j)
+            for i in range(i1, i2):
+                j = heads.get(_head(old_lines[i][1]))
+                if j is not None and j not in where.values():
+                    where[i] = j
+    before: dict[int, list[str]] = {}
+    notes: dict[int, str] = {}
+    for i, (_, _, note) in enumerate(old_lines):
+        j = where.get(i)
+        if j is None:
+            continue
+        if i in above:
+            before.setdefault(j, []).extend(above[i])
+        if note:
+            notes[j] = note
+    out: list[str] = []
+    j = -1
+    for k, line, note in now:
+        if k == "comment":
+            out.append(line)
+            continue
+        j += 1
+        if k == "text":
+            out.append(line)
+            continue
+        lead = before.get(j, [])
+        pad = " " * (len(line) - len(line.lstrip(" ")))
+        out.extend(pad + c.strip() if c.strip() else "" for c in lead)
+        mine = note or notes.get(j)
+        out.append(f"{line}  {mine}" if mine else line)
+    out.extend(c.rstrip() for c in tail)
+    merged = "\n".join(out) + "\n"
+    try:
+        if yaml.safe_load(merged) != yaml.safe_load(new):
+            return new
+    except yaml.YAMLError:
+        return new
+    return merged

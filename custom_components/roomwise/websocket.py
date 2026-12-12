@@ -57,7 +57,7 @@ from .recipe_book import FOLDER
 from .recipes import kinds_buttons, words
 from .recipes.compile import build_rows, template_rows
 from .recipes import apply, edit
-from .recipes.fileformat import Input, complete, dump, form_sections, parse
+from .recipes.fileformat import Input, complete, dump, form_sections, keep_comments, parse
 from .recipes.kinds import KINDS
 from .tariff_zones import Tariff
 from .tariff_zones import check as check_zones
@@ -872,11 +872,11 @@ def ws_recipe_get(hass, connection, msg, co) -> None:
 
 
 @_command({"type": "recipe/dump", vol.Required("recipe_id"): _RECIPE_ID, vol.Required("model"): dict,
-           vol.Optional("op"): dict}, is_async=False)
+           vol.Optional("op"): dict, vol.Optional("text"): str}, is_async=False)
 def ws_recipe_dump(hass, connection, msg, co) -> None:
     """The Settings, Steps and Words tabs' model (after `op`, a Steps-tab edit) written as the file:
     `{text, model, problems}`, and what the tabs draw (`_tabs`) when the text reads. Nothing is
-    saved; Save sends `text` to `recipe/save`."""
+    saved; Save sends `text` to `recipe/save`. With the file's current `text` its comments are kept."""
     rid, m = msg["recipe_id"], msg["model"]
     if "op" in msg:
         try:
@@ -886,6 +886,8 @@ def ws_recipe_dump(hass, connection, msg, co) -> None:
             return
     try:
         text = dump(edit.file_of(m, rid))
+        if msg.get("text"):
+            text = keep_comments(msg["text"], text)
     except (KeyError, IndexError, ValueError, TypeError) as err:
         connection.send_result(msg["id"], {"errors": {"model": f"The recipe can’t be written: {err}"}})
         return
