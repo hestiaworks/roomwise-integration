@@ -1887,8 +1887,10 @@ class RoomwisePage extends HTMLElement {
     this._s.qv[key] = value;
     this._render();
     const res = await this._ws({ type: "roomwise/automation/quick", automation_id: id, field, value });
-    if (!res || res.errors) {
+    if (!res || res.errors || res.confirm) {
+      // a change that would remove helpers is made from its Settings, where it is asked (never here)
       if (res?.errors) this._error = Object.values(res.errors)[0];
+      else if (res?.confirm) this._error = `${res.confirm} Change it in its Settings.`;
       if (this._s.qv[key] === value) delete this._s.qv[key];
       this._render();
     }
@@ -2110,7 +2112,7 @@ class RoomwisePage extends HTMLElement {
     };
     const items = this._addMore ? [...ADD_MENU.filter((x) => x[2] !== "more"), ...ADD_MORE] : ADD_MENU;
     const menu = this._addOpen ? `<div class="addmenu" role="menu" aria-label="Add a step">${items.map(item).join("")}</div>` : "";
-    return `<main>${banner}${nameRow}<section><div class="sl">Steps <span class="est">— when this happens, if that holds, then do this</span></div><div class="rws">${top}${rows}<div class="rwadd"><button type="button" class="btn sm" ${this._on(() => { this._addOpen = !this._addOpen; this._addMore = false; this._render(); })}>+ Add a step</button><span class="small">${makes ? "blocks that can make something list it under “MAKES”" : "drag ⋮⋮ to reorder"}</span></div>${menu}</div></section>${foot}</main>`;
+    return `<main>${d ? this._askRow(`s:${d.id}`) : ""}${banner}${nameRow}<section><div class="sl">Steps <span class="est">— when this happens, if that holds, then do this</span></div><div class="rws">${top}${rows}<div class="rwadd"><button type="button" class="btn sm" ${this._on(() => { this._addOpen = !this._addOpen; this._addMore = false; this._render(); })}>+ Add a step</button><span class="small">${makes ? "blocks that can make something list it under “MAKES”" : "drag ⋮⋮ to reorder"}</span></div>${menu}</div></section>${foot}</main>`;
   }
 
   /** One row: grip, keyword, words and chips, ↑ ↓ ✕, the block's note, an open chip's editor, its problem. */
@@ -2375,10 +2377,13 @@ class RoomwisePage extends HTMLElement {
     return body ? `<div class="blkset">${body}</div>` : "";
   }
 
-  async _saveSteps(id) {
-    const res = await this._ws({ type: "roomwise/automation/save", automation_id: id, rows: this._draft.rows });
+  async _saveSteps(id, confirm = false) {
+    if (!this._draft) return;
+    const res = await this._ws({ type: "roomwise/automation/save", automation_id: id, rows: this._draft.rows, ...(confirm ? { confirm: true } : {}) });
     if (!res) return;
     if (res.errors) { this._rowsRefused(res.errors); return; }
+    // helpers it would take out of Home Assistant: asked first, saved on the row's Save
+    if (res.confirm) { this._saveAsk = { where: `s:${id}`, ...res, go: () => this._saveSteps(id, true) }; this._render(); window.scrollTo?.(0, 0); return; }
     this._rowErrors = {};
     this._savedAt = Date.now();
     setTimeout(() => this._render(), 3100);
@@ -3546,9 +3551,9 @@ class RoomwisePage extends HTMLElement {
     // Its own times and house settings go in a second step: create takes the form only.
     if (Object.keys(d.overrides || {}).length) {
       const more = await this._ws({ type: "roomwise/automation/save", automation_id: res.id, overrides: d.overrides });
-      if (!more || more.errors) {
+      if (!more || more.errors || more.confirm) {
         // It exists now: a second Save here would make another one. Its own Settings take over.
-        const why = more?.errors ? Object.values(more.errors)[0] : this._error;
+        const why = more?.errors ? Object.values(more.errors)[0] : more?.confirm || this._error;
         this._draft = null;
         this._editFor = null;
         this._go(hashOf({ aid: res.id, part: "Settings" }));
@@ -4120,14 +4125,26 @@ class RoomwisePage extends HTMLElement {
     const msg = { type: "roomwise/automation/make_setting", automation_id: d.id, row_id: m.edit.id, path: f.path, value, to,
       input: { key: keyFrom(label, d.inputs), kind: f.kind, label, section: m.section || null, help: String(m.help || "").trim() } };
     const distance = f.distance ? getAt(this._draft, `${base}/${f.distance}`) : undefined;
+    return this._mkSend(d, f, to, msg, distance);
+  }
+
+  async _mkSend(d, f, to, msg, distance) {
     const res = await this._ws(msg);
     if (!res) return;
     if (res.errors) { this._error = Object.values(res.errors)[0]; this._render(); return; }
+    if (to === "own" && res.confirm) {
+      // its own copy would take helpers out of Home Assistant: asked on its Steps first
+      this._saveAsk = { where: `s:${d.id}`, ...res, go: () => this._mkSend(d, f, to, { ...msg, confirm: true }, distance) };
+      this._render();
+      return;
+    }
     this._mk = null;
     if (to === "own") {
       // the sensor's distance rides along: the automation is its own copy now, so it's set on its rows
+      // (the same rows' sensor: nothing it makes changes, so no question; confirm only if one comes)
       if (distance !== undefined && distance !== null) {
-        await this._ws({ type: "roomwise/automation/make_setting", automation_id: d.id, row_id: msg.row_id, path: f.distance, value: distance, to: "own", input: msg.input });
+        const more = await this._ws({ type: "roomwise/automation/make_setting", automation_id: d.id, row_id: msg.row_id, path: f.distance, value: distance, to: "own", input: msg.input });
+        if (more?.confirm) this._error = `${more.confirm} The distance sensor wasn’t set: set it on Steps.`;
       }
       this._draft = null;
       this._editFor = null;

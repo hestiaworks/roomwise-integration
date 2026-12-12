@@ -62,3 +62,28 @@ def test_the_page_shows_every_save_question():
 def test_a_zone_with_half_hours_or_no_price_is_refused_in_words():
     src = PAGE.read_text(encoding="utf-8")
     assert '"Write the hours as 23:00–07:00."' in src and '"Give it a price."' in src
+
+
+def test_own_steps_save_shows_the_question():
+    """Re-review N2: `_saveSteps` said "Saved" and reverted the edit when the server asked first."""
+    src = PAGE.read_text(encoding="utf-8")
+    body = src[src.index("  async _saveSteps(id"):src.index("  async _saveNewSteps(")]
+    assert "res.confirm" in body and "this._saveSteps(id, true)" in body and "confirm: true" in body
+    assert "this._askRow(`s:${d.id}`)" in src
+
+
+def test_no_save_swallows_a_question():
+    """Every page call to a command that can answer `{confirm}` reads `res.confirm`."""
+    src = PAGE.read_text(encoding="utf-8")
+    asking = ("roomwise/automation/save", "roomwise/automation/quick", "roomwise/automation/delete",
+              "roomwise/automation/make_setting", "roomwise/recipe/save", "roomwise/recipe/update",
+              "roomwise/tariff/save", "roomwise/helper/rename")
+    for m in re.finditer(r"async (_\w+)\([^)]*\) \{", src):
+        end = src.find("\n  }\n", m.end())
+        body = src[m.end():end]
+        for cmd in asking:
+            if f'_ws({{ type: "{cmd}"' in body:
+                # a follow-up call sent with confirm already, or one whose answer is read
+                assert "confirm" in body, (m.group(1), cmd)
+    send = src[src.index("  async _mkSend("):]
+    assert "res.confirm" in send[:send.index("\n  }\n")]   # make_setting built in _mkSave, sent here
