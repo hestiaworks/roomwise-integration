@@ -106,7 +106,8 @@ class Electricity:
         zone = self.zone_now(now)
         if zone is None:
             return None
-        return TariffNow(zone.name, price_of(zone, self.co.states_view), self.tariff.currency)
+        return TariffNow(zone.name, price_of(zone, self.co.states_view), self.tariff.currency,
+                         tuple(z.name for z in self.tariff.zones))
 
     def value(self, key: str) -> HelperValue | None:
         zone = self.zone_now()

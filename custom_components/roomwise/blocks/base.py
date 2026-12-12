@@ -54,6 +54,7 @@ class TariffNow:
     zone: str
     price: float | None
     currency: str
+    zones: tuple[str, ...] = ()  # every zone's name, in the setting's order (monthly helpers per zone)
 
 
 @dataclass(frozen=True)

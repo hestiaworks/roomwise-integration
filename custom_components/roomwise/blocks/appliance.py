@@ -1,36 +1,55 @@
 """Appliance cycle: tell someone when a washer or dryer starts and finishes. Pure module.
 
-Watches a cycle sensor (the Appliance Cycle template sensor: states `idle`, `running`,
-`finished`; attributes `started_at`, `finished_at`, `energy_kwh`, `cost`). Only real
-transitions count, as in the old `appliance_notify` blueprint: `idle`/`finished` →
-`running` is "started", `running` → `finished` is "finished"; anything through
-`unavailable` or `unknown` is neither.
+Two ways to know the cycle:
 
-Each gives an outcome and, when its notice is switched on, one `notify` command
-(title: the appliance's name; message: `message()`). The blueprint's wording is kept:
-"🧺 Washing machine started · 19:20" and "🧺 Washing machine finished · 1h 42m · 0.90 kWh
-· 4.32 UAH" (energy and cost only when the sensor gives numbers; the duration runs from
-`started_at` to `finished_at`, else to now; without `started_at` there is none).
+- **Its own** (`own_cycle` on and a `power` sensor set; 0.2): the cycle detector that came from the
+  Appliance Cycle module (`blocks/cycle.py`) is fed the plug's power and energy counter, and its timer
+  `check` wakes it at `cycle.next_check`. Running above `start_w` W for `start_min` min, finished below
+  `idle_w` W for `finish_min` min, "finished" shown for `finished_min` min, a restart ignored within
+  `lockout_min` min. The price of each kWh is the `price` sensor's, else the electricity tariff's
+  (`Ctx.tariff`). With `monthly` on, the energy counter's steps add up per month and tariff zone.
+  The block publishes the cycle (`helpers()["cycle"]`: idle, running, finished, with Appliance Cycle's
+  attributes) and the month's kWh per zone (`monthly_<zone slug>`).
+- **A cycle sensor** (0.1, and an imported automation until it takes the old sensor over): watches
+  `sensor` (the Appliance Cycle sensor: states `idle`, `running`, `finished`; attributes `started_at`,
+  `finished_at`, `energy_kwh`, `cost`). Only real transitions count, as in the old `appliance_notify`
+  blueprint: `idle`/`finished` → `running` is "started", `running` → `finished` is "finished"; anything
+  through `unavailable` or `unknown` is neither.
 
-Settings: `{sensor, name, emoji: "🧺", currency: "UAH", targets: [notify...],
-notify_start: true, notify_finish: true}`. Memory: `{"since": iso|null}` (when the
-running cycle was seen to start, for the card).
+Each gives an outcome whose data carries the notice (`title`, `message`: a recipe's branch sends it)
+and, when targets are set and its notice is switched on, one `notify` command itself (0.1's rows).
+The blueprint's wording is kept: "🧺 Washing machine started · 19:20" and "🧺 Washing machine finished
+· 1h 42m · 0.90 kWh · 4.32 UAH" (energy and cost only when known; the duration runs from `started_at`
+to `finished_at`, else to now; without `started_at` there is none).
+
+Settings: `{sensor, name, emoji: "🧺", currency: "UAH", targets: [notify...], notify_start: true,
+notify_finish: true, power, energy, price, start_w: 10, start_min: 2, idle_w: 5, finish_min: 3,
+finished_min: 60, lockout_min: 5, own_cycle, monthly}`. Memory: `{"since": iso|null}` (a cycle
+sensor's running cycle, for the card); its own: `{"cycle": the detector's snapshot, "monthly":
+{"YYYY-MM": {zone: kWh}}}` (this month only). Timer: `check`.
 """
 
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping
-from datetime import datetime, tzinfo
+from datetime import datetime, timedelta, tzinfo
 from typing import Any, Literal
 
 from ..model import Action
 from . import register
-from .base import Command, Ctx, Input, Link, LogLine, Outcome, Result
+from .base import Command, Ctx, HelperValue, Input, Link, LogLine, Outcome, Result, Timer
+from .cycle import FINISHED, IDLE, MAX_ENERGY_STEP, RUNNING, STATES, CycleDetector, Settings, next_check
 from .pause import hhmm, name_of
 
 STARTED_FROM = ("idle", "finished")
 EMOJI, CURRENCY = "🧺", "UAH"
+CHECK = "check"
+# The cycle's defaults (the Appliance Cycle module's): running above 10 W for 2 min, finished below
+# 5 W for 3 min, "finished" shown for 60 min, a restart ignored within 5 min.
+DEFAULTS: Mapping[str, float] = {"start_w": 10, "start_min": 2, "idle_w": 5, "finish_min": 3,
+                                 "finished_min": 60, "lockout_min": 5}
 
 
 def _moment(value: Any, tz: tzinfo) -> datetime | None:
@@ -84,14 +103,92 @@ def _transition(inp: Input) -> Literal["started", "finished"] | None:
     return None
 
 
+def own_cycle(settings: Mapping) -> bool:
+    """Whether the block detects the cycle itself (from the plug's power)."""
+    return bool(settings.get("own_cycle")) and bool(settings.get("power"))
+
+
+def _setting(settings: Mapping, key: str) -> float:
+    v = settings.get(key)
+    return float(DEFAULTS[key] if v is None or isinstance(v, bool) else v)
+
+
+def zone_key(zone: str) -> str:
+    """A zone's name as a helper key: "monthly_<zone slug>"."""
+    return "monthly_" + (re.sub(r"[^a-z0-9]+", "_", str(zone).lower()).strip("_") or "zone")
+
+
+def _reading(ctx: Ctx, entity: Any) -> float | None:
+    r = ctx.states.get(entity) if entity else None
+    return r.number() if r is not None else None
+
+
+def _price(settings: Mapping, ctx: Ctx) -> float | None:
+    if settings.get("price"):
+        return _reading(ctx, settings["price"])
+    return ctx.tariff.price if ctx.tariff is not None else None
+
+
+def _settings(settings: Mapping, ctx: Ctx) -> Settings:
+    has_price = bool(settings.get("price")) or (ctx.tariff is not None and ctx.tariff.price is not None)
+    return Settings(_setting(settings, "start_w"), _setting(settings, "start_min"), _setting(settings, "idle_w"),
+                    _setting(settings, "finish_min"), _setting(settings, "finished_min"),
+                    _setting(settings, "lockout_min"), has_price)
+
+
+def detector(settings: Mapping, memory: Mapping, ctx: Ctx) -> CycleDetector:
+    """The detector as it was after the last input: its snapshot, and the plug's power as it reads
+    now (Appliance Cycle's entity kept its detector alive between readings; a block is rebuilt each
+    time, and the snapshot has no power reading in it)."""
+    snapshot = memory.get("cycle")
+    d = CycleDetector(_settings(settings, ctx), dict(snapshot) if isinstance(snapshot, Mapping) else None)
+    d._power = _reading(ctx, settings.get("power"))  # noqa: SLF001 - the reading the detector last had
+    return d
+
+
+def _month(ctx: Ctx) -> str:
+    return ctx.now.astimezone(ctx.tz).strftime("%Y-%m")
+
+
+def _first_of_month(ctx: Ctx) -> str:
+    local = ctx.now.astimezone(ctx.tz)
+    first = local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return datetime.combine(first.date(), first.time(), tzinfo=ctx.tz).isoformat()
+
+
+def seed(state: str | None, attrs: Mapping, energy_now: float | None) -> dict[str, Any]:
+    """The detector's snapshot taken from an Appliance Cycle sensor's last state and attributes, so
+    the cycle carries on where it is: a running one keeps its start, energy and cost (its start
+    counted as the moment power went above), the energy counter read from now on."""
+    st = state if state in STATES else IDLE
+    started = attrs.get("started_at") if isinstance(attrs.get("started_at"), str) else None
+    finished = attrs.get("finished_at") if isinstance(attrs.get("finished_at"), str) else None
+    if st == RUNNING and started is None:
+        st = IDLE  # a running cycle nobody knows the start of: watched afresh
+    return {
+        "state": st,
+        "started_at": started if st != IDLE else None,
+        "finished_at": finished if st == FINISHED else None,
+        "energy_kwh": _number(attrs.get("energy_kwh")) if st != IDLE else None,
+        "cost": _number(attrs.get("cost")) if st != IDLE else None,
+        "busy_since": started if st == RUNNING else None,
+        "quiet_since": None,
+        "last_energy": energy_now,
+    }
+
+
 class Appliance:
     kind = "appliance_cycle"
     outcomes: tuple[str, ...] = ("started", "finished")
 
     def watches(self, settings: Mapping) -> frozenset[str]:
+        if own_cycle(settings):
+            return frozenset(str(settings[k]) for k in ("power", "energy", "price") if settings.get(k))
         return frozenset([settings["sensor"]]) if settings.get("sensor") else frozenset()
 
     def step(self, settings: Mapping, memory: Mapping, inp: Input, ctx: Ctx) -> Result:
+        if own_cycle(settings):
+            return self._own(settings, memory, inp, ctx)
         mem = {"since": memory.get("since")}
         if inp.kind not in ("trigger", "state") or inp.entity != settings.get("sensor"):
             return Result(mem)
@@ -100,22 +197,129 @@ class Appliance:
             return Result(mem)
         mem["since"] = ctx.now.isoformat() if what == "started" else None
         name = str(settings.get("name") or name_of(ctx, settings["sensor"]))
+        why = f"{name_of(ctx, settings['sensor'])} {inp.new.state}"
+        return self._tell(settings, mem, what, name, inp.new.attrs, why, ctx)
+
+    def switched_on(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Result:
+        """Just switched on (taking over from Appliance Cycle, say): the plug read now, the check armed."""
+        if not own_cycle(settings):
+            return Result(dict(memory))
+        return self._own(settings, memory, Input("start"), ctx)
+
+    # ---- its own cycle --------------------------------------------------------------------------
+
+    def _own(self, settings: Mapping, memory: Mapping, inp: Input, ctx: Ctx) -> Result:
+        d = detector(settings, memory, ctx)
+        monthly = {k: dict(v) for k, v in (memory.get("monthly") or {}).items() if k == _month(ctx)}
+        before = d.state
+        if inp.kind == "start":
+            d.power(_reading(ctx, settings["power"]), ctx.now)
+            if settings.get("energy"):
+                self._energy(settings, d, _reading(ctx, settings["energy"]), monthly, ctx)
+        elif inp.kind in ("trigger", "state") and inp.new is not None:
+            if inp.entity == settings["power"]:
+                d.power(inp.new.number(), ctx.now)
+            elif inp.entity == settings.get("energy"):
+                self._energy(settings, d, inp.new.number(), monthly, ctx)
+            else:
+                d.tick(ctx.now)
+        else:
+            d.tick(ctx.now)
+        mem: dict[str, Any] = {"cycle": d.snapshot(), "monthly": monthly}
+        due = next_check(d, ctx.now)
+        timers = (Timer(CHECK, due),) if due is not None else ()
+        cancel = (CHECK,) if due is None else ()
+        what: Literal["started", "finished"] | None = None
+        if before != RUNNING and d.state == RUNNING:
+            what = "started"
+        elif before == RUNNING and d.state == FINISHED:
+            what = "finished"
+        if what is None:
+            return Result(mem, timers=timers, cancel=cancel)
+        name = str(settings.get("name") or name_of(ctx, settings["power"]))
+        if what == "started":
+            why = f"Above {_setting(settings, 'start_w'):g} W for {_setting(settings, 'start_min'):g} min"
+        else:
+            why = f"Below {_setting(settings, 'idle_w'):g} W for {_setting(settings, 'finish_min'):g} min"
+        told = self._tell(settings, mem, what, name, d.attributes(), why, ctx)
+        return Result(mem, outcomes=told.outcomes, commands=told.commands, timers=timers, cancel=cancel, log=told.log)
+
+    @staticmethod
+    def _energy(settings: Mapping, d: CycleDetector, kwh: float | None, monthly: dict, ctx: Ctx) -> None:
+        last = d.snapshot().get("last_energy")
+        d.energy(kwh, _price(settings, ctx), ctx.now)
+        if not settings.get("monthly") or ctx.tariff is None or kwh is None or last is None:
+            return
+        step = kwh - float(last)
+        if not 0 < step < MAX_ENERGY_STEP:
+            return
+        month = monthly.setdefault(_month(ctx), {})
+        month[ctx.tariff.zone] = round(month.get(ctx.tariff.zone, 0.0) + step, 3)
+
+    # ---- telling ----------------------------------------------------------------------------------
+
+    @staticmethod
+    def _tell(settings: Mapping, mem: Mapping, what: Literal["started", "finished"], name: str, attrs: Mapping,
+              why: str, ctx: Ctx) -> Result:
         text = message(what, name, str(settings.get("emoji") or EMOJI), str(settings.get("currency") or CURRENCY),
-                       inp.new.attrs, ctx.now, ctx.tz)
+                       attrs, ctx.now, ctx.tz)
+        outcome = Outcome(what, {"title": name, "message": text})
         targets = tuple(settings.get("targets") or ())
-        if not settings.get(f"notify_{'start' if what == 'started' else 'finish'}", True) or not targets:
-            return Result(mem, outcomes=(Outcome(what),))
-        who = ", ".join(name_of(ctx, t) for t in targets)
         chain = (Link("sensor", name, what),)
+        if not settings.get(f"notify_{'start' if what == 'started' else 'finish'}", True) or not targets:
+            # a recipe's branch sends the notice (it has the words in the outcome's data)
+            return Result(mem, outcomes=(outcome,), log=(LogLine(ctx.now, text, why, f"{text}.", chain),))
+        who = ", ".join(name_of(ctx, t) for t in targets)
         line = LogLine(ctx.now, text, f"Told {who}", f"{text}: told {who}.", chain)
         action = Action("notify", targets, params={"title": name, "message": text})
-        return Result(mem, outcomes=(Outcome(what),), commands=(Command(action, f"{name} {what}"),), log=(line,))
+        return Result(mem, outcomes=(outcome,), commands=(Command(action, f"{name} {what}"),), log=(line,))
+
+    # ---- what it shows ----------------------------------------------------------------------------
+
+    def helpers(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Mapping[str, HelperValue]:
+        """`cycle`: idle, running or finished with Appliance Cycle's attributes (unavailable while it
+        reads a cycle sensor instead); `monthly_<zone>`: this month's kWh in each tariff zone."""
+        if not own_cycle(settings):
+            return {"cycle": HelperValue(None, available=False)}
+        d = detector(settings, memory, ctx)
+        out: dict[str, HelperValue] = {"cycle": HelperValue(d.state, d.attributes())}
+        if settings.get("monthly") and ctx.tariff is not None:
+            month = (memory.get("monthly") or {}).get(_month(ctx)) or {}
+            reset = {"last_reset": _first_of_month(ctx)}
+            for zone in ctx.tariff.zones or (ctx.tariff.zone,):
+                out[zone_key(zone)] = HelperValue(float(month.get(zone, 0.0)), reset)
+        return out
 
     def live(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Mapping[str, Any]:
+        if own_cycle(settings):
+            return self._live_own(settings, memory, ctx)
         since = _moment(memory.get("since"), ctx.tz)
         if since is not None:
             return {"live": f"Running since {hhmm(ctx, since)}", "live_sub": "Tells you when it finishes"}
         return {"live": "Not running", "live_sub": "Tells you when a cycle starts or finishes"}
+
+    @staticmethod
+    def _live_own(settings: Mapping, memory: Mapping, ctx: Ctx) -> Mapping[str, Any]:
+        d = detector(settings, memory, ctx)
+        watts = _reading(ctx, settings.get("power"))
+        drawing = f"drawing {watts:,.0f} W" if watts is not None else ""
+        if d.state == RUNNING and d.started_at is not None:
+            minutes = max(0, int((ctx.now - d.started_at) / timedelta(minutes=1)))
+            hero = f"Running · {_minutes(minutes)}"
+            sub = " · ".join(p for p in (f"started {hhmm(ctx, d.started_at)}", drawing) if p)
+        elif d.state == FINISHED and d.finished_at is not None:
+            hero = f"Finished at {hhmm(ctx, d.finished_at)}"
+            sub = " · ".join(p for p in (_duration(d.attributes(), ctx.now, ctx.tz),
+                                         f"{d.energy_kwh:.2f} kWh" if d.energy_kwh is not None else "") if p)
+        else:
+            hero, sub = "Not running", drawing or "Tells you when a cycle starts or finishes"
+        return {"live": hero, "live_sub": sub, "hero": hero, "hero_sub": sub}
+
+
+def _minutes(n: int) -> str:
+    """"38 min", "1 h 42 min"."""
+    h, mi = divmod(n, 60)
+    return f"{h} h {mi} min" if h else f"{mi} min"
 
 
 register(Appliance())

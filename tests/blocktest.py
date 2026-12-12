@@ -17,7 +17,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from custom_components.roomwise import blocks
-from custom_components.roomwise.blocks.base import Command, Ctx, Input, LogLine, Reading
+from custom_components.roomwise.blocks.base import Command, Ctx, HelperValue, Input, LogLine, Reading, TariffNow
 from custom_components.roomwise.engine import EngineInput, RunState, handle
 from custom_components.roomwise.house import HouseSettings
 from custom_components.roomwise.model import Automation
@@ -199,9 +199,25 @@ class configured:  # noqa: N801 - reads as a function: run(configured(block, set
         return True if admits is None else admits(self._with(settings), memory, inp, ctx)
 
 
+_TARIFF: dict[datetime, tuple[str, float | None]] = {}  # the run's `tariff_at` (zone, price from each time on)
+
+
+def _tariff(now: datetime) -> TariffNow | None:
+    """The tariff at `now` from the run's `tariff_at`: the latest entry at or before it."""
+    if not _TARIFF:
+        return None
+    zones = tuple(dict.fromkeys(z for z, _ in _TARIFF.values()))
+    since = [t for t in sorted(_TARIFF) if t <= now]
+    if not since:
+        return None
+    zone, price = _TARIFF[since[-1]]
+    return TariffNow(zone, price, "UAH", zones)
+
+
 def _ctx(now: datetime, period: str, states: Mapping[str, Reading], house: HouseSettings,
          area: str = "") -> Ctx:
-    return Ctx(now=now, period=period, states=dict(states), house=house, names=NAMES, area=area, tz=TZ)
+    return Ctx(now=now, period=period, states=dict(states), house=house, names=NAMES, area=area, tz=TZ,
+               tariff=_tariff(now))
 
 
 def _block_run(r: Run, feeds, period: str, house: HouseSettings, area: str, states: dict[str, Reading]) -> None:
@@ -271,12 +287,15 @@ def _automation_run(r: Run, feeds, period: str, house: HouseSettings, area: str,
 
 def run(block_or_automation, inputs, period: str = "night", memory=None, settings=None,
         house: HouseSettings | None = None, area: str | None = None, now: datetime | None = None,
-        states: Mapping[str, Reading] | None = None) -> Run:
+        states: Mapping[str, Reading] | None = None,
+        tariff_at: Mapping[datetime, tuple[str, float | None]] | None = None) -> Run:
     """Feed `inputs` (from the helpers above) in order. For an automation, `memory` is
     the run's memory by row id and `settings` is unused. `area` is the room's name
     (an automation's defaults to its `area_id` in words, as a stand-in for the area registry).
     `now`: the time `live(r)` is read at (default: the last input's). `states`: readings that
-    hold from the start."""
+    hold from the start. `tariff_at`: the electricity tariff (zone, price) from each time on (`Ctx.tariff`)."""
+    _TARIFF.clear()
+    _TARIFF.update(tariff_at or {})
     r = Run(block_or_automation, dict(settings or {}), memory=dict(memory or {}))
     house = house or HouseSettings()
     if isinstance(block_or_automation, Automation):
@@ -325,6 +344,17 @@ def memory(r: Run) -> dict:
 
 def trips(r: Run) -> list[dict]:
     return list(r.trips)
+
+
+def helper(r: Run, key: str) -> HelperValue | None:
+    """What the block publishes for its helper `key` after the last input (`Block.helpers`)."""
+    if isinstance(r.subject, Automation):
+        row = next(x for x in r.subject.rows if x.kind == "block")
+        return blocks.REGISTRY[row.block].helpers(row.settings, r.memory.get(row.id, {}), r.ctx).get(key)
+    subject = r.subject
+    block = getattr(subject, "_block", subject)
+    settings = subject._with(r.settings) if hasattr(subject, "_with") else r.settings
+    return block.helpers(settings, r.memory, r.ctx).get(key)
 
 
 def live(r: Run) -> dict:
