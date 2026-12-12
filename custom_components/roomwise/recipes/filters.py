@@ -184,6 +184,39 @@ def lights_of(value: Any, form: Mapping, names: Mapping[str, str]) -> list[str]:
     return out
 
 
+def _lit(value: Any, period: str) -> list[str]:
+    """The lights on in a period of a lights-by-time-of-day value (regular and dimmable)."""
+    p = (value or {}).get(period) if isinstance(value, Mapping) else None
+    p = p if isinstance(p, Mapping) else {}
+    return [*(p.get("regular") or ()), *(p.get("dimmable") or ())]
+
+
+def lit_periods(value: Any, fallback: str = "") -> list[str]:
+    """The periods with any light on, else the fallback's ("evening,night")."""
+    out = [p for p in PERIODS if _lit(value, p)]
+    return out or [p.strip() for p in fallback.split(",") if p.strip()]
+
+
+def periods(value: Any, form: Mapping, names: Mapping[str, str], arg: str = "") -> list[str]:
+    """Lights by time of day → the periods with any light (`{lights|periods:evening,night}`: those
+    when none has a light)."""
+    return lit_periods(value, arg)
+
+
+def level(value: Any, form: Mapping, names: Mapping[str, str], arg: str = "") -> str | None:
+    """Lights by time of day → a period's level (`{lights|level:@period}`): "30", or "20–30" when
+    its lights differ. A regular light counts as 100; a dimmable one without a level (the house's,
+    not known here) doesn't count. Nothing when the period has no lights."""
+    p = (value or {}).get(arg) if isinstance(value, Mapping) else None
+    p = p if isinstance(p, Mapping) else {}
+    own = p.get("levels") or {}
+    pcts = [100 for _ in p.get("regular") or ()] + [own[e] for e in p.get("dimmable") or () if own.get(e) is not None]
+    if not pcts:
+        return None
+    lo, hi = min(pcts), max(pcts)
+    return f"{lo:g}" if lo == hi else f"{lo:g}–{hi:g}"
+
+
 def how(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
     """Lights by time of day: "on" — the same lights all day, none dimmed — else "by time of day"."""
     lights = value or {}
@@ -352,6 +385,8 @@ FILTERS: dict[str, Callable[..., Any]] = {
     "who": who,
     "lights_of": lights_of,
     "how": how,
+    "periods": periods,
+    "level": level,
     "curtains": curtains,
     "curve": curve,
     "curve_unless_even": curve_unless_even,
@@ -408,10 +443,32 @@ def _unless(value: Any, key: str, vals: Any, arg: str = "") -> Any:
     return None if str(value) == arg else value
 
 
+def _by_period(value: Any, key: str, vals: Any, arg: str = "") -> Any:
+    """A light list → lights by time of day (`by_period:evening=evening_pct,night=night_pct`): the
+    lights dimmable in each period named, each at the level its key holds (`None`: no level, the
+    house's); the other periods without lights."""
+    lights = [e for e in _list(value) if e]
+    named = dict(x.split("=", 1) for x in (y.strip() for y in arg.split(",")) if "=" in x)
+    out: dict[str, Any] = {}
+    for p in PERIODS:
+        out[p] = {"regular": [], "dimmable": list(lights) if p in named else []}
+        pct = vals.get(named[p].strip()) if p in named else None
+        if lights and pct is not None:
+            out[p]["levels"] = {e: pct for e in lights}
+    return out
+
+
+def _periods(value: Any, key: str, vals: Any, arg: str = "") -> Any:
+    """Lights by time of day → the periods with any light, else the fallback (`periods:evening,night`)."""
+    return lit_periods(value, arg)
+
+
 VALUE_FILTERS: dict[str, Callable[..., Any]] = {
     "own": _own,
     "stored": _stored,
     "or": _or,
     "or_none": _or_none,
     "unless": _unless,
+    "by_period": _by_period,
+    "periods": _periods,
 }

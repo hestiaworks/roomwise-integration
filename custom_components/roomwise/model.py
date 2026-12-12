@@ -64,6 +64,9 @@ class Action:
     for_s: float | None = None
     keep_on_while: str | None = None
     params: Mapping[str, Any] = field(default_factory=dict)
+    # lights by time of day, a level per light: {period: {light: pct | None}} (None: on, no level).
+    # The engine sends one command per distinct level in the period; a period not here sends nothing.
+    levels: Mapping[str, Mapping[str, int | None]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -273,6 +276,8 @@ def _levels(r: Row) -> list[Any]:
     if r.action is not None and r.action.brightness is not None:
         b = r.action.brightness
         out += list(b.values()) if isinstance(b, Mapping) else [b]
+    if r.action is not None and r.action.levels:
+        out += [x for lv in r.action.levels.values() for x in lv.values() if x is not None]
     return out
 
 

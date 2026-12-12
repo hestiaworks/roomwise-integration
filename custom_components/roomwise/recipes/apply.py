@@ -23,8 +23,9 @@ from typing import TYPE_CHECKING, Any
 
 from ..house import HouseSettings, resolve
 from ..model import ACTION_KINDS, Automation, RecipeLink
-from .compile import build_rows
+from .compile import _ref, build_rows
 from .fileformat import CONDITION_KINDS, TRIGGER_KINDS, FileProblem, Input, RecipeFile, dump, house_key, keep_comments
+from .filters import OMIT, VALUE_FILTERS
 from .kinds import validate_value
 from .words import number_words
 
@@ -51,12 +52,59 @@ def _keeps(old: Input | None, new: Input, value: Any) -> bool:
             and (not new.options or value is None or value in new.options))
 
 
-def _form(old: RecipeFile, new: RecipeFile, form: Mapping) -> tuple[dict, list[str]]:
+class _OldForm:
+    """The old file's form as it reads, for `upgrade:` expressions (a value filter's `vals`):
+    defaults filled in, a house-linked `None` kept `None`."""
+
+    def __init__(self, old: RecipeFile, form: Mapping):
+        self.inputs = {i.key: i for i in old.inputs}
+        self.form = form
+
+    def get(self, key: str) -> Any:
+        v = self.form.get(key)
+        inp = self.inputs.get(key)
+        if v is not None or inp is None or house_key(inp.default):
+            return copy.deepcopy(v)
+        return copy.deepcopy(inp.default)
+
+
+def _upgraded(old: RecipeFile, new: RecipeFile, form: Mapping, linked_version: int | None) -> dict[str, Any]:
+    """The values `new.upgrade` gives an automation linked at `linked_version`: every entry for that
+    version or a later one below the new file's, oldest first, read against the old form."""
+    if linked_version is None:
+        return {}
+    vals = _OldForm(old, form)
+    out: dict[str, Any] = {}
+    for version in sorted(v for v in new.upgrade if v >= linked_version):
+        for key, expr in new.upgrade[version].items():
+            ref = _ref(expr)
+            if ref is None:
+                out[key] = copy.deepcopy(expr)
+                continue
+            v = vals.get(ref[0])
+            for name, arg in ref[1]:
+                v = VALUE_FILTERS[name](v, ref[0], vals, arg)
+            out[key] = None if v is OMIT else v
+    return out
+
+
+def upgrade_form(old: RecipeFile, new: RecipeFile, form: Mapping, linked_version: int) -> dict:
+    """The form an automation linked at `linked_version` of `old` gets under `new`: the values the
+    new file's `upgrade:` gives, then 0.2's keep/reset rules for the rest."""
+    return _form(old, new, form, linked_version)[0]
+
+
+def _form(old: RecipeFile, new: RecipeFile, form: Mapping,
+          linked_version: int | None = None) -> tuple[dict, list[str]]:
     """The form for the new version, and the keys whose value went back to the default."""
     before = {i.key: i for i in old.inputs}
+    upgraded = _upgraded(old, new, form, linked_version)
     out: dict[str, Any] = {}
     reset: list[str] = []
     for i in new.inputs:
+        if i.key in upgraded:
+            out[i.key] = upgraded[i.key]
+            continue
         if i.key in form and _keeps(before.get(i.key), i, form[i.key]):
             out[i.key] = copy.deepcopy(form[i.key])
             continue
@@ -70,7 +118,7 @@ def apply_change(old: RecipeFile, new: RecipeFile, a: Automation) -> Automation:
     """The automation as the new version of its recipe makes it (its link follows the file's version)."""
     if a.recipe is None:
         return a
-    form, _ = _form(old, new, a.recipe.form)
+    form, _ = _form(old, new, a.recipe.form, a.recipe.version)
     return replace(a, recipe=RecipeLink(a.recipe.id, new.version, form))
 
 
@@ -100,7 +148,7 @@ def plan_change(old: RecipeFile, new: RecipeFile, automations: Mapping[str, Auto
     reset: list[str] = []
     dropped: set[str] = set()
     for a in linked.values():
-        reset += [k for k in _form(old, new, a.recipe.form)[1] if k not in reset]
+        reset += [k for k in _form(old, new, a.recipe.form, a.recipe.version)[1] if k not in reset]
         dropped |= rows_dropped(old, new, a, house)
     return Change(tuple(linked), tuple(k for k in now if k not in have), tuple(k for k in have if k not in now),
                   tuple(reset), tuple(sorted(dropped)))

@@ -99,7 +99,21 @@ def field_error(field_kind: str, v: Any, least: float | None = 0) -> str | None:
         return "On or off."
     if field_kind in ("text", "choice") and not isinstance(v, str):
         return "Has to be text."
+    if field_kind == "period_lights" and not _levels_fit(v):
+        return "From 1 to 100 %."
     return None
+
+
+def _levels_fit(v: Any) -> bool:
+    """Lights by time of day: every light's own level (`levels`) a whole 1–100 (or none)."""
+    if not isinstance(v, Mapping):
+        return True
+    for p in v.values():
+        levels = p.get("levels") if isinstance(p, Mapping) else None
+        for pct in (levels or {}).values() if isinstance(levels, Mapping) else ():
+            if pct is not None and not (_number(pct) and 1 <= pct <= 100):
+                return False
+    return True
 
 
 def validate_value(kind: str, value: Any, least: float | None) -> str | None:

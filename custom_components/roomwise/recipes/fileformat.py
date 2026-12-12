@@ -37,8 +37,9 @@ from .filters import FILTERS, VALUE_FILTERS
 from .kinds import KINDS, validate_value
 
 PERIODS = ("day", "evening", "night")
-TOP_KEYS = ("recipe", "name", "version", "from", "next_id", "sections", "inputs", "steps", "makes", "words")
-INPUT_KEYS = ("type", "default", "label", "help", "section", "pair", "optional", "placeholder", "least", "options")
+TOP_KEYS = ("recipe", "name", "version", "from", "next_id", "sections", "inputs", "steps", "makes", "words", "upgrade")
+INPUT_KEYS = ("type", "default", "label", "help", "section", "pair", "optional", "placeholder", "least", "options",
+              "per_light")
 STEP_KINDS = ("when", "if", "then", "block", "buttons")
 _STEP_MORE = {"when": ("settings",), "if": (), "then": ("holds", "settings"),
               "block": ("with", "branches", "words_for", "settings"), "buttons": ("with",)}
@@ -74,6 +75,7 @@ class Input:
     pair: str | None = None
     least: float | None = None
     options: tuple[str, ...] = ()
+    per_light: bool = False  # lights by time of day: a level per light (the table editor)
 
 
 @dataclass(frozen=True)
@@ -96,6 +98,9 @@ class RecipeFile:
     from_: tuple[str, int] | None = None
     next_id: int = 1
     text: str = ""
+    # {version: {new key: "$old_key|value_filter:args"}}: an automation linked at that version or
+    # before takes these values, read against the old file's form, when it moves to this file
+    upgrade: Mapping[int, Mapping[str, Any]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -258,7 +263,10 @@ class _Check:
                         None if spec.get("placeholder") is None else str(spec["placeholder"]),
                         None if spec.get("pair") is None else str(spec["pair"]),
                         least if isinstance(least, (int, float)) and not isinstance(least, bool) else None,
-                        tuple(str(o) for o in options) if isinstance(options, list) else ())
+                        tuple(str(o) for o in options) if isinstance(options, list) else (),
+                        bool(spec.get("per_light", False)))
+            if inp.per_light and inp.kind != "lights by time of day":
+                self.add((*path, "per_light"), "per_light: is for lights by time of day.")
             self.default(inp, path)
             self.section(inp, path, sections)
             out.append(inp)
@@ -361,7 +369,7 @@ class _Check:
         for k in c:
             if k not in CONDITION_KINDS and k not in CONDITION_KEYS:
                 self.unknown((*cp, str(k)), str(k), "something a condition has", (*CONDITION_KINDS, *CONDITION_KEYS))
-        if "period" in c:
+        if "period" in c and not _is_ref(c["period"]):  # `"$lights|periods:…"`: the lights say when
             periods = c["period"] if isinstance(c["period"], list) else [c["period"]]
             for p in periods:
                 if p not in PERIODS:
@@ -395,6 +403,8 @@ class _Check:
         if step.get("with") is not None and not isinstance(step["with"], Mapping):
             self.add((*path, "with"), "with: is the block’s settings, key: value.")
         words_for = step.get("words_for") or []
+        if _is_ref(words_for):  # `"$lights|periods:…"`: the periods the lights are on in
+            words_for = []
         if not isinstance(words_for, list):
             self.add((*path, "words_for"), "words_for: is a list of times of day, like [evening, night].")
             words_for = []
@@ -440,6 +450,36 @@ class _Check:
                         sug = _close(fname, VALUE_FILTERS)
                         self.add(path, f"There’s no value filter “{fname}”.{_mean(sug)} Filters: "
                                  + ", ".join(VALUE_FILTERS) + ".", sug)
+
+    def upgrade(self, raw: Any, version: int) -> dict[int, dict[str, Any]]:
+        """`upgrade: {<version>: {<new key>: <value>}}`: each version below this file's, each key
+        one of its settings, each `$key|filter` a value filter (the `$key` is the old file's)."""
+        if raw is None:
+            return {}
+        if not isinstance(raw, Mapping):
+            self.add(("upgrade",), "upgrade: is <version>: {setting: $old_setting|filter}.")
+            return {}
+        out: dict[int, dict[str, Any]] = {}
+        for v, keys in raw.items():
+            path = ("upgrade", v)
+            if not isinstance(v, int) or isinstance(v, bool) or not 1 <= v < version:
+                self.add(path, f"upgrade: names an older version, 1 to {version - 1}.", key=True)
+                continue
+            if not isinstance(keys, Mapping):
+                self.add(path, "Each version under upgrade: is {setting: $old_setting|filter}.")
+                continue
+            for key, value in keys.items():
+                if key not in self.inputs:
+                    sug = _close(str(key), self.inputs)
+                    self.add((*path, key), f"There’s no setting “{key}”.{_mean(sug)}", sug, key=True)
+                for m in _DOLLAR.finditer(value) if isinstance(value, str) else ():
+                    for f in filter(None, m.group(2).split("|")):
+                        fname = f.partition(":")[0]
+                        if fname not in VALUE_FILTERS:
+                            sug = _close(fname, VALUE_FILTERS)
+                            self.add((*path, key), f"There’s no value filter “{fname}”.{_mean(sug)}", sug)
+            out[v] = dict(keys)
+        return out
 
     # words
 
@@ -521,6 +561,11 @@ class _Check:
         return any(key in self.inputs for p in PERIODS for key in period_keys(base, p))
 
 
+def _is_ref(v: Any) -> bool:
+    """A `$key` (with filters) in place of a literal."""
+    return isinstance(v, str) and _DOLLAR.fullmatch(v.strip()) is not None
+
+
 def period_keys(base: str, period: str) -> tuple[str, ...]:
     """Where `{base@period}` reads: `pct` → `evening_pct`; `down_pct` → `down_evening_pct`."""
     prefix, _, suffix = base.rpartition("_")
@@ -599,10 +644,12 @@ def _parse(text: str, file_id: str | None) -> tuple[RecipeFile | None, list[File
     c.dollars(makes, ("makes",))
     c.makes(makes, steps)
     words = c.words(data.get("words"))
+    upgrade = c.upgrade(data.get("upgrade"), version)
     problems = sorted(c.problems, key=lambda p: p.line)
     if any(p.severity == "error" for p in problems):
         return None, problems
-    return RecipeFile(rid, name.strip(), version, inputs, sections, steps, words, makes, from_, next_id, text), problems
+    return RecipeFile(rid, name.strip(), version, inputs, sections, steps, words, makes, from_, next_id, text,
+                      upgrade), problems
 
 
 # --- Sections of the form ------------------------------------------------------------------
@@ -668,6 +715,8 @@ def _input_map(i: Input) -> dict:
         out["least"] = i.least
     if i.options:
         out["options"] = list(i.options)
+    if i.per_light:
+        out["per_light"] = True
     return out
 
 
@@ -695,6 +744,8 @@ def dump(r: RecipeFile) -> str:
         lines.append(_block("makes", _plain(r.makes)))
     if r.words:
         lines.append(_block("words", _plain(r.words)))
+    if r.upgrade:
+        lines.append(_block("upgrade", _plain(r.upgrade)))
     return "\n".join(lines) + "\n"
 
 

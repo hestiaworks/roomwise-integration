@@ -20,13 +20,13 @@ from __future__ import annotations
 import copy
 import re
 from collections.abc import Mapping
-from dataclasses import fields
+from dataclasses import fields, replace
 from typing import Any
 
 from ..house import EngineSettings, HouseSettings
 from ..model import ACTION_KINDS, Action, Condition, Row, Trigger, row_to_dict
 from . import Field, RecipeDef
-from .fileformat import CONDITION_KINDS, RESERVED, TRIGGER_KINDS, RecipeFile, house_key
+from .fileformat import CONDITION_KINDS, PERIODS, RESERVED, TRIGGER_KINDS, RecipeFile, house_key
 from .filters import OMIT, VALUE_FILTERS
 from .kinds import ENGINE_KEYS, KINDS, action_of, filled, resolve_notify  # noqa: F401 - `filled` is read from here too
 from .kinds_buttons import expand
@@ -176,11 +176,52 @@ def _condition(spec: Mapping, vals: Values) -> Condition:
                      above=vals.sub(spec.get("above")), below=vals.sub(spec.get("below")))
 
 
+def _light_levels(value: Any, house: HouseSettings) -> dict[str, dict[str, int | None]]:
+    """Lights by time of day → {period: {light: pct | None}} for each period with lights: a dimmable
+    light at its own level, else the house's for the period; a regular one `None` (on)."""
+    out: dict[str, dict[str, int | None]] = {}
+    for p in PERIODS:
+        spec = value.get(p) if isinstance(value, Mapping) else None
+        spec = spec if isinstance(spec, Mapping) else {}
+        own = spec.get("levels") or {}
+        lv: dict[str, int | None] = {}
+        for e in spec.get("dimmable") or ():
+            lv.setdefault(e, own[e] if own.get(e) is not None else house.brightness.get(p))
+        for e in spec.get("regular") or ():
+            lv.setdefault(e, None)
+        if lv:
+            out[p] = lv
+    return out
+
+
+def _by_time_of_day(kind: str, value: Any, house: HouseSettings) -> tuple[tuple[str, ...], dict]:
+    """(targets, Action keywords) for `light_on`/`light_off` of a lights-by-time-of-day value.
+    `light_off`: every light. `light_on`: 0.2's shape — the lights, a brightness per period — when
+    every period with lights has the same lights, all dimmable, at one level; else every light and
+    a level per light per period (`levels`)."""
+    levels = _light_levels(value, house)
+    every: list[str] = []
+    for lv in levels.values():
+        every += [e for e in lv if e not in every]
+    if kind != "light_on":
+        return tuple(every), {}
+    sets = {frozenset(lv) for lv in levels.values()}
+    one = [set(lv.values()) for lv in levels.values()]
+    if len(sets) <= 1 and all(len(x) == 1 and None not in x for x in one):
+        first = next(iter(levels.values()), {})
+        return tuple(first), {"brightness": {p: next(iter(lv.values())) for p, lv in levels.items()}}
+    return tuple(every), {"levels": levels}
+
+
 def _action(spec: Mapping | None, vals: Values) -> Action | None:
     if spec is None:
         return None
     kind = _first(spec, ACTION_KINDS)
     what = vals.sub(spec[kind])
+    if kind in ("light_on", "light_off") and not vals.template and _is_by_time_of_day(spec[kind], vals):
+        targets, by_period = _by_time_of_day(kind, what, vals.house)
+        action = _action({k: v for k, v in spec.items() if k != kind} | {kind: True}, vals)
+        return replace(action, targets=targets, **by_period)
     targets = tuple(what) if isinstance(what, (list, tuple)) else () if what is True else (what,)
     kw: dict[str, Any] = {}
     params: dict[str, Any] = {}
@@ -193,6 +234,12 @@ def _action(spec: Mapping | None, vals: Values) -> Action | None:
         else:
             params[k] = vals.sub(v)
     return Action(kind, targets, params=params, **kw)
+
+
+def _is_by_time_of_day(ref: Any, vals: Values) -> bool:
+    key = _key(ref)
+    inp = vals.inputs.get(key) if key else None
+    return inp is not None and inp.kind == "lights by time of day"
 
 
 def _settings(step: Mapping, vals: Values) -> dict:

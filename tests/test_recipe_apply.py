@@ -17,9 +17,10 @@ from custom_components.roomwise.recipes.apply import (
     make_setting,
     plan_change,
     set_row_value,
+    upgrade_form,
 )
 from custom_components.roomwise.recipes.compile import build_rows
-from custom_components.roomwise.recipes.fileformat import Input, parse
+from custom_components.roomwise.recipes.fileformat import Input, dump, parse
 
 STAIRS_TEXT = """\
 recipe: stairs
@@ -182,3 +183,83 @@ def test_own_steps_automations_are_left_alone():
     own = Automation("own", "Own", rows=(Row("w", "when"),))
     assert apply_change(STAIRS_V1, STAIRS_V2_WITH_TOP_MAX, own) is own
     assert plan_change(STAIRS_V1, STAIRS_V2_WITH_TOP_MAX, {"own": own}, HouseSettings()).automations == ()
+
+
+# --- 0.3: `upgrade:` — a staircase's light list becomes lights by time of day ------------------
+
+STAIRS_V2_TEXT = """\
+recipe: stairs
+name: Staircase
+version: 2
+inputs:
+  s:           {type: motion sensor, label: Sensor}
+  lights:      {type: lights, default: [], label: Lights}
+  evening_pct: {type: percent, default: house.brightness.evening, label: Evening · night, pair: night_pct}
+  night_pct:   {type: percent, default: house.brightness.night}
+  off_s:       {type: seconds, default: 10, label: Off after}
+steps:
+  - {id: stairs.when, when: [{sensor: $s, to: "on"}]}
+  - {id: stairs.if, if: {period: [evening, night]}}
+  - {id: stairs.then, then: {light_on: $lights, brightness: {evening: $evening_pct, night: $night_pct}}}
+"""
+STAIRS_V3_TEXT = """\
+recipe: stairs
+name: Staircase
+version: 3
+inputs:
+  s:      {type: motion sensor, label: Sensor}
+  lights: {type: lights by time of day, per_light: true, default: {}, label: Lights}
+  off_s:  {type: seconds, default: 10, label: Off after}
+steps:
+  - {id: stairs.when, when: [{sensor: $s, to: "on"}]}
+  - {id: stairs.if, if: {period: "$lights|periods:evening,night"}}
+  - {id: stairs.then, then: {light_on: $lights}}
+upgrade:
+  2: {lights: "$lights|by_period:evening=evening_pct,night=night_pct"}
+"""
+STAIRS_V2 = _file(STAIRS_V2_TEXT)
+STAIRS_V3 = _file(STAIRS_V3_TEXT)
+STAIRS_V3_EDITED = _file(STAIRS_V3_TEXT.replace("default: 10, label: Off after", "default: 20, label: Off after"))
+STAIRS_AUTO_V2 = Automation("staircase", "Staircase", enabled=True, recipe=RecipeLink("stairs", 2, {
+    "s": "binary_sensor.s", "lights": ["light.s"], "evening_pct": None, "night_pct": 5, "off_s": 10}))
+LIT = {"day": {"regular": ["light.c"], "dimmable": []}, "night": {"dimmable": ["light.s"], "levels": {"light.s": 7}}}
+STAIRS_AUTO_V3 = Automation("staircase", "Staircase", enabled=True, recipe=RecipeLink("stairs", 3, {
+    "s": "binary_sensor.s", "lights": LIT, "off_s": 10}))
+
+
+def test_by_period_and_periods_value_filters():
+    v = upgrade_form(STAIRS_V2, STAIRS_V3, {"lights": ["light.s"], "evening_pct": None, "night_pct": 5}, 2)["lights"]
+    assert v == {"day": {"regular": [], "dimmable": []}, "evening": {"regular": [], "dimmable": ["light.s"]},
+                 "night": {"regular": [], "dimmable": ["light.s"], "levels": {"light.s": 5}}}
+
+
+def test_upgrade_runs_only_for_older_links():
+    assert "evening_pct" not in apply_change(STAIRS_V2, STAIRS_V3, STAIRS_AUTO_V2).recipe.form
+    assert apply_change(STAIRS_V3, STAIRS_V3_EDITED, STAIRS_AUTO_V3).recipe.form["lights"] == STAIRS_AUTO_V3.recipe.form["lights"]
+
+
+def test_upgraded_rows_are_the_old_rows():
+    house = HouseSettings()
+    after = apply_change(STAIRS_V2, STAIRS_V3, STAIRS_AUTO_V2)
+    assert after.recipe.version == 3
+    assert build_rows(STAIRS_V3, after.recipe.form, house) == build_rows(STAIRS_V2, STAIRS_AUTO_V2.recipe.form, house)
+
+
+def test_an_upgraded_setting_is_not_a_reset():
+    change = plan_change(STAIRS_V2, STAIRS_V3, {"staircase": STAIRS_AUTO_V2}, HouseSettings())
+    assert change.reset == () and change.removed == ("evening_pct", "night_pct")
+
+
+def test_upgrade_names_settings_and_filters_it_has():
+    bad = STAIRS_V3_TEXT.replace('{lights: "$lights|by_period:', '{light: "$lights|by_perod:')
+    r, problems = parse(bad, "stairs")
+    assert r is None and [p.text for p in problems] == [
+        "There’s no setting “light”. Did you mean lights?", "There’s no value filter “by_perod”. Did you mean by_period?"]
+    r, problems = parse(STAIRS_V3_TEXT.replace("  2: {", "  3: {"), "stairs")
+    assert r is None and problems[0].text == "upgrade: names an older version, 1 to 2."
+
+
+def test_upgrade_writes_back():
+    again, _ = parse(dump(STAIRS_V3), "stairs")
+    assert again.upgrade == STAIRS_V3.upgrade == {2: {"lights": "$lights|by_period:evening=evening_pct,night=night_pct"}}
+    assert next(i for i in again.inputs if i.key == "lights").per_light

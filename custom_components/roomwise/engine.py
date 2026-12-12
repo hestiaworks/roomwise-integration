@@ -130,10 +130,22 @@ def _holds(c: Condition, ctx: Ctx, period: str, fired: Trigger | None) -> bool:
 
 # --- The walk ----------------------------------------------------------------
 
-def _brightness(action: Action, period: str) -> Action:
+def _for_period(action: Action, period: str) -> tuple[Action, ...]:
+    """The action as it is sent in this period: a brightness by time of day becomes the period's
+    (a period it doesn't list has no lights then: nothing is sent); a level per light (`levels`)
+    becomes one action per distinct level, its lights in order of first appearance (`None`: on,
+    no brightness), and nothing when the period has no lights."""
+    if action.levels:
+        groups: dict[int | None, list[str]] = {}
+        for light, pct in (action.levels.get(period) or {}).items():
+            if light in action.targets:
+                groups.setdefault(pct, []).append(light)
+        return tuple(replace(action, targets=tuple(ts), brightness=pct, levels={}) for pct, ts in groups.items())
     if isinstance(action.brightness, Mapping):
-        return replace(action, brightness=action.brightness.get(period))
-    return action
+        if action.kind == "light_on" and action.brightness and period not in action.brightness:
+            return ()
+        return (replace(action, brightness=action.brightness.get(period)),)
+    return (action,)
 
 
 class _Walk:
@@ -155,7 +167,10 @@ class _Walk:
         """Every action (lane and branch `then` rows, block commands, fired pendings)
         goes through `timed.plan`: what is due now is sent, the rest waits. Caused by a
         block timer, "after"/"for" count from when the timer was due (it may fire late)."""
-        action = _brightness(action, period)
+        for one in _for_period(action, period):
+            self._act(one, why, holds)
+
+    def _act(self, action: Action, why: str, holds: bool) -> None:
         for target in action.targets:  # a new action on a target replaces its pending one
             self.run.pending.pop(ACT + target, None)
         now, later = timed.plan(action, self.since or self.ctx.now, why)
