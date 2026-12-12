@@ -175,6 +175,34 @@ def use_blocks(files: Mapping[str, Any]) -> None:
     blocks.use_files(files)
 
 
+# The Blocks library: the block files shipped with Roomwise (`blocks/library/*.yaml`). Read by
+# `ensure_block_library()` at the same moments as the recipes' Library (never at import, never on
+# the event loop); My blocks (`block_book.BlockBook`) put them in use, under their own copies.
+BLOCK_LIBRARY_DIR = Path(__file__).parent.parent / "blocks" / "library"
+BLOCK_LIBRARY: dict[str, Any] = {}
+
+
+def load_block_library(folder: Path = BLOCK_LIBRARY_DIR) -> dict[str, Any]:
+    """Every `*.yaml` in the folder, parsed as a block file; a Library block with an error is a bug,
+    so it raises."""
+    from .blockfile import parse_block
+
+    out: dict[str, Any] = {}
+    for path in sorted(folder.glob("*.yaml")):  # the Library's blocks use no other file block
+        b, problems = parse_block(path.read_text(encoding="utf-8"), path.stem, {})
+        if b is None:
+            first = next(p for p in problems if p.severity == "error")
+            raise ValueError(f"{path.name}, line {first.line}: {first.text}")
+        out[b.id] = b
+    return out
+
+
+def ensure_block_library() -> None:
+    """The Blocks library read (once). Reads files: call it in the executor."""
+    if not BLOCK_LIBRARY:
+        BLOCK_LIBRARY.update(load_block_library())
+
+
 def ensure_library() -> None:
     """The Library read (once) and, while nothing else is in use, serving `RECIPES`. Reads files:
     call it in the executor."""

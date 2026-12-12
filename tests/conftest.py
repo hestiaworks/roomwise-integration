@@ -18,12 +18,13 @@ from custom_components.roomwise.blocks.base import Command, Result
 from custom_components.roomwise.const import DOMAIN
 from custom_components.roomwise.engine import EngineInput
 from custom_components.roomwise.model import Action, Automation, Row, Trigger, automation_to_dict
-from custom_components.roomwise.recipes import RECIPES, ensure_library, new_from_recipe
+from custom_components.roomwise.recipes import RECIPES, ensure_block_library, ensure_library, new_from_recipe
 
 from .blocktest import T0
 from .test_engine import Echo
 
 ensure_library()  # the Library's files read once, before any test module is collected
+ensure_block_library()
 
 TZ_NAME = "Europe/Kyiv"
 DAY = timedelta(days=1)

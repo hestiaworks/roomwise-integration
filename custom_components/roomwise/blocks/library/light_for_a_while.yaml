@@ -1,0 +1,15 @@
+block: light_for_a_while
+name: Lights for a while
+kind: steps
+version: 1
+inputs:
+  lights: {type: lights, label: Lights}
+  for_s:  {type: seconds, default: 60, label: Off after}
+outputs: [done]
+steps:
+  # "on" and "off" in quotes: alone, YAML reads them as yes and no
+  - {id: "on", then: {light_on: $lights}, holds: true}
+  - {id: "off", then: {light_off: $lights, after: $for_s}, holds: true}
+  - {id: done, give: done}
+words:
+  does: "{lights} on, off after {for_s|minutes}"

@@ -1,0 +1,37 @@
+block: cycle_states
+name: Appliance cycle (states)
+kind: states
+version: 1
+inputs:
+  power:        {type: sensor, label: Power}
+  start_w:      {type: watts, default: 10, label: Running above · for, pair: start_min,
+                 help: "Standby on most plugs is a few watts."}
+  start_min:    {type: minutes, default: 2}
+  idle_w:       {type: watts, default: 5, label: Finished below · for, pair: finish_min,
+                 help: "Long enough that a pause mid-wash doesn’t count."}
+  finish_min:   {type: minutes, default: 3}
+  finished_min: {type: minutes, default: 60, label: Shows “finished” for, help: Then back to idle.}
+  lockout_min:  {type: minutes, default: 5, label: Ignore a restart within,
+                 help: "Opening the door after finishing doesn’t start a new cycle."}
+outputs: [started, finished]
+remember: {started_at: null, finished_at: null}
+start: idle
+# The Appliance block's cycle detector, as states: the same changes at the same moments.
+states:
+  idle:
+    on:
+      - {when: {sensor: $power, above: $start_w}, for: $start_min, go: running,
+         set: {started_at: now, finished_at: null}, give: started, say: "Started: {power} above {start_w} for {start_min}"}
+  running:
+    on:
+      - {when: {sensor: $power, below: $idle_w}, for: $finish_min, go: finished,
+         set: {finished_at: now}, give: finished, say: "Finished: {power} below {idle_w} for {finish_min}"}
+  finished:
+    on:
+      # a restart soon after finishing (the door opened) doesn't count: the lockout
+      - {when: {sensor: $power, above: $start_w}, for: $start_min, if: {memory: finished_at, older_than: $lockout_min},
+         go: running, set: {started_at: now, finished_at: null}, give: started,
+         say: "Started again: {power} above {start_w} for {start_min}"}
+    after: {in: $finished_min, go: idle}
+makes:
+  state: {value: state, domain: sensor, name: "{automation_name} cycle", options: [idle, running, finished]}

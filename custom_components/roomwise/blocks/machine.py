@@ -8,7 +8,9 @@ name: `after` (the state's `after:`) and `for.<state>.<n>` (way `n`'s `for:`).
 
 How it runs:
 - **Entering a state** (`since` = now) arms its `after:` and looks at the readings as they are: a
-  way whose event already holds arms its `for:` (held from now), or with no `for:` is taken.
+  way whose event already holds arms its `for:` (held from now), or with no `for:` is taken. A hold
+  of the state it left whose way has the same `when:` (and a `for:`) goes on counting from when it
+  began (`carried`): "above 10 W for 2 min" is about the power, not the state.
 - **A reading changes**: a way with no `for:` is taken on the change itself (a number crossing its
   limit, a sensor going to `to:` from `from:`), when its `if:` holds; a way with a `for:` starts
   holding (its timer armed), and a change that ends the event drops the hold (its timer
@@ -331,14 +333,19 @@ class _Run:
             if self.mem["state"] != s.name or self.stopped:
                 return
             w = self.event(t)
-            if not self.holds_now(w, self.reading(w.get("sensor")), False):
-                continue
             key = f"{s.name}.{n}"
+            carried = key in self.mem["held"]  # held since before, in the state it left (`carried`)
+            now = self.holds_now(w, self.reading(w.get("sensor")), carried)
+            if not now:
+                if now is False:
+                    self.mem["held"].pop(key, None)
+                continue
             if t.for_ is None:
                 if self.condition(t):
                     self.take(t, key)
                 continue
-            self.mem["held"][key] = _iso(self.now)
+            if not carried:
+                self.mem["held"][key] = _iso(self.now)
             self.held_long_enough(t, key)
 
     # a way taken
@@ -359,8 +366,9 @@ class _Run:
             if action is not None:
                 self.commands.append(Command(action, self.f.name, holds=bool(item.get("holds"))))
         if t.go is not None:
+            carried = self.carried(old, t.go)
             self._cancel_all(old, self.mem["held"])
-            self.mem.update(state=t.go, since=_iso(self.now), held={})
+            self.mem.update(state=t.go, since=_iso(self.now), held=carried)
         new = self.mem["state"]
         self.trail.append(new)
         default = f"{self.f.name}: {old} → {new}" if t.go is not None else f"{self.f.name}: still {old}"
@@ -372,6 +380,22 @@ class _Run:
                                                   "since": self.mem["since"]}))
         if t.go is not None:
             self.enter()
+
+    def carried(self, old: str, new: str) -> dict:
+        """The holds that go on into the state it moves to: one of its ways with a `for:` whose
+        `when:` is the same as a held way's of the state it leaves counts from when that began ("above
+        10 W for 2 min" is about the power, not the state). Never into the same state again."""
+        if old == new or new not in self.f.states:
+            return {}
+        began = {}
+        for n, t in enumerate(self.f.states[old].on):
+            if t.for_ is not None and (at := self.mem["held"].get(f"{old}.{n}")) is not None:
+                began.setdefault(_key(t.when), at)
+        out = {}
+        for n, t in enumerate(self.f.states[new].on):
+            if t.for_ is not None and (at := began.get(_key(t.when))) is not None:
+                out[f"{new}.{n}"] = at
+        return out
 
     def stop(self, state: str) -> None:
         went = " → ".join(self.trail[-MAX_TRANSITIONS:])
@@ -410,6 +434,10 @@ class _Run:
     def local(self, iso: Any) -> str:
         at = _when(iso)
         return at.astimezone(self.ctx.tz).strftime("%H:%M") if at is not None else ""
+
+
+def _key(when: Mapping | None) -> str:
+    return repr(sorted((str(k), repr(v)) for k, v in (when or {}).items()))
 
 
 def _split_holes(text: str) -> list[str]:

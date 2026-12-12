@@ -220,6 +220,7 @@ class RecipeBook:
         one waits in `incoming` for the coordinator's start, which takes it as a live edit is taken."""
         def read_all():
             recipes.ensure_library()
+            recipes.ensure_block_library()
             try:
                 now = self._scan()
             except OSError as err:
