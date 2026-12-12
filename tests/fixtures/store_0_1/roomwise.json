@@ -1,0 +1,573 @@
+{
+  "version": 1,
+  "minor_version": 1,
+  "key": "roomwise",
+  "data": {
+    "house": {
+      "day": {
+        "kind": "sunrise",
+        "time": "00:00",
+        "offset_min": 0
+      },
+      "evening": {
+        "kind": "sunset",
+        "time": "00:00",
+        "offset_min": 0
+      },
+      "night": {
+        "kind": "fixed",
+        "time": "23:00",
+        "offset_min": 0
+      },
+      "brightness": {
+        "day": 70,
+        "evening": 30,
+        "night": 10
+      },
+      "on_after_s": 0,
+      "off_after_s": 60,
+      "pause": true,
+      "pause_s": 60,
+      "guard": true,
+      "guard_min": 20,
+      "silent_min": 120,
+      "steps": [
+        5,
+        25,
+        50,
+        75,
+        100
+      ],
+      "start_low": {
+        "evening": false,
+        "night": true
+      }
+    },
+    "lights": {},
+    "automations": {
+      "fixture_stairs": {
+        "id": "fixture_stairs",
+        "name": "Staircase lights",
+        "area_id": "stairs",
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "staircase",
+          "version": 1,
+          "form": {
+            "bottom": "binary_sensor.fixture_stairs_bottom",
+            "top": "binary_sensor.fixture_stairs_top",
+            "bottom_distance": "sensor.fixture_stairs_bottom_distance",
+            "max_m": 2.6,
+            "window_s": 30,
+            "lights": [
+              "light.fixture_stairs_led",
+              "light.fixture_handrail_led"
+            ],
+            "evening_pct": null,
+            "night_pct": null,
+            "off_after_s": 10,
+            "one_end_s": 20,
+            "down_lights": [
+              "light.fixture_kitchen_led"
+            ],
+            "down_evening_pct": 60,
+            "down_night_pct": 40,
+            "down_for_s": 180,
+            "keep_on_while": null
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_kitchen_motion": {
+        "id": "fixture_kitchen_motion",
+        "name": "Kitchen motion",
+        "area_id": "kitchen",
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "motion_light",
+          "version": 1,
+          "form": {
+            "sensors": [
+              "binary_sensor.fixture_kitchen_motion"
+            ],
+            "lights": {
+              "day": {
+                "regular": [],
+                "dimmable": [
+                  "light.fixture_kitchen_led"
+                ]
+              },
+              "evening": {
+                "regular": [],
+                "dimmable": [
+                  "light.fixture_kitchen_led"
+                ]
+              },
+              "night": {
+                "regular": [],
+                "dimmable": [
+                  "light.fixture_kitchen_led"
+                ]
+              }
+            },
+            "distance_sensors": [],
+            "max_distance_m": null,
+            "ranges": [],
+            "pause_lights": null,
+            "on_after_s": null,
+            "off_after_s": null,
+            "brightness": null
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_bath_fan": {
+        "id": "fixture_bath_fan",
+        "name": "Bath fan",
+        "area_id": "bathroom",
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "fan",
+          "version": 1,
+          "form": {
+            "fan": "fan.fixture_bath_fan",
+            "humidity": "sensor.fixture_bath_humidity",
+            "light": "light.fixture_bath_led",
+            "by_hand": true,
+            "auto_rise_by": 8,
+            "auto_within_s": 600,
+            "auto_level": 75,
+            "margin": 5,
+            "after_s": 900,
+            "max_s": 3600,
+            "handover_by": null,
+            "handover_within_s": null,
+            "start_event": null,
+            "on_light_back": "cancel"
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_hall_switch": {
+        "id": "fixture_hall_switch",
+        "name": "Hall switch",
+        "area_id": "hall",
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "wall_switch",
+          "version": 1,
+          "form": {
+            "devices": [
+              {
+                "device_id": "fixture_hall_switch_device",
+                "topic": "zigbee2mqtt/Fixture Hall Switch/action"
+              }
+            ],
+            "buttons": {
+              "fixture_hall_switch_device|Left": {
+                "single": {
+                  "do": "toggle",
+                  "targets": [
+                    "light.fixture_hall_led"
+                  ]
+                },
+                "double": {
+                  "do": "step",
+                  "light": "light.fixture_hall_led"
+                }
+              }
+            },
+            "steps": null,
+            "start_low": null,
+            "lights": {}
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_curtains": {
+        "id": "fixture_curtains",
+        "name": "Gentle curtains",
+        "area_id": "bedroom",
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "gentle_curtains",
+          "version": 1,
+          "form": {
+            "covers": [
+              {
+                "entity": "cover.fixture_bedroom_curtains",
+                "variant": "gentle"
+              }
+            ],
+            "open_min": 20,
+            "open_curve": "slow_start",
+            "close_min": 10,
+            "close_curve": "even",
+            "every_s": 150,
+            "min_step": 5,
+            "tilt_gentle": true,
+            "scale": "open_is_100"
+          }
+        },
+        "made_from": null,
+        "replaces": [
+          {
+            "kind": "gentle_cover",
+            "id": "01JFIXTUREGENTLE000000001",
+            "name": "Gentle Cover · Bedroom"
+          }
+        ],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_washer": {
+        "id": "fixture_washer",
+        "name": "Washer finished",
+        "area_id": "utility",
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "appliance",
+          "version": 1,
+          "form": {
+            "cycle_sensor": "sensor.washer_cycle",
+            "appliance_name": "Washing machine",
+            "emoji": "🧺",
+            "currency": "UAH",
+            "notify_targets": [
+              "notify.fixture_phone"
+            ],
+            "notify_start": true,
+            "notify_finish": true
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_boiler_recovery": {
+        "id": "fixture_boiler_recovery",
+        "name": "Boiler recovery",
+        "area_id": null,
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "recovery",
+          "version": 1,
+          "form": {
+            "device_name": "Boiler",
+            "plug_switch": "switch.fixture_boiler_plug",
+            "power_sensor": "sensor.fixture_boiler_power",
+            "voltage_sensor": "sensor.fixture_boiler_voltage",
+            "protection_power": 5,
+            "confirm_min": 5,
+            "min_voltage": 207,
+            "max_voltage": 253,
+            "auto_recovery": true,
+            "off_s": 15,
+            "settle_min": 3,
+            "max_attempts": 3,
+            "reset_after_h": 24,
+            "notify_targets": [
+              "notify.fixture_phone"
+            ],
+            "notify_recovered": false,
+            "in_progress_entity": null
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_watchdog": {
+        "id": "fixture_watchdog",
+        "name": "Attic sensor",
+        "area_id": null,
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "watchdog",
+          "version": 1,
+          "form": {
+            "entities": [
+              "sensor.fixture_attic_temperature"
+            ],
+            "when": "unavailable",
+            "for_min": 120,
+            "title": "Zigbee sensor stopped reporting",
+            "message": "{name} has been silent since {since}. Press the button on the device.",
+            "phone_message": "Check the disconnected sensors",
+            "notify_targets": [
+              "persistent"
+            ]
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_ha_start": {
+        "id": "fixture_ha_start",
+        "name": "Restart Zigbee2MQTT after power loss",
+        "area_id": null,
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "ha_start",
+          "version": 1,
+          "form": {
+            "wait_min": 5,
+            "action": {
+              "kind": "addon_restart",
+              "params": {
+                "addon": "abcd1234_zigbee2mqtt"
+              }
+            }
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_tariff": {
+        "id": "fixture_tariff",
+        "name": "Tariff",
+        "area_id": null,
+        "enabled": true,
+        "paused_reason": null,
+        "recipe": {
+          "id": "tariff",
+          "version": 1,
+          "form": {
+            "source": "binary_sensor.fixture_night_tariff",
+            "selects": [
+              "select.fixture_washer_tariff"
+            ],
+            "on_option": "night",
+            "off_option": "day",
+            "at_start": true
+          }
+        },
+        "made_from": null,
+        "replaces": [],
+        "overrides": {},
+        "schema": 1
+      },
+      "fixture_landing_copy": {
+        "id": "fixture_landing_copy",
+        "name": "Landing lights",
+        "area_id": "landing",
+        "enabled": false,
+        "paused_reason": null,
+        "recipe": null,
+        "made_from": "staircase",
+        "replaces": [],
+        "overrides": {},
+        "schema": 1,
+        "rows": [
+          {
+            "id": "stairs.when",
+            "kind": "when",
+            "triggers": [
+              {
+                "kind": "state",
+                "entity": "binary_sensor.fixture_landing_bottom",
+                "to": "on",
+                "from": "off"
+              },
+              {
+                "kind": "state",
+                "entity": "binary_sensor.fixture_landing_top",
+                "to": "on",
+                "from": "off"
+              }
+            ],
+            "settings": {
+              "within_m": 2.2
+            }
+          },
+          {
+            "id": "stairs.if",
+            "kind": "if",
+            "condition": {
+              "kind": "period",
+              "periods": [
+                "evening",
+                "night"
+              ]
+            }
+          },
+          {
+            "id": "stairs.then",
+            "kind": "then",
+            "action": {
+              "kind": "light_on",
+              "targets": [
+                "light.fixture_landing_led"
+              ],
+              "brightness": {
+                "evening": 30,
+                "night": 10
+              }
+            },
+            "settings": {
+              "holds": true
+            }
+          },
+          {
+            "id": "stairs.direction",
+            "kind": "block",
+            "block": "direction",
+            "settings": {
+              "a": "binary_sensor.fixture_landing_bottom",
+              "b": "binary_sensor.fixture_landing_top",
+              "a_distance": "sensor.fixture_landing_bottom_distance",
+              "a_max_m": 2.2,
+              "window_s": 30,
+              "did": {
+                "up": {
+                  "evening": "Stairs 30 %",
+                  "night": "Stairs 10 %"
+                },
+                "down": {
+                  "evening": "Stairs 30 %",
+                  "night": "Stairs 10 %"
+                },
+                "one_end": "One end only · stairs lit 20 s"
+              },
+              "say": {
+                "up": {
+                  "evening": {
+                    "so": "Evening, so the stairs and handrail went to 30 % and off 10 s after.",
+                    "light": [
+                      "Stairs 30 %",
+                      "off 10 s after"
+                    ]
+                  },
+                  "night": {
+                    "so": "Night, so the stairs and handrail went to 10 % and off 10 s after.",
+                    "light": [
+                      "Stairs 10 %",
+                      "off 10 s after"
+                    ]
+                  }
+                },
+                "down": {
+                  "evening": {
+                    "so": "It’s evening, so the stairs and handrail went to 30 % and off 10 s after.",
+                    "light": [
+                      "Stairs 30 %",
+                      "off 10 s after"
+                    ]
+                  },
+                  "night": {
+                    "so": "It’s night, so the stairs and handrail went to 10 % and off 10 s after.",
+                    "light": [
+                      "Stairs 10 %",
+                      "off 10 s after"
+                    ]
+                  }
+                },
+                "one_end": {
+                  "evening": {
+                    "so": "It’s evening, so the stairs go off 20 s later.",
+                    "light": [
+                      "Stairs 30 %",
+                      "off 20 s after"
+                    ]
+                  },
+                  "night": {
+                    "so": "It’s night, so the stairs go off 20 s later.",
+                    "light": [
+                      "Stairs 10 %",
+                      "off 20 s after"
+                    ]
+                  }
+                }
+              }
+            },
+            "branches": {
+              "up": [
+                {
+                  "id": "stairs.up",
+                  "kind": "then",
+                  "action": {
+                    "kind": "light_off",
+                    "targets": [
+                      "light.fixture_landing_led"
+                    ],
+                    "after_s": 10
+                  },
+                  "settings": {
+                    "holds": true
+                  }
+                }
+              ],
+              "down": [
+                {
+                  "id": "stairs.down_stairs",
+                  "kind": "then",
+                  "action": {
+                    "kind": "light_off",
+                    "targets": [
+                      "light.fixture_landing_led"
+                    ],
+                    "after_s": 10
+                  },
+                  "settings": {
+                    "holds": true
+                  }
+                }
+              ],
+              "one_end": [
+                {
+                  "id": "stairs.one_end",
+                  "kind": "then",
+                  "action": {
+                    "kind": "light_off",
+                    "targets": [
+                      "light.fixture_landing_led"
+                    ],
+                    "after_s": 20
+                  },
+                  "settings": {
+                    "holds": true
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "imported": [],
+    "gentle_rooms": {},
+    "cover_ids": {
+      "fixture_curtains": {
+        "own": "cover.bedroom_curtains_gentle",
+        "old": "cover.bedroom_sunrise"
+      }
+    }
+  }
+}

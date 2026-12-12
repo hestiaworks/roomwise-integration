@@ -1,0 +1,3545 @@
+{
+ "appliance": {
+  "name": "Appliance finished",
+  "version": 1,
+  "fields": [
+   {
+    "key": "cycle_sensor",
+    "kind": "entity",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "appliance_name",
+    "kind": "text",
+    "default": "",
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "emoji",
+    "kind": "text",
+    "default": "🧺",
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "currency",
+    "kind": "text",
+    "default": "UAH",
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "notify_targets",
+    "kind": "entities",
+    "default": [],
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "notify_start",
+    "kind": "bool",
+    "default": true,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "notify_finish",
+    "kind": "bool",
+    "default": true,
+    "house_key": null,
+    "least": 0
+   }
+  ],
+  "tile": [
+   {
+    "text": "An appliance",
+    "cls": "chip ph"
+   },
+   {
+    "text": "finishes → tell",
+    "cls": "w"
+   },
+   {
+    "text": "someone",
+    "cls": "chip ph"
+   },
+   {
+    "text": "time, energy and cost",
+    "cls": "w"
+   }
+  ],
+  "cases": [
+   {
+    "form": {},
+    "rows": [
+     {
+      "id": "appliance.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "state",
+        "to": "running",
+        "from": [
+         "idle",
+         "finished"
+        ]
+       },
+       {
+        "kind": "state",
+        "to": "finished",
+        "from": "running"
+       }
+      ]
+     },
+     {
+      "id": "appliance.cycle",
+      "kind": "block",
+      "block": "appliance_cycle",
+      "settings": {
+       "sensor": null,
+       "name": null,
+       "emoji": "🧺",
+       "currency": "UAH",
+       "targets": [],
+       "notify_start": true,
+       "notify_finish": true
+      }
+     }
+    ],
+    "line": "The appliance starts and finishes → tell someone time, energy and cost",
+    "describe": [
+     {
+      "text": "The appliance",
+      "cls": "chip sn"
+     },
+     {
+      "text": "starts and finishes → tell",
+      "cls": "w"
+     },
+     {
+      "text": "someone",
+      "cls": "chip lt"
+     },
+     {
+      "text": "time, energy and cost",
+      "cls": "w"
+     }
+    ]
+   },
+   {
+    "form": {
+     "cycle_sensor": null,
+     "appliance_name": "",
+     "emoji": "🧺",
+     "currency": "UAH",
+     "notify_targets": [],
+     "notify_start": true,
+     "notify_finish": true
+    },
+    "rows": [
+     {
+      "id": "appliance.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "state",
+        "to": "running",
+        "from": [
+         "idle",
+         "finished"
+        ]
+       },
+       {
+        "kind": "state",
+        "to": "finished",
+        "from": "running"
+       }
+      ]
+     },
+     {
+      "id": "appliance.cycle",
+      "kind": "block",
+      "block": "appliance_cycle",
+      "settings": {
+       "sensor": null,
+       "name": null,
+       "emoji": "🧺",
+       "currency": "UAH",
+       "targets": [],
+       "notify_start": true,
+       "notify_finish": true
+      }
+     }
+    ],
+    "line": "The appliance starts and finishes → tell someone time, energy and cost",
+    "describe": [
+     {
+      "text": "The appliance",
+      "cls": "chip sn"
+     },
+     {
+      "text": "starts and finishes → tell",
+      "cls": "w"
+     },
+     {
+      "text": "someone",
+      "cls": "chip lt"
+     },
+     {
+      "text": "time, energy and cost",
+      "cls": "w"
+     }
+    ]
+   },
+   {
+    "form": {
+     "cycle_sensor": "sensor.washer_cycle",
+     "appliance_name": "Washing machine",
+     "emoji": "🧺",
+     "currency": "UAH",
+     "notify_targets": [
+      "notify.phone"
+     ],
+     "notify_start": false,
+     "notify_finish": true
+    },
+    "rows": [
+     {
+      "id": "appliance.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "state",
+        "entity": "sensor.washer_cycle",
+        "to": "running",
+        "from": [
+         "idle",
+         "finished"
+        ]
+       },
+       {
+        "kind": "state",
+        "entity": "sensor.washer_cycle",
+        "to": "finished",
+        "from": "running"
+       }
+      ]
+     },
+     {
+      "id": "appliance.cycle",
+      "kind": "block",
+      "block": "appliance_cycle",
+      "settings": {
+       "sensor": "sensor.washer_cycle",
+       "name": "Washing machine",
+       "emoji": "🧺",
+       "currency": "UAH",
+       "targets": [
+        "notify.phone"
+       ],
+       "notify_start": false,
+       "notify_finish": true
+      }
+     }
+    ],
+    "line": "Washing machine finishes → tell Phone time, energy and cost",
+    "describe": [
+     {
+      "text": "Washing machine",
+      "cls": "chip sn"
+     },
+     {
+      "text": "finishes → tell",
+      "cls": "w"
+     },
+     {
+      "text": "Phone",
+      "cls": "chip lt"
+     },
+     {
+      "text": "time, energy and cost",
+      "cls": "w"
+     }
+    ]
+   }
+  ]
+ },
+ "fan": {
+  "name": "Fan",
+  "version": 1,
+  "fields": [
+   {
+    "key": "fan",
+    "kind": "entity",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "humidity",
+    "kind": "entity",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "light",
+    "kind": "entity",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "by_hand",
+    "kind": "bool",
+    "default": true,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "auto_rise_by",
+    "kind": "percent",
+    "default": 8,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "auto_within_s",
+    "kind": "seconds",
+    "default": 600,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "auto_level",
+    "kind": "percent",
+    "default": 75,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "margin",
+    "kind": "percent",
+    "default": 5,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "after_s",
+    "kind": "seconds",
+    "default": 900,
+    "house_key": null,
+    "least": 1
+   },
+   {
+    "key": "max_s",
+    "kind": "seconds",
+    "default": 3600,
+    "house_key": null,
+    "least": 1
+   },
+   {
+    "key": "handover_by",
+    "kind": "percent",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "handover_within_s",
+    "kind": "seconds",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "start_event",
+    "kind": "trigger",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "on_light_back",
+    "kind": "choice",
+    "default": "cancel",
+    "house_key": null,
+    "least": 0
+   }
+  ],
+  "tile": [
+   {
+    "text": "By hand, or when",
+    "cls": "w"
+   },
+   {
+    "text": "humidity",
+    "cls": "chip ph"
+   },
+   {
+    "text": "rises",
+    "cls": "w"
+   },
+   {
+    "text": "8 %",
+    "cls": "chip num"
+   },
+   {
+    "text": "within",
+    "cls": "w"
+   },
+   {
+    "text": "10 min",
+    "cls": "chip num"
+   },
+   {
+    "text": "→",
+    "cls": "w"
+   },
+   {
+    "text": "fan",
+    "cls": "chip ph"
+   },
+   {
+    "text": "on · off at",
+    "cls": "w"
+   },
+   {
+    "text": "+5 %",
+    "cls": "chip num"
+   },
+   {
+    "text": "above before, or",
+    "cls": "w"
+   },
+   {
+    "text": "15 min",
+    "cls": "chip num"
+   },
+   {
+    "text": "after",
+    "cls": "w"
+   },
+   {
+    "text": "the light",
+    "cls": "chip ph"
+   },
+   {
+    "text": "goes off",
+    "cls": "w"
+   }
+  ],
+  "cases": [
+   {
+    "form": {},
+    "rows": [
+     {
+      "id": "fan.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "state",
+        "to": "on",
+        "by_hand": true
+       }
+      ]
+     },
+     {
+      "id": "fan.rule",
+      "kind": "block",
+      "block": "fan_rule",
+      "settings": {
+       "fan": null,
+       "humidity": null,
+       "light": null,
+       "name": null,
+       "by_hand": true,
+       "auto_rise_by": 8,
+       "auto_within_s": 600,
+       "auto_level": 75,
+       "margin": 5,
+       "after_s": 900,
+       "max_s": 3600,
+       "handover_by": null,
+       "handover_within_s": null,
+       "start_event": null,
+       "on_light_back": "cancel"
+      },
+      "branches": {
+       "rise": [
+        {
+         "id": "fan.rise",
+         "kind": "then",
+         "action": {
+          "kind": "turn_off",
+          "targets": [
+           null
+          ]
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ],
+       "by_hand": [
+        {
+         "id": "fan.by_hand",
+         "kind": "then",
+         "action": {
+          "kind": "turn_off",
+          "targets": [
+           null
+          ]
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ],
+       "at_most": [
+        {
+         "id": "fan.at_most",
+         "kind": "then",
+         "action": {
+          "kind": "turn_off",
+          "targets": [
+           null
+          ]
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "line": "By hand → off *15 min* after the fan starts · at most *60 min*",
+    "describe": [
+     {
+      "text": "Turned on by hand →",
+      "cls": "w"
+     },
+     {
+      "text": "the fan",
+      "cls": "chip fn"
+     },
+     {
+      "text": "off",
+      "cls": "w"
+     },
+     {
+      "text": "15 min",
+      "cls": "chip num"
+     },
+     {
+      "text": "after the fan starts · at most",
+      "cls": "w"
+     },
+     {
+      "text": "60 min",
+      "cls": "chip num"
+     }
+    ]
+   },
+   {
+    "form": {
+     "fan": null,
+     "humidity": null,
+     "light": null,
+     "by_hand": true,
+     "auto_rise_by": 8,
+     "auto_within_s": 600,
+     "auto_level": 75,
+     "margin": 5,
+     "after_s": 900,
+     "max_s": 3600,
+     "handover_by": null,
+     "handover_within_s": null,
+     "start_event": null,
+     "on_light_back": "cancel"
+    },
+    "rows": [
+     {
+      "id": "fan.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "state",
+        "to": "on",
+        "by_hand": true
+       }
+      ]
+     },
+     {
+      "id": "fan.rule",
+      "kind": "block",
+      "block": "fan_rule",
+      "settings": {
+       "fan": null,
+       "humidity": null,
+       "light": null,
+       "name": null,
+       "by_hand": true,
+       "auto_rise_by": 8,
+       "auto_within_s": 600,
+       "auto_level": 75,
+       "margin": 5,
+       "after_s": 900,
+       "max_s": 3600,
+       "handover_by": null,
+       "handover_within_s": null,
+       "start_event": null,
+       "on_light_back": "cancel"
+      },
+      "branches": {
+       "rise": [
+        {
+         "id": "fan.rise",
+         "kind": "then",
+         "action": {
+          "kind": "turn_off",
+          "targets": [
+           null
+          ]
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ],
+       "by_hand": [
+        {
+         "id": "fan.by_hand",
+         "kind": "then",
+         "action": {
+          "kind": "turn_off",
+          "targets": [
+           null
+          ]
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ],
+       "at_most": [
+        {
+         "id": "fan.at_most",
+         "kind": "then",
+         "action": {
+          "kind": "turn_off",
+          "targets": [
+           null
+          ]
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "line": "By hand → off *15 min* after the fan starts · at most *60 min*",
+    "describe": [
+     {
+      "text": "Turned on by hand →",
+      "cls": "w"
+     },
+     {
+      "text": "the fan",
+      "cls": "chip fn"
+     },
+     {
+      "text": "off",
+      "cls": "w"
+     },
+     {
+      "text": "15 min",
+      "cls": "chip num"
+     },
+     {
+      "text": "after the fan starts · at most",
+      "cls": "w"
+     },
+     {
+      "text": "60 min",
+      "cls": "chip num"
+     }
+    ]
+   },
+   {
+    "form": {
+     "fan": "fan.bathroom_inside_switch_right",
+     "humidity": "sensor.bathroom_temp_sensor_humidity",
+     "light": "light.bathroom_led"
+    },
+    "rows": [
+     {
+      "id": "fan.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "state",
+        "entity": "fan.bathroom_inside_switch_right",
+        "to": "on",
+        "by_hand": true
+       },
+       {
+        "kind": "rise",
+        "entity": "sensor.bathroom_temp_sensor_humidity",
+        "by": 8,
+        "within_s": 600
+       },
+       {
+        "kind": "level",
+        "entity": "sensor.bathroom_temp_sensor_humidity",
+        "above": 75
+       }
+      ]
+     },
+     {
+      "id": "fan.if_rose",
+      "kind": "if",
+      "condition": {
+       "kind": "trigger",
+       "triggers": [
+        "rise",
+        "level"
+       ]
+      }
+     },
+     {
+      "id": "fan.then",
+      "kind": "then",
+      "action": {
+       "kind": "turn_on",
+       "targets": [
+        "fan.bathroom_inside_switch_right"
+       ]
+      },
+      "settings": {
+       "holds": true
+      }
+     },
+     {
+      "id": "fan.rule",
+      "kind": "block",
+      "block": "fan_rule",
+      "settings": {
+       "fan": "fan.bathroom_inside_switch_right",
+       "humidity": "sensor.bathroom_temp_sensor_humidity",
+       "light": "light.bathroom_led",
+       "name": null,
+       "by_hand": true,
+       "auto_rise_by": 8,
+       "auto_within_s": 600,
+       "auto_level": 75,
+       "margin": 5,
+       "after_s": 900,
+       "max_s": 3600,
+       "handover_by": null,
+       "handover_within_s": null,
+       "start_event": null,
+       "on_light_back": "cancel"
+      },
+      "branches": {
+       "rise": [
+        {
+         "id": "fan.rise",
+         "kind": "then",
+         "action": {
+          "kind": "turn_off",
+          "targets": [
+           "fan.bathroom_inside_switch_right"
+          ]
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ],
+       "by_hand": [
+        {
+         "id": "fan.by_hand",
+         "kind": "then",
+         "action": {
+          "kind": "turn_off",
+          "targets": [
+           "fan.bathroom_inside_switch_right"
+          ]
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ],
+       "at_most": [
+        {
+         "id": "fan.at_most",
+         "kind": "then",
+         "action": {
+          "kind": "turn_off",
+          "targets": [
+           "fan.bathroom_inside_switch_right"
+          ]
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "line": "By hand, or humidity rises *8 %* in *10 min* → fan on · off at *+5 %*, or *15 min* after the light goes off",
+    "describe": [
+     {
+      "text": "By hand, or when",
+      "cls": "w"
+     },
+     {
+      "text": "Bathroom humidity",
+      "cls": "chip sn"
+     },
+     {
+      "text": "rises",
+      "cls": "w"
+     },
+     {
+      "text": "8 %",
+      "cls": "chip num"
+     },
+     {
+      "text": "within",
+      "cls": "w"
+     },
+     {
+      "text": "10 min",
+      "cls": "chip num"
+     },
+     {
+      "text": "→",
+      "cls": "w"
+     },
+     {
+      "text": "Bathroom fan",
+      "cls": "chip fn"
+     },
+     {
+      "text": "on · off at",
+      "cls": "w"
+     },
+     {
+      "text": "+5 %",
+      "cls": "chip num"
+     },
+     {
+      "text": "above before, or",
+      "cls": "w"
+     },
+     {
+      "text": "15 min",
+      "cls": "chip num"
+     },
+     {
+      "text": "after the light goes off · at most",
+      "cls": "w"
+     },
+     {
+      "text": "60 min",
+      "cls": "chip num"
+     }
+    ]
+   },
+   {
+    "form": {
+     "fan": "fan.toilet_inside_switch_left",
+     "light": "light.toilet_led"
+    },
+    "rows": [
+     {
+      "id": "fan.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "state",
+        "entity": "fan.toilet_inside_switch_left",
+        "to": "on",
+        "by_hand": true
+       }
+      ]
+     },
+     {
+      "id": "fan.rule",
+      "kind": "block",
+      "block": "fan_rule",
+      "settings": {
+       "fan": "fan.toilet_inside_switch_left",
+       "humidity": null,
+       "light": "light.toilet_led",
+       "name": null,
+       "by_hand": true,
+       "auto_rise_by": 8,
+       "auto_within_s": 600,
+       "auto_level": 75,
+       "margin": 5,
+       "after_s": 900,
+       "max_s": 3600,
+       "handover_by": null,
+       "handover_within_s": null,
+       "start_event": null,
+       "on_light_back": "cancel"
+      },
+      "branches": {
+       "rise": [
+        {
+         "id": "fan.rise",
+         "kind": "then",
+         "action": {
+          "kind": "turn_off",
+          "targets": [
+           "fan.toilet_inside_switch_left"
+          ]
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ],
+       "by_hand": [
+        {
+         "id": "fan.by_hand",
+         "kind": "then",
+         "action": {
+          "kind": "turn_off",
+          "targets": [
+           "fan.toilet_inside_switch_left"
+          ]
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ],
+       "at_most": [
+        {
+         "id": "fan.at_most",
+         "kind": "then",
+         "action": {
+          "kind": "turn_off",
+          "targets": [
+           "fan.toilet_inside_switch_left"
+          ]
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "line": "By hand → off *15 min* after the light goes off · at most *60 min*",
+    "describe": [
+     {
+      "text": "Turned on by hand →",
+      "cls": "w"
+     },
+     {
+      "text": "Toilet fan",
+      "cls": "chip fn"
+     },
+     {
+      "text": "off",
+      "cls": "w"
+     },
+     {
+      "text": "15 min",
+      "cls": "chip num"
+     },
+     {
+      "text": "after",
+      "cls": "w"
+     },
+     {
+      "text": "Toilet LED",
+      "cls": "chip lt"
+     },
+     {
+      "text": "goes off · at most",
+      "cls": "w"
+     },
+     {
+      "text": "60 min",
+      "cls": "chip num"
+     }
+    ]
+   }
+  ]
+ },
+ "gentle_curtains": {
+  "name": "Gentle curtains",
+  "version": 1,
+  "fields": [
+   {
+    "key": "covers",
+    "kind": "covers",
+    "default": [],
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "open_min",
+    "kind": "number",
+    "default": 20,
+    "house_key": null,
+    "least": 1
+   },
+   {
+    "key": "open_curve",
+    "kind": "curve",
+    "default": "slow_start",
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "close_min",
+    "kind": "number",
+    "default": 10,
+    "house_key": null,
+    "least": 1
+   },
+   {
+    "key": "close_curve",
+    "kind": "curve",
+    "default": "even",
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "every_s",
+    "kind": "number",
+    "default": 150,
+    "house_key": null,
+    "least": 1
+   },
+   {
+    "key": "min_step",
+    "kind": "number",
+    "default": 5,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "tilt_gentle",
+    "kind": "bool",
+    "default": true,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "scale",
+    "kind": "choice",
+    "default": "open_is_100",
+    "house_key": null,
+    "least": 0
+   }
+  ],
+  "tile": [
+   {
+    "text": "curtains",
+    "cls": "chip ph"
+   },
+   {
+    "text": "open over",
+    "cls": "w"
+   },
+   {
+    "text": "20 min",
+    "cls": "chip num"
+   },
+   {
+    "text": "in short moves, slow at first · close over",
+    "cls": "w"
+   },
+   {
+    "text": "10 min",
+    "cls": "chip num"
+   }
+  ],
+  "cases": [
+   {
+    "form": {},
+    "rows": [
+     {
+      "id": "gentle.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "cover_asked"
+       }
+      ]
+     },
+     {
+      "id": "gentle.move",
+      "kind": "block",
+      "block": "gentle_move",
+      "settings": {
+       "covers": [],
+       "open_min": 20,
+       "open_curve": "slow_start",
+       "close_min": 10,
+       "close_curve": "even",
+       "every_s": 150,
+       "min_step": 5,
+       "tilt_gentle": true,
+       "scale": "open_is_100"
+      },
+      "branches": {
+       "open": [
+        {
+         "id": "gentle.open",
+         "kind": "then"
+        }
+       ],
+       "close": [
+        {
+         "id": "gentle.close",
+         "kind": "then"
+        }
+       ]
+      }
+     }
+    ],
+    "line": "Opens over *20 min*, slow start · closes over *10 min*",
+    "describe": [
+     {
+      "text": "Curtains",
+      "cls": "chip lt"
+     },
+     {
+      "text": "open over",
+      "cls": "w"
+     },
+     {
+      "text": "20 min",
+      "cls": "chip num"
+     },
+     {
+      "text": "in short moves, slow at first · close over",
+      "cls": "w"
+     },
+     {
+      "text": "10 min",
+      "cls": "chip num"
+     },
+     {
+      "text": "evenly",
+      "cls": "w"
+     }
+    ]
+   },
+   {
+    "form": {
+     "covers": [],
+     "open_min": 20,
+     "open_curve": "slow_start",
+     "close_min": 10,
+     "close_curve": "even",
+     "every_s": 150,
+     "min_step": 5,
+     "tilt_gentle": true,
+     "scale": "open_is_100"
+    },
+    "rows": [
+     {
+      "id": "gentle.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "cover_asked"
+       }
+      ]
+     },
+     {
+      "id": "gentle.move",
+      "kind": "block",
+      "block": "gentle_move",
+      "settings": {
+       "covers": [],
+       "open_min": 20,
+       "open_curve": "slow_start",
+       "close_min": 10,
+       "close_curve": "even",
+       "every_s": 150,
+       "min_step": 5,
+       "tilt_gentle": true,
+       "scale": "open_is_100"
+      },
+      "branches": {
+       "open": [
+        {
+         "id": "gentle.open",
+         "kind": "then"
+        }
+       ],
+       "close": [
+        {
+         "id": "gentle.close",
+         "kind": "then"
+        }
+       ]
+      }
+     }
+    ],
+    "line": "Opens over *20 min*, slow start · closes over *10 min*",
+    "describe": [
+     {
+      "text": "Curtains",
+      "cls": "chip lt"
+     },
+     {
+      "text": "open over",
+      "cls": "w"
+     },
+     {
+      "text": "20 min",
+      "cls": "chip num"
+     },
+     {
+      "text": "in short moves, slow at first · close over",
+      "cls": "w"
+     },
+     {
+      "text": "10 min",
+      "cls": "chip num"
+     },
+     {
+      "text": "evenly",
+      "cls": "w"
+     }
+    ]
+   }
+  ]
+ },
+ "ha_start": {
+  "name": "After Home Assistant starts",
+  "version": 1,
+  "fields": [
+   {
+    "key": "wait_min",
+    "kind": "number",
+    "default": 5,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "action",
+    "kind": "action",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   }
+  ],
+  "tile": [
+   {
+    "text": "Home Assistant starts → wait",
+    "cls": "w"
+   },
+   {
+    "text": "5 min",
+    "cls": "chip num"
+   },
+   {
+    "text": "→",
+    "cls": "w"
+   },
+   {
+    "text": "do something",
+    "cls": "chip ph"
+   }
+  ],
+  "cases": [
+   {
+    "form": {},
+    "rows": [
+     {
+      "id": "ha_start.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "ha_start",
+        "wait_min": 5
+       }
+      ]
+     }
+    ],
+    "line": "Home Assistant starts → wait *5 min* → nothing yet",
+    "describe": [
+     {
+      "text": "Home Assistant starts → wait",
+      "cls": "w"
+     },
+     {
+      "text": "5 min",
+      "cls": "chip num"
+     },
+     {
+      "text": "→",
+      "cls": "w"
+     },
+     {
+      "text": "nothing yet",
+      "cls": "chip lt"
+     }
+    ]
+   },
+   {
+    "form": {
+     "wait_min": 5,
+     "action": null
+    },
+    "rows": [
+     {
+      "id": "ha_start.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "ha_start",
+        "wait_min": 5
+       }
+      ]
+     }
+    ],
+    "line": "Home Assistant starts → wait *5 min* → nothing yet",
+    "describe": [
+     {
+      "text": "Home Assistant starts → wait",
+      "cls": "w"
+     },
+     {
+      "text": "5 min",
+      "cls": "chip num"
+     },
+     {
+      "text": "→",
+      "cls": "w"
+     },
+     {
+      "text": "nothing yet",
+      "cls": "chip lt"
+     }
+    ]
+   }
+  ]
+ },
+ "motion_light": {
+  "name": "Motion light",
+  "version": 1,
+  "fields": [
+   {
+    "key": "sensors",
+    "kind": "entities",
+    "default": [],
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "lights",
+    "kind": "period_lights",
+    "default": {
+     "day": {
+      "regular": [],
+      "dimmable": []
+     },
+     "evening": {
+      "regular": [],
+      "dimmable": []
+     },
+     "night": {
+      "regular": [],
+      "dimmable": []
+     }
+    },
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "distance_sensors",
+    "kind": "entities",
+    "default": [],
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "max_distance_m",
+    "kind": "metres",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "ranges",
+    "kind": "ranges",
+    "default": [],
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "pause_lights",
+    "kind": "entities",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "on_after_s",
+    "kind": "seconds",
+    "default": null,
+    "house_key": "on_after_s",
+    "least": 0
+   },
+   {
+    "key": "off_after_s",
+    "kind": "seconds",
+    "default": null,
+    "house_key": "off_after_s",
+    "least": 0
+   },
+   {
+    "key": "brightness",
+    "kind": "brightness",
+    "default": null,
+    "house_key": "brightness",
+    "least": 0
+   }
+  ],
+  "tile": [
+   {
+    "text": "While",
+    "cls": "w"
+   },
+   {
+    "text": "a sensor",
+    "cls": "chip ph"
+   },
+   {
+    "text": "sees someone →",
+    "cls": "w"
+   },
+   {
+    "text": "lights",
+    "cls": "chip ph"
+   },
+   {
+    "text": "by time of day · off after nobody for",
+    "cls": "w"
+   },
+   {
+    "text": "60 s",
+    "cls": "chip num"
+   }
+  ],
+  "cases": [
+   {
+    "form": {},
+    "rows": [
+     {
+      "id": "motion.when",
+      "kind": "when"
+     },
+     {
+      "id": "motion.presence",
+      "kind": "block",
+      "block": "presence_light",
+      "settings": {
+       "sensors": [],
+       "lights": {},
+       "distance_sensors": [],
+       "max_distance_m": null,
+       "ranges": [],
+       "pause_lights": null
+      }
+     }
+    ],
+    "line": "Someone seen → lights on · off after *60 s* empty",
+    "describe": [
+     {
+      "text": "While",
+      "cls": "w"
+     },
+     {
+      "text": "a sensor",
+      "cls": "chip sn"
+     },
+     {
+      "text": "sees someone →",
+      "cls": "w"
+     },
+     {
+      "text": "lights",
+      "cls": "chip lt"
+     },
+     {
+      "text": "on · off after nobody for",
+      "cls": "w"
+     },
+     {
+      "text": "60 s",
+      "cls": "chip num"
+     }
+    ]
+   },
+   {
+    "form": {
+     "sensors": [],
+     "lights": {
+      "day": {
+       "regular": [],
+       "dimmable": []
+      },
+      "evening": {
+       "regular": [],
+       "dimmable": []
+      },
+      "night": {
+       "regular": [],
+       "dimmable": []
+      }
+     },
+     "distance_sensors": [],
+     "max_distance_m": null,
+     "ranges": [],
+     "pause_lights": null,
+     "on_after_s": null,
+     "off_after_s": null,
+     "brightness": null
+    },
+    "rows": [
+     {
+      "id": "motion.when",
+      "kind": "when"
+     },
+     {
+      "id": "motion.presence",
+      "kind": "block",
+      "block": "presence_light",
+      "settings": {
+       "sensors": [],
+       "lights": {
+        "day": {
+         "regular": [],
+         "dimmable": []
+        },
+        "evening": {
+         "regular": [],
+         "dimmable": []
+        },
+        "night": {
+         "regular": [],
+         "dimmable": []
+        }
+       },
+       "distance_sensors": [],
+       "max_distance_m": null,
+       "ranges": [],
+       "pause_lights": null
+      }
+     }
+    ],
+    "line": "Someone seen → lights on · off after *60 s* empty",
+    "describe": [
+     {
+      "text": "While",
+      "cls": "w"
+     },
+     {
+      "text": "a sensor",
+      "cls": "chip sn"
+     },
+     {
+      "text": "sees someone →",
+      "cls": "w"
+     },
+     {
+      "text": "lights",
+      "cls": "chip lt"
+     },
+     {
+      "text": "on · off after nobody for",
+      "cls": "w"
+     },
+     {
+      "text": "60 s",
+      "cls": "chip num"
+     }
+    ]
+   }
+  ]
+ },
+ "recovery": {
+  "name": "Power-cycle recovery",
+  "version": 1,
+  "fields": [
+   {
+    "key": "device_name",
+    "kind": "text",
+    "default": "",
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "plug_switch",
+    "kind": "entity",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "power_sensor",
+    "kind": "entity",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "voltage_sensor",
+    "kind": "entity",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "protection_power",
+    "kind": "number",
+    "default": 0,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "confirm_min",
+    "kind": "number",
+    "default": 5,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "min_voltage",
+    "kind": "number",
+    "default": 207,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "max_voltage",
+    "kind": "number",
+    "default": 253,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "auto_recovery",
+    "kind": "bool",
+    "default": false,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "off_s",
+    "kind": "number",
+    "default": 15,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "settle_min",
+    "kind": "number",
+    "default": 3,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "max_attempts",
+    "kind": "number",
+    "default": 3,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "reset_after_h",
+    "kind": "number",
+    "default": 24,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "notify_targets",
+    "kind": "entities",
+    "default": [],
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "notify_recovered",
+    "kind": "bool",
+    "default": false,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "in_progress_entity",
+    "kind": "entity",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   }
+  ],
+  "tile": [
+   {
+    "text": "A device",
+    "cls": "chip ph"
+   },
+   {
+    "text": "looks stuck → power-cycle",
+    "cls": "w"
+   },
+   {
+    "text": "its plug",
+    "cls": "chip ph"
+   },
+   {
+    "text": "at most",
+    "cls": "w"
+   },
+   {
+    "text": "3 attempts",
+    "cls": "chip num"
+   }
+  ],
+  "cases": [
+   {
+    "form": {},
+    "rows": [
+     {
+      "id": "recovery.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "state"
+       }
+      ]
+     },
+     {
+      "id": "recovery.block",
+      "kind": "block",
+      "block": "power_cycle",
+      "settings": {
+       "device_name": null,
+       "plug_switch": null,
+       "power_sensor": null,
+       "voltage_sensor": null,
+       "protection_power": 0,
+       "confirm_min": 5,
+       "min_voltage": 207,
+       "max_voltage": 253,
+       "auto_recovery": false,
+       "off_s": 15,
+       "settle_min": 3,
+       "max_attempts": 3,
+       "reset_after_h": 24,
+       "notify_targets": [],
+       "notify_recovered": false,
+       "in_progress_entity": null
+      }
+     }
+    ],
+    "line": "The device looks stuck → power-cycle its plug, at most 3 attempts",
+    "describe": [
+     {
+      "text": "The device",
+      "cls": "chip sn"
+     },
+     {
+      "text": "looks stuck → power-cycle",
+      "cls": "w"
+     },
+     {
+      "text": "its plug",
+      "cls": "chip lt"
+     },
+     {
+      "text": "at most",
+      "cls": "w"
+     },
+     {
+      "text": "3 attempts",
+      "cls": "chip num"
+     }
+    ]
+   },
+   {
+    "form": {
+     "device_name": "",
+     "plug_switch": null,
+     "power_sensor": null,
+     "voltage_sensor": null,
+     "protection_power": 0,
+     "confirm_min": 5,
+     "min_voltage": 207,
+     "max_voltage": 253,
+     "auto_recovery": false,
+     "off_s": 15,
+     "settle_min": 3,
+     "max_attempts": 3,
+     "reset_after_h": 24,
+     "notify_targets": [],
+     "notify_recovered": false,
+     "in_progress_entity": null
+    },
+    "rows": [
+     {
+      "id": "recovery.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "state"
+       }
+      ]
+     },
+     {
+      "id": "recovery.block",
+      "kind": "block",
+      "block": "power_cycle",
+      "settings": {
+       "device_name": null,
+       "plug_switch": null,
+       "power_sensor": null,
+       "voltage_sensor": null,
+       "protection_power": 0,
+       "confirm_min": 5,
+       "min_voltage": 207,
+       "max_voltage": 253,
+       "auto_recovery": false,
+       "off_s": 15,
+       "settle_min": 3,
+       "max_attempts": 3,
+       "reset_after_h": 24,
+       "notify_targets": [],
+       "notify_recovered": false,
+       "in_progress_entity": null
+      }
+     }
+    ],
+    "line": "The device looks stuck → power-cycle its plug, at most 3 attempts",
+    "describe": [
+     {
+      "text": "The device",
+      "cls": "chip sn"
+     },
+     {
+      "text": "looks stuck → power-cycle",
+      "cls": "w"
+     },
+     {
+      "text": "its plug",
+      "cls": "chip lt"
+     },
+     {
+      "text": "at most",
+      "cls": "w"
+     },
+     {
+      "text": "3 attempts",
+      "cls": "chip num"
+     }
+    ]
+   },
+   {
+    "form": {
+     "device_name": "Boiler",
+     "plug_switch": "switch.boiler_stabilizer_plug",
+     "power_sensor": "sensor.boiler_stabilizer_power",
+     "voltage_sensor": "sensor.boiler_stabilizer_voltage",
+     "protection_power": 5,
+     "auto_recovery": true,
+     "notify_targets": [
+      "notify.phone"
+     ]
+    },
+    "rows": [
+     {
+      "id": "recovery.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "state",
+        "entity": "sensor.boiler_stabilizer_power"
+       }
+      ]
+     },
+     {
+      "id": "recovery.block",
+      "kind": "block",
+      "block": "power_cycle",
+      "settings": {
+       "device_name": "Boiler",
+       "plug_switch": "switch.boiler_stabilizer_plug",
+       "power_sensor": "sensor.boiler_stabilizer_power",
+       "voltage_sensor": "sensor.boiler_stabilizer_voltage",
+       "protection_power": 5,
+       "confirm_min": 5,
+       "min_voltage": 207,
+       "max_voltage": 253,
+       "auto_recovery": true,
+       "off_s": 15,
+       "settle_min": 3,
+       "max_attempts": 3,
+       "reset_after_h": 24,
+       "notify_targets": [
+        "notify.phone"
+       ],
+       "notify_recovered": false,
+       "in_progress_entity": null
+      }
+     }
+    ],
+    "line": "Boiler looks stuck → power-cycle Boiler plug, at most 3 attempts",
+    "describe": [
+     {
+      "text": "Boiler",
+      "cls": "chip sn"
+     },
+     {
+      "text": "looks stuck → power-cycle",
+      "cls": "w"
+     },
+     {
+      "text": "Boiler plug",
+      "cls": "chip lt"
+     },
+     {
+      "text": "at most",
+      "cls": "w"
+     },
+     {
+      "text": "3 attempts",
+      "cls": "chip num"
+     }
+    ]
+   }
+  ]
+ },
+ "staircase": {
+  "name": "Staircase",
+  "version": 1,
+  "fields": [
+   {
+    "key": "bottom",
+    "kind": "entity",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "top",
+    "kind": "entity",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "bottom_distance",
+    "kind": "entity",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "max_m",
+    "kind": "metres",
+    "default": 2.6,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "window_s",
+    "kind": "seconds",
+    "default": 30,
+    "house_key": null,
+    "least": 1
+   },
+   {
+    "key": "lights",
+    "kind": "entities",
+    "default": [],
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "evening_pct",
+    "kind": "percent",
+    "default": null,
+    "house_key": "brightness.evening",
+    "least": 0
+   },
+   {
+    "key": "night_pct",
+    "kind": "percent",
+    "default": null,
+    "house_key": "brightness.night",
+    "least": 0
+   },
+   {
+    "key": "off_after_s",
+    "kind": "seconds",
+    "default": 10,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "one_end_s",
+    "kind": "seconds",
+    "default": 20,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "down_lights",
+    "kind": "entities",
+    "default": [],
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "down_evening_pct",
+    "kind": "percent",
+    "default": 60,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "down_night_pct",
+    "kind": "percent",
+    "default": 40,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "down_for_s",
+    "kind": "seconds",
+    "default": 180,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "keep_on_while",
+    "kind": "entity",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   }
+  ],
+  "tile": [
+   {
+    "text": "Evening and night:",
+    "cls": "w"
+   },
+   {
+    "text": "bottom sensor",
+    "cls": "chip ph"
+   },
+   {
+    "text": "or",
+    "cls": "w"
+   },
+   {
+    "text": "top sensor",
+    "cls": "chip ph"
+   },
+   {
+    "text": "→",
+    "cls": "w"
+   },
+   {
+    "text": "stair lights",
+    "cls": "chip ph"
+   },
+   {
+    "text": "on · going down also",
+    "cls": "w"
+   },
+   {
+    "text": "a light below",
+    "cls": "chip ph"
+   },
+   {
+    "text": "for",
+    "cls": "w"
+   },
+   {
+    "text": "3 min",
+    "cls": "chip num"
+   }
+  ],
+  "cases": [
+   {
+    "form": {},
+    "rows": [
+     {
+      "id": "stairs.when",
+      "kind": "when"
+     },
+     {
+      "id": "stairs.if",
+      "kind": "if",
+      "condition": {
+       "kind": "period",
+       "periods": [
+        "evening",
+        "night"
+       ]
+      }
+     },
+     {
+      "id": "stairs.then",
+      "kind": "then",
+      "action": {
+       "kind": "light_on",
+       "brightness": {
+        "evening": 30,
+        "night": 10
+       }
+      },
+      "settings": {
+       "holds": true
+      }
+     },
+     {
+      "id": "stairs.direction",
+      "kind": "block",
+      "block": "direction",
+      "settings": {
+       "a": null,
+       "b": null,
+       "a_distance": null,
+       "a_max_m": 2.6,
+       "window_s": 30,
+       "did": {
+        "up": {
+         "evening": "Stairs 30 %",
+         "night": "Stairs 10 %"
+        },
+        "down": {
+         "evening": "Stairs 30 %",
+         "night": "Stairs 10 %"
+        },
+        "one_end": "One end only · stairs lit 20 s"
+       },
+       "say": {
+        "up": {
+         "evening": {
+          "so": "Evening, so the stairs and handrail went to 30 % and off 10 s after.",
+          "light": [
+           "Stairs 30 %",
+           "off 10 s after"
+          ]
+         },
+         "night": {
+          "so": "Night, so the stairs and handrail went to 10 % and off 10 s after.",
+          "light": [
+           "Stairs 10 %",
+           "off 10 s after"
+          ]
+         }
+        },
+        "down": {
+         "evening": {
+          "so": "It’s evening, so the stairs and handrail went to 30 % and off 10 s after.",
+          "light": [
+           "Stairs 30 %",
+           "off 10 s after"
+          ]
+         },
+         "night": {
+          "so": "It’s night, so the stairs and handrail went to 10 % and off 10 s after.",
+          "light": [
+           "Stairs 10 %",
+           "off 10 s after"
+          ]
+         }
+        },
+        "one_end": {
+         "evening": {
+          "so": "It’s evening, so the stairs go off 20 s later.",
+          "light": [
+           "Stairs 30 %",
+           "off 20 s after"
+          ]
+         },
+         "night": {
+          "so": "It’s night, so the stairs go off 20 s later.",
+          "light": [
+           "Stairs 10 %",
+           "off 20 s after"
+          ]
+         }
+        }
+       }
+      },
+      "branches": {
+       "up": [
+        {
+         "id": "stairs.up",
+         "kind": "then",
+         "action": {
+          "kind": "light_off",
+          "after_s": 10
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ],
+       "down": [
+        {
+         "id": "stairs.down_stairs",
+         "kind": "then",
+         "action": {
+          "kind": "light_off",
+          "after_s": 10
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ],
+       "one_end": [
+        {
+         "id": "stairs.one_end",
+         "kind": "then",
+         "action": {
+          "kind": "light_off",
+          "after_s": 20
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "line": "Evening and night: stairs + handrail on",
+    "describe": [
+     {
+      "text": "Evening and night:",
+      "cls": "w"
+     },
+     {
+      "text": "bottom",
+      "cls": "chip sn"
+     },
+     {
+      "text": "or",
+      "cls": "w"
+     },
+     {
+      "text": "top",
+      "cls": "chip sn"
+     },
+     {
+      "text": "sensor sees someone →",
+      "cls": "w"
+     },
+     {
+      "text": "on",
+      "cls": "w"
+     }
+    ]
+   },
+   {
+    "form": {
+     "bottom": null,
+     "top": null,
+     "bottom_distance": null,
+     "max_m": 2.6,
+     "window_s": 30,
+     "lights": [],
+     "evening_pct": null,
+     "night_pct": null,
+     "off_after_s": 10,
+     "one_end_s": 20,
+     "down_lights": [],
+     "down_evening_pct": 60,
+     "down_night_pct": 40,
+     "down_for_s": 180,
+     "keep_on_while": null
+    },
+    "rows": [
+     {
+      "id": "stairs.when",
+      "kind": "when"
+     },
+     {
+      "id": "stairs.if",
+      "kind": "if",
+      "condition": {
+       "kind": "period",
+       "periods": [
+        "evening",
+        "night"
+       ]
+      }
+     },
+     {
+      "id": "stairs.then",
+      "kind": "then",
+      "action": {
+       "kind": "light_on",
+       "brightness": {
+        "evening": 30,
+        "night": 10
+       }
+      },
+      "settings": {
+       "holds": true
+      }
+     },
+     {
+      "id": "stairs.direction",
+      "kind": "block",
+      "block": "direction",
+      "settings": {
+       "a": null,
+       "b": null,
+       "a_distance": null,
+       "a_max_m": 2.6,
+       "window_s": 30,
+       "did": {
+        "up": {
+         "evening": "Stairs 30 %",
+         "night": "Stairs 10 %"
+        },
+        "down": {
+         "evening": "Stairs 30 %",
+         "night": "Stairs 10 %"
+        },
+        "one_end": "One end only · stairs lit 20 s"
+       },
+       "say": {
+        "up": {
+         "evening": {
+          "so": "Evening, so the stairs and handrail went to 30 % and off 10 s after.",
+          "light": [
+           "Stairs 30 %",
+           "off 10 s after"
+          ]
+         },
+         "night": {
+          "so": "Night, so the stairs and handrail went to 10 % and off 10 s after.",
+          "light": [
+           "Stairs 10 %",
+           "off 10 s after"
+          ]
+         }
+        },
+        "down": {
+         "evening": {
+          "so": "It’s evening, so the stairs and handrail went to 30 % and off 10 s after.",
+          "light": [
+           "Stairs 30 %",
+           "off 10 s after"
+          ]
+         },
+         "night": {
+          "so": "It’s night, so the stairs and handrail went to 10 % and off 10 s after.",
+          "light": [
+           "Stairs 10 %",
+           "off 10 s after"
+          ]
+         }
+        },
+        "one_end": {
+         "evening": {
+          "so": "It’s evening, so the stairs go off 20 s later.",
+          "light": [
+           "Stairs 30 %",
+           "off 20 s after"
+          ]
+         },
+         "night": {
+          "so": "It’s night, so the stairs go off 20 s later.",
+          "light": [
+           "Stairs 10 %",
+           "off 20 s after"
+          ]
+         }
+        }
+       }
+      },
+      "branches": {
+       "up": [
+        {
+         "id": "stairs.up",
+         "kind": "then",
+         "action": {
+          "kind": "light_off",
+          "after_s": 10
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ],
+       "down": [
+        {
+         "id": "stairs.down_stairs",
+         "kind": "then",
+         "action": {
+          "kind": "light_off",
+          "after_s": 10
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ],
+       "one_end": [
+        {
+         "id": "stairs.one_end",
+         "kind": "then",
+         "action": {
+          "kind": "light_off",
+          "after_s": 20
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "line": "Evening and night: stairs + handrail on",
+    "describe": [
+     {
+      "text": "Evening and night:",
+      "cls": "w"
+     },
+     {
+      "text": "bottom",
+      "cls": "chip sn"
+     },
+     {
+      "text": "or",
+      "cls": "w"
+     },
+     {
+      "text": "top",
+      "cls": "chip sn"
+     },
+     {
+      "text": "sensor sees someone →",
+      "cls": "w"
+     },
+     {
+      "text": "on",
+      "cls": "w"
+     }
+    ]
+   },
+   {
+    "form": {
+     "bottom": "binary_sensor.staircase_down_motion_presence",
+     "top": "binary_sensor.hallway_presence",
+     "bottom_distance": "sensor.staircase_down_motion_distance",
+     "lights": [
+      "light.staircase_led",
+      "light.handrail_led"
+     ],
+     "down_lights": [
+      "light.kitchen_led"
+     ]
+    },
+    "rows": [
+     {
+      "id": "stairs.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "state",
+        "entity": "binary_sensor.staircase_down_motion_presence",
+        "to": "on",
+        "from": "off"
+       },
+       {
+        "kind": "state",
+        "entity": "binary_sensor.hallway_presence",
+        "to": "on",
+        "from": "off"
+       }
+      ],
+      "settings": {
+       "within_m": 2.6
+      }
+     },
+     {
+      "id": "stairs.if",
+      "kind": "if",
+      "condition": {
+       "kind": "period",
+       "periods": [
+        "evening",
+        "night"
+       ]
+      }
+     },
+     {
+      "id": "stairs.then",
+      "kind": "then",
+      "action": {
+       "kind": "light_on",
+       "targets": [
+        "light.staircase_led",
+        "light.handrail_led"
+       ],
+       "brightness": {
+        "evening": 30,
+        "night": 10
+       }
+      },
+      "settings": {
+       "holds": true
+      }
+     },
+     {
+      "id": "stairs.direction",
+      "kind": "block",
+      "block": "direction",
+      "settings": {
+       "a": "binary_sensor.staircase_down_motion_presence",
+       "b": "binary_sensor.hallway_presence",
+       "a_distance": "sensor.staircase_down_motion_distance",
+       "a_max_m": 2.6,
+       "window_s": 30,
+       "did": {
+        "up": {
+         "evening": "Stairs 30 %",
+         "night": "Stairs 10 %"
+        },
+        "down": {
+         "evening": "Stairs 30 %, {light.kitchen_led} 60 % for 3 min",
+         "night": "Stairs 10 %, {light.kitchen_led} 40 % for 3 min"
+        },
+        "one_end": "One end only · stairs lit 20 s"
+       },
+       "say": {
+        "up": {
+         "evening": {
+          "so": "Evening, so the stairs and handrail went to 30 % and off 10 s after.",
+          "light": [
+           "Stairs 30 %",
+           "off 10 s after"
+          ]
+         },
+         "night": {
+          "so": "Night, so the stairs and handrail went to 10 % and off 10 s after.",
+          "light": [
+           "Stairs 10 %",
+           "off 10 s after"
+          ]
+         }
+        },
+        "down": {
+         "evening": {
+          "so": "It’s evening, so the stairs and handrail went to 30 % and the {light.kitchen_led} to 60 % for 3 min.",
+          "light": [
+           "{light.kitchen_led} 60 %",
+           "for 3 min"
+          ]
+         },
+         "night": {
+          "so": "It’s night, so the stairs and handrail went to 10 % and the {light.kitchen_led} to 40 % for 3 min.",
+          "light": [
+           "{light.kitchen_led} 40 %",
+           "for 3 min"
+          ]
+         }
+        },
+        "one_end": {
+         "evening": {
+          "so": "It’s evening, so the stairs go off 20 s later.",
+          "light": [
+           "Stairs 30 %",
+           "off 20 s after"
+          ]
+         },
+         "night": {
+          "so": "It’s night, so the stairs go off 20 s later.",
+          "light": [
+           "Stairs 10 %",
+           "off 20 s after"
+          ]
+         }
+        }
+       }
+      },
+      "branches": {
+       "up": [
+        {
+         "id": "stairs.up",
+         "kind": "then",
+         "action": {
+          "kind": "light_off",
+          "targets": [
+           "light.staircase_led",
+           "light.handrail_led"
+          ],
+          "after_s": 10
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ],
+       "down": [
+        {
+         "id": "stairs.down",
+         "kind": "then",
+         "action": {
+          "kind": "light_on",
+          "targets": [
+           "light.kitchen_led"
+          ],
+          "brightness": {
+           "evening": 60,
+           "night": 40
+          },
+          "for_s": 180
+         },
+         "settings": {
+          "holds": true
+         }
+        },
+        {
+         "id": "stairs.down_stairs",
+         "kind": "then",
+         "action": {
+          "kind": "light_off",
+          "targets": [
+           "light.staircase_led",
+           "light.handrail_led"
+          ],
+          "after_s": 10
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ],
+       "one_end": [
+        {
+         "id": "stairs.one_end",
+         "kind": "then",
+         "action": {
+          "kind": "light_off",
+          "targets": [
+           "light.staircase_led",
+           "light.handrail_led"
+          ],
+          "after_s": 20
+         },
+         "settings": {
+          "holds": true
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "line": "Evening and night: stairs + handrail on · going down also *Kitchen LED* for *3 min*",
+    "describe": [
+     {
+      "text": "Evening and night:",
+      "cls": "w"
+     },
+     {
+      "text": "bottom",
+      "cls": "chip sn"
+     },
+     {
+      "text": "or",
+      "cls": "w"
+     },
+     {
+      "text": "top",
+      "cls": "chip sn"
+     },
+     {
+      "text": "sensor sees someone →",
+      "cls": "w"
+     },
+     {
+      "text": "Staircase LED",
+      "cls": "chip lt"
+     },
+     {
+      "text": "Handrail LED",
+      "cls": "chip lt"
+     },
+     {
+      "text": "on · going down also",
+      "cls": "w"
+     },
+     {
+      "text": "Kitchen LED",
+      "cls": "chip lt"
+     },
+     {
+      "text": "for",
+      "cls": "w"
+     },
+     {
+      "text": "3 min",
+      "cls": "chip num"
+     }
+    ]
+   }
+  ]
+ },
+ "tariff": {
+  "name": "Tariff sync",
+  "version": 1,
+  "fields": [
+   {
+    "key": "source",
+    "kind": "entity",
+    "default": null,
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "selects",
+    "kind": "entities",
+    "default": [],
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "on_option",
+    "kind": "text",
+    "default": "night",
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "off_option",
+    "kind": "text",
+    "default": "day",
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "at_start",
+    "kind": "bool",
+    "default": true,
+    "house_key": null,
+    "least": 0
+   }
+  ],
+  "tile": [
+   {
+    "text": "A tariff",
+    "cls": "chip ph"
+   },
+   {
+    "text": "on →",
+    "cls": "w"
+   },
+   {
+    "text": "night",
+    "cls": "chip num"
+   },
+   {
+    "text": "off →",
+    "cls": "w"
+   },
+   {
+    "text": "day",
+    "cls": "chip num"
+   },
+   {
+    "text": "·",
+    "cls": "w"
+   },
+   {
+    "text": "selects",
+    "cls": "chip ph"
+   }
+  ],
+  "cases": [
+   {
+    "form": {},
+    "rows": [
+     {
+      "id": "tariff.on.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "state",
+        "to": "on"
+       },
+       {
+        "kind": "ha_start"
+       }
+      ]
+     },
+     {
+      "id": "tariff.on.if",
+      "kind": "if",
+      "condition": {
+       "kind": "state",
+       "is": "on"
+      }
+     },
+     {
+      "id": "tariff.on.set",
+      "kind": "then",
+      "action": {
+       "kind": "select",
+       "params": {
+        "option": "night"
+       }
+      }
+     },
+     {
+      "id": "tariff.off.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "state",
+        "to": "off"
+       },
+       {
+        "kind": "ha_start"
+       }
+      ]
+     },
+     {
+      "id": "tariff.off.if",
+      "kind": "if",
+      "condition": {
+       "kind": "state",
+       "is": "off"
+      }
+     },
+     {
+      "id": "tariff.off.set",
+      "kind": "then",
+      "action": {
+       "kind": "select",
+       "params": {
+        "option": "day"
+       }
+      }
+     }
+    ],
+    "line": "The tariff on → *night*, off → *day* · the selects",
+    "describe": [
+     {
+      "text": "The tariff",
+      "cls": "chip sn"
+     },
+     {
+      "text": "on →",
+      "cls": "w"
+     },
+     {
+      "text": "night",
+      "cls": "chip num"
+     },
+     {
+      "text": "off →",
+      "cls": "w"
+     },
+     {
+      "text": "day",
+      "cls": "chip num"
+     },
+     {
+      "text": "·",
+      "cls": "w"
+     },
+     {
+      "text": "the selects",
+      "cls": "chip lt"
+     }
+    ]
+   },
+   {
+    "form": {
+     "source": null,
+     "selects": [],
+     "on_option": "night",
+     "off_option": "day",
+     "at_start": true
+    },
+    "rows": [
+     {
+      "id": "tariff.on.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "state",
+        "to": "on"
+       },
+       {
+        "kind": "ha_start"
+       }
+      ]
+     },
+     {
+      "id": "tariff.on.if",
+      "kind": "if",
+      "condition": {
+       "kind": "state",
+       "is": "on"
+      }
+     },
+     {
+      "id": "tariff.on.set",
+      "kind": "then",
+      "action": {
+       "kind": "select",
+       "params": {
+        "option": "night"
+       }
+      }
+     },
+     {
+      "id": "tariff.off.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "state",
+        "to": "off"
+       },
+       {
+        "kind": "ha_start"
+       }
+      ]
+     },
+     {
+      "id": "tariff.off.if",
+      "kind": "if",
+      "condition": {
+       "kind": "state",
+       "is": "off"
+      }
+     },
+     {
+      "id": "tariff.off.set",
+      "kind": "then",
+      "action": {
+       "kind": "select",
+       "params": {
+        "option": "day"
+       }
+      }
+     }
+    ],
+    "line": "The tariff on → *night*, off → *day* · the selects",
+    "describe": [
+     {
+      "text": "The tariff",
+      "cls": "chip sn"
+     },
+     {
+      "text": "on →",
+      "cls": "w"
+     },
+     {
+      "text": "night",
+      "cls": "chip num"
+     },
+     {
+      "text": "off →",
+      "cls": "w"
+     },
+     {
+      "text": "day",
+      "cls": "chip num"
+     },
+     {
+      "text": "·",
+      "cls": "w"
+     },
+     {
+      "text": "the selects",
+      "cls": "chip lt"
+     }
+    ]
+   }
+  ]
+ },
+ "wall_switch": {
+  "name": "Wall switch",
+  "version": 1,
+  "fields": [
+   {
+    "key": "devices",
+    "kind": "switches",
+    "default": [],
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "buttons",
+    "kind": "buttons",
+    "default": {},
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "steps",
+    "kind": "steps",
+    "default": null,
+    "house_key": "steps",
+    "least": 0
+   },
+   {
+    "key": "start_low",
+    "kind": "start_low",
+    "default": null,
+    "house_key": "start_low",
+    "least": 0
+   },
+   {
+    "key": "lights",
+    "kind": "light_settings",
+    "default": {},
+    "house_key": null,
+    "least": 0
+   }
+  ],
+  "tile": [
+   {
+    "text": "Each button of",
+    "cls": "w"
+   },
+   {
+    "text": "a switch",
+    "cls": "chip ph"
+   },
+   {
+    "text": "→ toggle, on, off or brightness steps for",
+    "cls": "w"
+   },
+   {
+    "text": "lights",
+    "cls": "chip ph"
+   }
+  ],
+  "cases": [
+   {
+    "form": {},
+    "rows": [],
+    "line": "*0 buttons*",
+    "describe": [
+     {
+      "text": "Each button of",
+      "cls": "w"
+     },
+     {
+      "text": "a switch",
+      "cls": "chip sn"
+     },
+     {
+      "text": "→ nothing yet",
+      "cls": "w"
+     }
+    ]
+   },
+   {
+    "form": {
+     "devices": [],
+     "buttons": {},
+     "steps": null,
+     "start_low": null,
+     "lights": {}
+    },
+    "rows": [],
+    "line": "*0 buttons*",
+    "describe": [
+     {
+      "text": "Each button of",
+      "cls": "w"
+     },
+     {
+      "text": "a switch",
+      "cls": "chip sn"
+     },
+     {
+      "text": "→ nothing yet",
+      "cls": "w"
+     }
+    ]
+   },
+   {
+    "form": {
+     "devices": [
+      {
+       "device_id": "dev1",
+       "topic": "zigbee2mqtt/Staircase Down Switch/action"
+      }
+     ],
+     "buttons": {
+      "dev1|Top left": {
+       "single": {
+        "do": "off",
+        "targets": [
+         "light.kitchen_led",
+         "light.kitchen_sink_led",
+         "light.table_light",
+         "light.ceiling_light"
+        ]
+       },
+       "double": {
+        "do": null,
+        "targets": []
+       }
+      },
+      "dev1|Top right": {
+       "single": {
+        "do": null,
+        "targets": []
+       },
+       "double": {
+        "do": null,
+        "targets": []
+       }
+      },
+      "dev1|Bottom left": {
+       "single": {
+        "do": "toggle",
+        "targets": [
+         "light.kitchen_led"
+        ]
+       },
+       "double": {
+        "do": "step",
+        "light": "light.kitchen_led"
+       }
+      },
+      "dev1|Bottom right": {
+       "single": {
+        "do": "toggle",
+        "targets": [
+         "light.staircase_led"
+        ]
+       },
+       "double": {
+        "do": "step",
+        "light": "light.staircase_led"
+       }
+      }
+     },
+     "steps": null,
+     "start_low": null,
+     "lights": {}
+    },
+    "rows": [
+     {
+      "id": "switch.1.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "button",
+        "device_id": "dev1",
+        "topic": "zigbee2mqtt/Staircase Down Switch/action",
+        "button": "Top left"
+       }
+      ]
+     },
+     {
+      "id": "switch.1.button",
+      "kind": "block",
+      "block": "button",
+      "settings": {
+       "device_id": "dev1",
+       "topic": "zigbee2mqtt/Staircase Down Switch/action",
+       "button": "Top left",
+       "clicks": {
+        "single": {
+         "do": "off",
+         "targets": [
+          "light.kitchen_led",
+          "light.kitchen_sink_led",
+          "light.table_light",
+          "light.ceiling_light"
+         ]
+        }
+       }
+      },
+      "branches": {
+       "single": [
+        {
+         "id": "switch.1.single",
+         "kind": "then",
+         "action": {
+          "kind": "turn_off",
+          "targets": [
+           "light.kitchen_led",
+           "light.kitchen_sink_led",
+           "light.table_light",
+           "light.ceiling_light"
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": "switch.3.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "button",
+        "device_id": "dev1",
+        "topic": "zigbee2mqtt/Staircase Down Switch/action",
+        "button": "Bottom left"
+       }
+      ]
+     },
+     {
+      "id": "switch.3.button",
+      "kind": "block",
+      "block": "button",
+      "settings": {
+       "device_id": "dev1",
+       "topic": "zigbee2mqtt/Staircase Down Switch/action",
+       "button": "Bottom left",
+       "clicks": {
+        "single": {
+         "do": "toggle",
+         "targets": [
+          "light.kitchen_led"
+         ]
+        },
+        "double": {
+         "do": "step",
+         "light": "light.kitchen_led"
+        }
+       }
+      },
+      "branches": {
+       "single": [
+        {
+         "id": "switch.3.single",
+         "kind": "then",
+         "action": {
+          "kind": "toggle",
+          "targets": [
+           "light.kitchen_led"
+          ]
+         }
+        }
+       ],
+       "double": [
+        {
+         "id": "switch.3.double",
+         "kind": "then",
+         "action": {
+          "kind": "step",
+          "targets": [
+           "light.kitchen_led"
+          ]
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": "switch.4.when",
+      "kind": "when",
+      "triggers": [
+       {
+        "kind": "button",
+        "device_id": "dev1",
+        "topic": "zigbee2mqtt/Staircase Down Switch/action",
+        "button": "Bottom right"
+       }
+      ]
+     },
+     {
+      "id": "switch.4.button",
+      "kind": "block",
+      "block": "button",
+      "settings": {
+       "device_id": "dev1",
+       "topic": "zigbee2mqtt/Staircase Down Switch/action",
+       "button": "Bottom right",
+       "clicks": {
+        "single": {
+         "do": "toggle",
+         "targets": [
+          "light.staircase_led"
+         ]
+        },
+        "double": {
+         "do": "step",
+         "light": "light.staircase_led"
+        }
+       }
+      },
+      "branches": {
+       "single": [
+        {
+         "id": "switch.4.single",
+         "kind": "then",
+         "action": {
+          "kind": "toggle",
+          "targets": [
+           "light.staircase_led"
+          ]
+         }
+        }
+       ],
+       "double": [
+        {
+         "id": "switch.4.double",
+         "kind": "then",
+         "action": {
+          "kind": "step",
+          "targets": [
+           "light.staircase_led"
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "line": "*4 buttons* · Kitchen LED, Staircase LED, Kitchen LED, Kitchen Sink LED, Table Light, Ceiling Light off",
+    "describe": [
+     {
+      "text": "Each button of",
+      "cls": "w"
+     },
+     {
+      "text": "Staircase Down Switch",
+      "cls": "chip sn"
+     },
+     {
+      "text": "→ toggle",
+      "cls": "w"
+     },
+     {
+      "text": "Kitchen LED",
+      "cls": "chip lt"
+     },
+     {
+      "text": "Staircase LED",
+      "cls": "chip lt"
+     },
+     {
+      "text": "· double click: brightness steps · top left: Kitchen LED, Kitchen Sink LED, Table Light, Ceiling Light off",
+      "cls": "w"
+     }
+    ]
+   }
+  ]
+ },
+ "watchdog": {
+  "name": "Sensor watchdog",
+  "version": 1,
+  "fields": [
+   {
+    "key": "entities",
+    "kind": "entities",
+    "default": [],
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "when",
+    "kind": "choice",
+    "default": "unavailable",
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "for_min",
+    "kind": "number",
+    "default": 120,
+    "house_key": null,
+    "least": 1
+   },
+   {
+    "key": "title",
+    "kind": "text",
+    "default": "Zigbee sensor stopped reporting",
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "message",
+    "kind": "text",
+    "default": "{name} has been silent since {since}. Press the button on the device.",
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "phone_message",
+    "kind": "text",
+    "default": "Check the disconnected sensors",
+    "house_key": null,
+    "least": 0
+   },
+   {
+    "key": "notify_targets",
+    "kind": "entities",
+    "default": [
+     "persistent"
+    ],
+    "house_key": null,
+    "least": 0
+   }
+  ],
+  "tile": [
+   {
+    "text": "A sensor",
+    "cls": "chip ph"
+   },
+   {
+    "text": "unavailable for",
+    "cls": "w"
+   },
+   {
+    "text": "2 h",
+    "cls": "chip num"
+   },
+   {
+    "text": "→ tell",
+    "cls": "w"
+   },
+   {
+    "text": "someone",
+    "cls": "chip ph"
+   }
+  ],
+  "cases": [
+   {
+    "form": {},
+    "rows": [
+     {
+      "id": "watchdog.when",
+      "kind": "when"
+     },
+     {
+      "id": "watchdog.block",
+      "kind": "block",
+      "block": "watchdog",
+      "settings": {
+       "entities": [],
+       "when": "unavailable",
+       "for_min": 120,
+       "title": "Zigbee sensor stopped reporting",
+       "message": "{name} has been silent since {since}. Press the button on the device.",
+       "phone_message": "Check the disconnected sensors",
+       "notify_targets": [
+        "persistent"
+       ]
+      }
+     }
+    ],
+    "line": "0 sensors unavailable for *2 h* → tell Home Assistant",
+    "describe": [
+     {
+      "text": "0 sensors",
+      "cls": "chip sn"
+     },
+     {
+      "text": "unavailable for",
+      "cls": "w"
+     },
+     {
+      "text": "2 h",
+      "cls": "chip num"
+     },
+     {
+      "text": "→ tell",
+      "cls": "w"
+     },
+     {
+      "text": "Home Assistant",
+      "cls": "chip lt"
+     }
+    ]
+   },
+   {
+    "form": {
+     "entities": [],
+     "when": "unavailable",
+     "for_min": 120,
+     "title": "Zigbee sensor stopped reporting",
+     "message": "{name} has been silent since {since}. Press the button on the device.",
+     "phone_message": "Check the disconnected sensors",
+     "notify_targets": [
+      "persistent"
+     ]
+    },
+    "rows": [
+     {
+      "id": "watchdog.when",
+      "kind": "when"
+     },
+     {
+      "id": "watchdog.block",
+      "kind": "block",
+      "block": "watchdog",
+      "settings": {
+       "entities": [],
+       "when": "unavailable",
+       "for_min": 120,
+       "title": "Zigbee sensor stopped reporting",
+       "message": "{name} has been silent since {since}. Press the button on the device.",
+       "phone_message": "Check the disconnected sensors",
+       "notify_targets": [
+        "persistent"
+       ]
+      }
+     }
+    ],
+    "line": "0 sensors unavailable for *2 h* → tell Home Assistant",
+    "describe": [
+     {
+      "text": "0 sensors",
+      "cls": "chip sn"
+     },
+     {
+      "text": "unavailable for",
+      "cls": "w"
+     },
+     {
+      "text": "2 h",
+      "cls": "chip num"
+     },
+     {
+      "text": "→ tell",
+      "cls": "w"
+     },
+     {
+      "text": "Home Assistant",
+      "cls": "chip lt"
+     }
+    ]
+   }
+  ]
+ }
+}
