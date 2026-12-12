@@ -34,8 +34,8 @@ def cycle(old: str, new: str, t: datetime = T0, attrs: dict | None = None):
 def test_messages_match_the_blueprint():
     assert message("started", "Washing machine", "🧺", "UAH", {}, at("19:20"), TZ) == "🧺 Washing machine started · 19:20"
     assert message("finished", "Washing machine", "🧺", "UAH", WASH_ATTRS, at("19:20"), TZ) == \
-        "🧺 Washing machine finished · 1h 42m · 0.90 kWh · 4.32 UAH"
-    assert message("finished", "Dryer", "🧺", "UAH", {"started_at": iso("19:00")}, at("19:35"), TZ) == "🧺 Dryer finished · 35m"
+        "🧺 Washing machine finished · 1 h 42 min · 0.90 kWh · 4.32 UAH"
+    assert message("finished", "Dryer", "🧺", "UAH", {"started_at": iso("19:00")}, at("19:35"), TZ) == "🧺 Dryer finished · 35 min"
 
 
 def test_message_without_a_start_has_no_duration_and_no_stray_dot():
@@ -52,7 +52,7 @@ def test_only_real_transitions():
 def test_notify_command():
     assert cmds(run(APP, [cycle("running", "finished", at("19:20"), WASH_ATTRS)]))[-1] == (
         "notify", ("notify.phone",),
-        {"title": "Washing machine", "message": "🧺 Washing machine finished · 1h 42m · 0.90 kWh · 4.32 UAH"})
+        {"title": "Washing machine", "message": "🧺 Washing machine finished · 1 h 42 min · 0.90 kWh · 4.32 UAH"})
 
 
 def test_a_switched_off_notice_still_gives_its_outcome_but_sends_nothing():
@@ -91,4 +91,4 @@ def test_the_recipe_runs_as_an_automation():
     a = Automation(a.id, a.name, enabled=True, rows=rows_of(a, HouseSettings()))
     r = run(a, [cycle("idle", "running"), cycle("running", "finished", at("19:20"), WASH_ATTRS)])
     assert cmds(r) == [("notify", ("notify.phone",), {
-        "title": "Washing machine", "message": "🧺 Washing machine finished · 1h 42m · 0.90 kWh · 4.32 UAH"})]
+        "title": "Washing machine", "message": "🧺 Washing machine finished · 1 h 42 min · 0.90 kWh · 4.32 UAH"})]

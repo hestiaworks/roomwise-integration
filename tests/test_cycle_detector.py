@@ -3,13 +3,13 @@ and the Appliance block detecting its own cycle from the plug's power (made-up i
 
 The detector had no tests upstream; its rules are written down here."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from custom_components.roomwise.blocks.appliance import Appliance
 from custom_components.roomwise.blocks.base import HelperValue, Reading
 from custom_components.roomwise.blocks.cycle import FINISHED, IDLE, RUNNING, CycleDetector, Settings, next_check
 
-from .blocktest import T0, Feed, at, cmds, configured, helper, live, log, m, memory, outcomes, run, start, state, timer, timers
+from .blocktest import T0, TZ, Feed, at, cmds, configured, helper, live, log, m, memory, outcomes, run, start, state, timer, timers
 
 S = Settings(10, 2, 5, 3, 60, 5, True)
 
@@ -120,7 +120,7 @@ def test_block_sends_the_0_1_notices_from_the_detectors_attributes():
     assert cmds(r) == [
         ("notify", ("notify.phone",), {"title": "Washing machine", "message": "🧺 Washing machine started · 17:38"}),
         ("notify", ("notify.phone",), {"title": "Washing machine",
-                                       "message": "🧺 Washing machine finished · 1h 42m · 0.90 kWh · 4.32 UAH"}),
+                                       "message": "🧺 Washing machine finished · 1 h 42 min · 0.90 kWh · 4.32 UAH"}),
     ]
 
 
@@ -159,8 +159,15 @@ def test_monthly_every_zone_is_published_and_a_new_month_starts_at_0():
 
 def test_cycle_helper_is_the_detectors_state_and_attributes():
     r = run(APP_OWN, [power(T0, 1800), timer("check", T0 + m(2))])
-    assert helper(r, "cycle") == HelperValue("running", {"started_at": (T0 + m(2)).isoformat(), "finished_at": None,
+    assert helper(r, "cycle") == HelperValue("running", {"started_at": (T0 + m(2)).astimezone(TZ).isoformat(), "finished_at": None,
                                                          "energy_kwh": 0.0, "cost": None})
+
+
+def test_cycle_times_are_written_in_local_time_as_appliance_cycle_wrote_them():
+    """Engine M5: `started_at` reads 03:02+02:00, not 01:02+00:00 (the 0.1 sensor wrote local time)."""
+    r = run(APP_OWN, [power(T0.astimezone(timezone.utc), 1800), timer("check", (T0 + m(2)).astimezone(timezone.utc))])
+    started = helper(r, "cycle").attrs["started_at"]
+    assert started == (T0 + m(2)).astimezone(TZ).isoformat() and started.endswith("+02:00")
 
 
 def test_restart_keeps_the_cycle():
@@ -196,7 +203,7 @@ def test_power_samples_of_the_cycle_are_kept_for_the_chart():
 def test_a_new_cycle_starts_a_new_chart_and_the_last_one_is_remembered():
     r = run(APP_OWN, [power(at("17:36"), 1800), timer("check", at("17:38")), power(at("19:17"), 2),
                       timer("check", at("19:20"))])
-    assert memory(r)["last"] == {"started": at("17:38").isoformat(), "finished": at("19:20").isoformat()}
+    assert memory(r)["last"] == {"started": at("17:38").astimezone(TZ).isoformat(), "finished": at("19:20").astimezone(TZ).isoformat()}
     assert dict(live(r)["pw"])["Last cycle"] == "1 h 42 min"
     r = run(APP_OWN, [power(at("21:00"), 1800), timer("check", at("21:02"))], memory=memory(r))
     assert [w for _, w in memory(r)["power"]] == [1800]

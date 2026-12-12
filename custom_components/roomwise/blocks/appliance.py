@@ -69,13 +69,19 @@ def _number(value: Any) -> float | None:
     return float(value)
 
 
+def _local(ctx) -> datetime:
+    """Now in the house's time zone: the cycle's `started_at` / `finished_at` read local time, as
+    the Appliance Cycle sensor wrote them (dashboards that print them show the same hour)."""
+    return ctx.now.astimezone(ctx.tz)
+
+
 def _duration(attrs: Mapping, now: datetime, tz: tzinfo) -> str:
     started = _moment(attrs.get("started_at"), tz)
     if started is None:
         return ""
     end = _moment(attrs.get("finished_at"), tz) or now
     minutes = max(0, round((end - started).total_seconds() / 60))
-    return f"{minutes // 60}h {minutes % 60}m" if minutes >= 60 else f"{minutes}m"
+    return _minutes(minutes)
 
 
 def message(kind: Literal["started", "finished"], name: str, emoji: str, currency: str,
@@ -215,18 +221,18 @@ class Appliance:
         monthly = {k: dict(v) for k, v in (memory.get("monthly") or {}).items() if k == _month(ctx)}
         before = d.state
         if inp.kind == "start":
-            d.power(_reading(ctx, settings["power"]), ctx.now)
+            d.power(_reading(ctx, settings["power"]), _local(ctx))
             if settings.get("energy"):
                 self._energy(settings, d, _reading(ctx, settings["energy"]), monthly, ctx)
         elif inp.kind in ("trigger", "state") and inp.new is not None:
             if inp.entity == settings["power"]:
-                d.power(inp.new.number(), ctx.now)
+                d.power(inp.new.number(), _local(ctx))
             elif inp.entity == settings.get("energy"):
                 self._energy(settings, d, inp.new.number(), monthly, ctx)
             else:
-                d.tick(ctx.now)
+                d.tick(_local(ctx))
         else:
-            d.tick(ctx.now)
+            d.tick(_local(ctx))
         mem: dict[str, Any] = {"cycle": d.snapshot(), "monthly": monthly,
                                **_chart_memory(memory, before, d, inp, settings, ctx)}
         due = next_check(d, ctx.now)
@@ -250,7 +256,7 @@ class Appliance:
     @staticmethod
     def _energy(settings: Mapping, d: CycleDetector, kwh: float | None, monthly: dict, ctx: Ctx) -> None:
         last = d.snapshot().get("last_energy")
-        d.energy(kwh, _price(settings, ctx), ctx.now)
+        d.energy(kwh, _price(settings, ctx), _local(ctx))
         if not settings.get("monthly") or ctx.tariff is None or kwh is None or last is None:
             return
         step = kwh - float(last)
@@ -338,8 +344,8 @@ def _chart_memory(memory: Mapping, before: str, d: CycleDetector, inp: Input, se
     samples = [list(x) for x in memory.get("power") or ()]
     last = dict(memory.get("last") or {})
     if before != RUNNING and d.state == RUNNING:
-        busy = d.snapshot().get("busy_since")
-        first = [x for x in samples if busy and x[0] >= busy]
+        busy = _moment(d.snapshot().get("busy_since"), ctx.tz)
+        first = [x for x in samples if busy and (t := _moment(x[0], ctx.tz)) is not None and t >= busy]
         samples = first[-1:] if first else []
     if before == RUNNING and d.state == FINISHED and d.started_at is not None and d.finished_at is not None:
         last = {"started": d.started_at.isoformat(), "finished": d.finished_at.isoformat()}
