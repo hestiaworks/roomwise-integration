@@ -298,8 +298,10 @@ Use it to be told when something needs a look.
 ## No longer used
 
 **Settings → No longer used** lists the helpers you made by hand for your old
-automations (toggles, counters, template sensors and the like) once nothing
-reads them any more, with where they were used. Each can be deleted with its
+automations (toggles, counters, numbers, date/times and timers) once nothing
+reads them any more, with where they were used. Helpers Roomwise made that no
+automation makes any more (a recipe file edited by hand dropped them) are listed
+there too. Each can be deleted with its
 own confirm, one at a time. Roomwise finds uses by searching your YAML and
 dashboards as text, so a helper named only in a comment still counts as used;
 a used helper is never offered for deletion.

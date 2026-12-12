@@ -192,6 +192,8 @@ section{min-width:0}
 .pk-results small{font:400 11px/1.3 'Roboto Mono',monospace;color:var(--muted)}
 .log{align-items:flex-start}
 .log .time{flex:none;width:44px;padding-top:2px;font:500 13px/1.4 'Roboto Mono',monospace;color:var(--muted)}
+.log .time.day{width:64px}
+.log .time.day small{display:block;font:500 10px/1.3 'Roboto Mono',monospace}
 .log .src{flex:none;width:120px;text-align:right;padding-top:2px}
 .kpinote{margin-top:10px}
 
@@ -943,7 +945,7 @@ const routeOf = (hash) => {
   if (rr) return { top: "Recipe", aid: null, part: null, recipe: null, rid: decodeURIComponent(rr[1]), tab: RTABS[rr[2] || "settings"] };
   const st = h.match(/^settings\/(tariff|made|roomwise)$/);
   if (st) return { top: "Settings", aid: null, part: null, recipe: null, anchor: st[1] };
-  const n = h.match(/^new\/([a-z_]+)$/);
+  const n = h.match(/^new\/([a-z0-9_]+)$/);
   if (n) return { top: "New", aid: null, part: null, recipe: n[1] };
   const top = Object.keys(TOP_HASH).find((k) => TOP_HASH[k] === `#${h.toLowerCase()}`);
   return { top: top || "Now", aid: null, part: null, recipe: null };
@@ -1136,12 +1138,21 @@ const HIDDEN_INPUTS = { appliance: (f) => ["own_cycle", ...(f.own_cycle !== fals
 const UNIT_KINDS = { m: "metres", s: "seconds", min: "minutes", h: "hours", "%": "percent", W: "watts" };
 const human = (key) => { const t = String(key).replace(/_/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
 const lowerFirst = (t) => (t ? t.charAt(0).toLowerCase() + t.slice(1) : t);
+/** An activity row's time: "19:20", or "Yesterday 19:20" as the day over the time, in a column
+ *  wide enough for it on every row of that log (a cycle's last line is often yesterday's). */
+const logTime = (t, all) => {
+  const days = (all || []).some((e) => / /.test(String(e.t || "")));
+  const [day, time] = / /.test(String(t || "")) ? [String(t).replace(/ [^ ]+$/, ""), String(t).replace(/^.* /, "")] : ["", String(t || "")];
+  return days ? `<span class="time day">${day ? `<small>${esc(day)}</small>` : ""}${esc(time)}</span>` : `<span class="time">${esc(time)}</span>`;
+};
+
 /** A new setting's key from its label: "Top sensor counts within" → top_sensor_counts_within, never one taken. */
 const keyFrom = (label, inputs) => {
   const base = String(label || "setting").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 32).replace(/_+$/, "") || "setting";
   const taken = new Set((inputs || []).map((i) => i.key));
   let k = /^[a-z]/.test(base) ? base : `s_${base}`;
-  for (let n = 2; taken.has(k); n++) k = `${base}_${n}`;
+  const first = k;
+  for (let n = 2; taken.has(k); n++) k = `${first}_${n}`;
   return k;
 };
 
@@ -1446,8 +1457,12 @@ class RoomwisePage extends HTMLElement {
       if (r.anchor !== was.anchor) { was.anchor = r.anchor; this._scrolledTo = null; this._render(); }
       return;
     }
+    // a recipe left with nothing unsaved is read again when next opened: it may change meanwhile
+    // (Take it, Make it a setting, an edit in another editor), and a Save from a stale copy would undo that
+    if (was.top === "Recipe" && (r.top !== "Recipe" || r.rid !== was.rid) && !this._rcDirty()) this._rc = null;
     this._s.route = r;
     this._s.ask = null;
+    this._saveAsk = null;
     this._error = null;
     this._pick = null;
     this._dd = null;
@@ -1926,7 +1941,7 @@ class RoomwisePage extends HTMLElement {
     if (d.cdown) now += `<div style="padding:0 20px 14px"><div class="meter" role="img" aria-label="${esc(d.cdown.aria)}"><div style="width:${Number(d.cdown.pct) || 0}%;background:var(--c-fan)"></div></div></div>`;
     if ((d.facts || []).length) now += `<div class="facts">${d.facts.map((f) => `<div><span class="k">${esc(f.k)}</span><span class="v">${esc(f.v)}</span></div>`).join("")}</div>`;
     const log = (d.log || []).length
-      ? d.log.map((e) => `<div class="row log"><span class="time">${esc(e.t)}</span><div class="grow"><div>${esc(e.what)}</div><div class="sub">${esc(e.why)}</div></div></div>`).join("")
+      ? d.log.map((e) => `<div class="row log">${logTime(e.t, d.log)}<div class="grow"><div>${esc(e.what)}</div><div class="sub">${esc(e.why)}</div></div></div>`).join("")
       : `<div class="quiet-line">Nothing in the last 14 days.</div>`;
     const ask = this._s.ask?.id === d.id ? this._confirm({ id: d.id, name: d.name, old: d.old, switch_on: d.switch_on }) : "";
     const foot = d.switch_on ? `<div class="replaces">${esc(d.switch_on.foot)}${d.on ? "" : ` · <button type="button" class="lnk" ${this._on(() => this._set({ ask: { id: d.id, mode: "on" } }))}>Switch on</button>`}</div>` : "";
@@ -3073,6 +3088,15 @@ class RoomwisePage extends HTMLElement {
     const raw = String(z.price ?? "").trim().replace(",", ".");
     const zone = { name: String(z.name || "").trim(), price: z.from === "sensor" ? z.sensor : raw === "" ? null : Number(raw),
       every_day: z.split ? [] : spans(z.every_day), weekdays: z.split ? spans(z.weekdays) : [], weekends: z.split ? spans(z.weekends) : [], rest: z.rest };
+    if (!remove) {
+      // refused here in words, before the server would read a half span or no price
+      const clock = /^([01]?\d|2[0-4]):[0-5]\d$/;
+      const bad = [...zone.every_day, ...zone.weekdays, ...zone.weekends].some((x) => x.length !== 2 || !x.every((t) => clock.test(t)));
+      const err = [];
+      if (bad) err.push("Write the hours as 23:00–07:00.");
+      if (zone.price == null || (typeof zone.price === "number" && !Number.isFinite(zone.price))) err.push("Give it a price.");
+      if (err.length) { z.err = err; this._render(); return; }
+    }
     const zones = [...tf.zones];
     if (remove) zones.splice(z.i, 1); else if (z.i >= 0) zones[z.i] = zone; else zones.push(zone);
     const errors = await this._tariffSave({ zones });
@@ -3374,6 +3398,7 @@ class RoomwisePage extends HTMLElement {
     if (!res) return;
     if (res.confirm) { this._saveAsk = { where: `update:${id}`, ...res, button: "Take it", go: () => this._takeUpdate(id, take, true) }; this._render(); return; }
     if (res.problems) { this._error = (res.problems[0] || {}).text || null; this._render(); return; }
+    if (this._rc?.rid === id) this._rc = null;  // Edit opens the version taken
     this._rec.upd = null;
     this._rec.update = null;
     await this._loadRecipes(true);
@@ -4111,6 +4136,7 @@ class RoomwisePage extends HTMLElement {
     }
     const rid = d.recipe_id;
     this._mkAsk = res.confirm ? { msg, res, rid, aid: d.id } : null;
+    if (this._rc?.rid === rid) this._rc = null;  // its Settings read again: the new setting shows
     delete this._details[d.id];
     this._draft = null;
     this._editFor = null;
@@ -4309,8 +4335,27 @@ class RoomwisePage extends HTMLElement {
         : typeof i.default === "boolean" ? (i.default ? "on" : "off")
           : empty(i.default) ? (i.optional ? "none" : "—") : typeof i.default === "string" ? i.default : "set";
     const open = rc.edit === i.key;
-    const row = `<div class="irow${isNew ? " new" : ""}" data-step="${esc(i.key)}"><span class="grip" aria-hidden="true" draggable="true">⋮⋮</span><span class="nm">${esc(label)}${isNew ? ` <span class="nb">New</span>` : ""}${small ? `<small>${esc(small)}</small>` : ""}</span><span class="tt">${esc(pair ? `${i.kind} × 2` : i.kind)}</span><span class="dv">${esc(dv)}</span><button type="button" class="btn sm quiet" aria-expanded="${open}" ${this._on(() => { rc.edit = open ? null : i.key; this._render(); })}>${open ? "Done" : "Edit"}</button></div>`;
+    const row = `<div class="irow${isNew ? " new" : ""}" data-step="${esc(i.key)}"><span class="grip" aria-hidden="true" draggable="true">⋮⋮</span><span class="nm">${esc(label)}${isNew ? ` <span class="nb">New</span>` : ""}${small ? `<small>${esc(small)}</small>` : ""}</span><span class="tt">${esc(pair ? `${i.kind} × 2` : i.kind)}</span><span class="dv">${esc(dv)}</span><span style="display:flex;gap:4px;align-items:center">${this._inputArrows(i)}<button type="button" class="btn sm quiet" aria-expanded="${open}" ${this._on(() => { rc.edit = open ? null : i.key; this._render(); })}>${open ? "Done" : "Edit"}</button></span></div>`;
     return row + (open ? this._inputEditor(i, isNew) : "");
+  }
+
+  /** ↑ ↓ on a phone, where a grip can't be dragged: a setting moves past its neighbour in its section. */
+  _inputArrows(i) {
+    const list = this._rc.model.inputs || [];
+    const mates = list.filter((x) => (x.section || null) === (i.section || null) && !list.some((p) => p.pair === x.key));
+    const k = mates.indexOf(i);
+    if (k < 0) return "";
+    const ib = (label, sym, to, off) => `<button type="button" class="ib" aria-label="${label}"${off ? " disabled" : ` ${this._on(() => this._dropInput(i.key, to))}`}>${sym}</button>`;
+    // down: before the one after the next (or last of the section)
+    const down = () => {
+      const next = mates[k + 1];
+      if (!next) return;
+      const all = this._rc.model.inputs;
+      all.splice(all.indexOf(i), 1);
+      all.splice(all.indexOf(next) + 1 + (next.pair ? 1 : 0), 0, i);
+      this._rcChanged();
+    };
+    return `<span class="ibs show-sm">${ib("Move up", "↑", mates[k - 1]?.key, k <= 0)}<button type="button" class="ib" aria-label="Move down"${k >= mates.length - 1 ? " disabled" : ` ${this._on(down)}`}>↓</button></span>`;
   }
 
   /** Edit: label, kind, default (a number, or a house setting), help line, section, optional. */
