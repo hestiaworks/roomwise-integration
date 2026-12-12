@@ -420,7 +420,7 @@ class Electricity:
             "tariff": t.to_dict(), "now": current,
             "bars": bars(now.astimezone(tz).date(), t.zones, tz) if t.zones else [],
             "problems": [{"key": p.key, "severity": p.severity, "title": p.title, "detail": p.detail} for p in found],
-            "entities": self.co.helpers.made(HOUSE_DEVICE),
+            "entities": [m for m in self.co.helpers.made(HOUSE_DEVICE) if m["key"] in {s.key for s in self.specs()}],
         }
 
 

@@ -271,7 +271,9 @@ async def test_made_lists_every_helper(hass, hass_ws_client, hass_admin_user, rw
     ws = await ws_now(hass, hass_ws_client, hass_admin_user)
     r = await ask(ws, {"type": "roomwise/made"})
     assert r["result"] == [{"name": "Hall counter count", "by": "Hall counter", "id": COUNT, "state": "0",
-                            "sub": "sensor · Hall", "automation_id": "hall_counter"}]
+                            "sub": "sensor · Hall", "automation_id": "hall_counter"},
+                           {"name": "Roomwise problems", "by": "Roomwise", "id": "binary_sensor.roomwise_problems",
+                            "state": "off", "sub": "binary sensor · House", "automation_id": None}]  # 0.2: the health sensor
     detail = await ask(ws, {"type": "roomwise/automation/get", "automation_id": "hall_counter"})
     assert detail["result"]["made_for_ha"] == [{"key": "count", "name": "Hall counter count", "id": COUNT,
                                                 "state": "0", "sub": "sensor", "optional": False, "enabled": True}]

@@ -1,5 +1,6 @@
 """Binary sensors Roomwise makes: automations' helpers (`makes:` with `domain: binary_sensor`) and
-the house's. Each shows what its block works out (`HelperHub.value`); see `helpers.py`.
+the house's (the electricity tariff's night tariff, the health sensor `roomwise_problems`). Each shows what
+its block works out (`HelperHub.value`); see `helpers.py`.
 """
 
 from __future__ import annotations

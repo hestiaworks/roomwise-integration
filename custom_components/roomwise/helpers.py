@@ -8,7 +8,7 @@ first on the page). An automation switched off leaves its helpers unavailable; d
 first, `moving.async_delete`) removes them from the entity registry, as does a MAKES row gone from
 its recipe or an optional helper switched off.
 
-House-level helpers (the electricity tariff's) are given by providers (`add_provider`): each says
+House-level helpers (the electricity tariff's, the health sensor) are given by providers (`add_provider`): each says
 which specs it has now and what they show; they sit under the device "Roomwise".
 
 The sensor and binary_sensor platforms hand the hub their `async_add_entities` (`attach`); the hub
@@ -62,7 +62,7 @@ class HelperHub:
         self.co = coordinator
         self._adders: dict[str, AddEntitiesCallback] = {}
         self._entities: dict[tuple[str, str], HelperEntity] = {}
-        self._providers: dict[str, Provider] = {}
+        self._providers: dict[str, list[Provider]] = {}  # several may share the house device
         self._unsub: Callable[[], None] | None = None
         self._unsure: set[str] = set()  # automations whose rows couldn't be built at the last look
         self._sig: tuple | None = None  # what `sync` last made the registries match
@@ -70,7 +70,14 @@ class HelperHub:
     # ---- what there should be -----------------------------------------------------------
 
     def add_provider(self, automation_id: str, provider: Provider) -> None:
-        self._providers[automation_id] = provider
+        self._providers.setdefault(automation_id, []).append(provider)
+
+    def _provider(self, automation_id: str, key: str | None) -> Provider | None:
+        """The provider (of the house device's, say) that has this helper."""
+        for p in self._providers.get(automation_id, ()):
+            if key is None or any(spec.key == key for spec in p.specs()):
+                return p
+        return None
 
     def zones(self) -> list[str]:
         """The electricity tariff's zones by name (helpers made per zone: `each: zone`)."""
@@ -88,9 +95,10 @@ class HelperHub:
                 continue
             for spec in specs_of(a, rows, self.zones()):
                 out[(a.id, spec.key)] = spec
-        for aid, provider in self._providers.items():
-            for spec in provider.specs():
-                out[(aid, spec.key)] = spec
+        for aid, providers in self._providers.items():
+            for provider in providers:
+                for spec in provider.specs():
+                    out[(aid, spec.key)] = spec
         return out
 
     def _settled(self, automation_id: str) -> bool:
@@ -106,8 +114,9 @@ class HelperHub:
 
     def value(self, automation_id: str, key: str) -> HelperValue | None:
         """What a helper shows now; None: nothing (the entity is unavailable)."""
-        if (provider := self._providers.get(automation_id)) is not None:
-            return provider.value(key)
+        if automation_id in self._providers:
+            provider = self._provider(automation_id, key)
+            return provider.value(key) if provider is not None else None
         a = self.co.config.automations.get(automation_id)
         if a is None:
             return None
@@ -119,9 +128,10 @@ class HelperHub:
             _LOGGER.debug("Roomwise: %s can't say what its helper %s shows", a.name, key, exc_info=True)
             return None
 
-    def available(self, automation_id: str) -> bool:
-        if (provider := self._providers.get(automation_id)) is not None:
-            return provider.available()
+    def available(self, automation_id: str, key: str | None = None) -> bool:
+        if automation_id in self._providers:
+            provider = self._provider(automation_id, key)
+            return provider is not None and provider.available()
         a = self.co.config.automations.get(automation_id)
         return a is not None and a.enabled
 
@@ -282,7 +292,7 @@ class HelperEntity(Entity):
 
     @property
     def available(self) -> bool:
-        if not self._hub.available(self.spec.automation_id):
+        if not self._hub.available(self.spec.automation_id, self.spec.key):
             return False
         v = self._value()
         return v is not None and v.available

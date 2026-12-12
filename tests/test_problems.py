@@ -199,3 +199,9 @@ def test_silent_after_is_a_house_setting():
     assert run_([BATH_FAN], quiet) == []
     (p,) = run_([replace(BATH_FAN, overrides={"silent_min": 30})], quiet)
     assert p.title == "Bathroom Temp Sensor silent for 40 min"
+
+
+def test_pause_all_is_an_info_line_last():
+    found = run_([HALLWAY], {**HEALTHY, MOTION: on(reported=NOW - m(25))}, paused=True)
+    assert [(p.key, p.severity, p.title) for p in found][-1] == ("paused", "info", "Roomwise is paused")
+    assert found[0].severity == "warning"

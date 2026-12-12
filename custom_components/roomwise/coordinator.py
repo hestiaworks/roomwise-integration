@@ -87,6 +87,7 @@ from .gentle import mover
 from .gentle.room_moves import RoomMoves
 from .gone import DOMAINS as GONE_DOMAINS
 from .electricity import Electricity
+from .health import Health
 from .helpers import HelperHub
 from .holds import HoldBook
 from .importer import Imported
@@ -251,6 +252,7 @@ class RoomwiseCoordinator:
         self.book = RecipeBook(hass, config)  # My recipes (loaded by the entry's setup, before any import)
         self.helpers = HelperHub(hass, self)  # the entities automations make (sensor/binary_sensor platforms)
         self.electricity = Electricity(hass, self)  # the electricity tariff (a house setting)
+        self.health = Health(self)  # binary_sensor.roomwise_problems
         self._recipes_unsub: Callable[[], None] | None = None
 
     @property
@@ -364,6 +366,7 @@ class RoomwiseCoordinator:
         self._arm_period()
         self._old_unsub = moving.watch_old(self.hass, self)
         await self.electricity.async_start()
+        self.health.start()
         self._cover_unsub = mover.watch_commands(self.hass, self._cover_command)
         # Everything that came due while Home Assistant was down fires first, late, in one
         # due order across automations; no timer is armed until it is done, or an overdue
@@ -406,6 +409,7 @@ class RoomwiseCoordinator:
                 setattr(self, name, None)
         self._watching, self._timer_at, self._time_at, self._gone_at = frozenset(), None, None, None
         self.electricity.stop()
+        self.health.stop()
 
     async def _on_ha_start(self, _event: Event) -> None:
         self._ha_start_unsub = None  # a once-listener is gone once it has run
