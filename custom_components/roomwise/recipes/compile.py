@@ -273,15 +273,21 @@ _TEXT_FILTERS = {"slug": lambda v: re.sub(r"[^a-z0-9]+", "_", v.lower()).strip("
 _MAKES_KEYS = ("device_class", "unit", "state_class")
 
 
-def _fill(text: Any, vals: Values) -> Any:
+def _fill(text: Any, vals: Values, keep: tuple[str, ...] = ()) -> Any:
     """"sensor.{name|slug}_count" with the values: `{name}` (and `{automation_name}`) is the
-    automation's name unless an input has that key; `|slug` and `|lower` shape the text."""
+    automation's name unless an input has that key, and so is an input left empty (an id never
+    reads "sensor._cycle"); `|slug` and `|lower` shape the text. Holes named in `keep` stay as
+    written (`{zone}` of a helper made per tariff zone: `helper_specs` fills it)."""
     if not isinstance(text, str) or vals.template:
         return text
 
     def one(m: re.Match) -> str:
         key, filters = m.group(1), [f for f in m.group(2).split("|") if f]
+        if key in keep and key not in vals.inputs:
+            return m.group(0)
         v = vals.name if key in ("name", *RESERVED) and key not in vals.inputs else vals.get(key)
+        if v is None or v == "":
+            v = vals.name
         out = "" if v is None else str(v)
         for f in filters:
             out = _TEXT_FILTERS.get(f, lambda x: x)(out)
@@ -302,11 +308,14 @@ def makes_rows(r: RecipeFile, vals: Values) -> list[Row]:
             optional = True
         else:
             optional, enabled = bool(optional), True
+        keep = (str(spec["each"]),) if spec.get("each") else ()
         settings: dict[str, Any] = {
             "key": str(key), "block": spec.get("block"), "value": spec.get("value", key),
-            "domain": spec.get("domain", "sensor"), "name": _fill(spec.get("name", key), vals),
-            "id": _fill(spec.get("id"), vals), "optional": optional, "enabled": enabled,
+            "domain": spec.get("domain", "sensor"), "name": _fill(spec.get("name", key), vals, keep),
+            "id": _fill(spec.get("id"), vals, keep), "optional": optional, "enabled": enabled,
         }
+        if keep:
+            settings["each"] = keep[0]
         settings.update({k: spec[k] for k in _MAKES_KEYS if spec.get(k) is not None})
         if spec.get("options"):
             settings["options"] = [str(o) for o in spec["options"]]
@@ -493,15 +502,16 @@ def steps_of(rows) -> list[dict]:
 
 
 def makes_of(rows) -> dict[str, dict]:
-    """The MAKES rows as a file's `makes:` (with every value written in)."""
+    """The MAKES rows as a file's `makes:` (with every value written in). An optional helper switched
+    off is left out: written in, its `$key` would be gone and it would be made."""
     out: dict[str, dict] = {}
     for r in rows:
-        if r.kind != "makes":
+        if r.kind != "makes" or r.settings.get("enabled") is False:
             continue
         s = dict(r.settings)
         spec = {k: s[k] for k in ("block", "value", "domain", "name", "id") if s.get(k) is not None}
         if s.get("optional"):
             spec["optional"] = True
-        spec.update({k: s[k] for k in (*_MAKES_KEYS, "options") if s.get(k)})
+        spec.update({k: s[k] for k in (*_MAKES_KEYS, "options", "each") if s.get(k)})
         out[s.get("key") or r.id.removeprefix(MAKES_PREFIX)] = spec
     return out

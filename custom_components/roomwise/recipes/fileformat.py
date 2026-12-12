@@ -49,7 +49,9 @@ TRIGGER_KEYS = ("to", "from", "for", "within", "distance", "by_hand", "by", "abo
 CONDITION_KINDS = ("period", "state", "numeric", "trigger")
 CONDITION_KEYS = ("is", "above", "below")
 WORDS_KEYS = ("does", "line", "tile", "outcomes")
-MAKES_KEYS = ("block", "value", "domain", "name", "id", "optional", "device_class", "unit", "state_class", "options")
+MAKES_KEYS = ("block", "value", "domain", "name", "id", "optional", "device_class", "unit", "state_class", "options",
+              "each")
+MAKES_EACH = ("zone",)  # `each: zone`: one helper per electricity tariff zone (`{zone}` in its name and id)
 MAKES_DOMAINS = ("sensor", "binary_sensor")
 _DOLLAR = re.compile(r"\$([A-Za-z_]\w*)((?:\|[^|$\s]+)*)")
 RESERVED = ("automation_name",)  # `$automation_name`: the automation's own name (None when it has none)
@@ -447,6 +449,8 @@ class _Check:
             if str(spec.get("block")) not in blocks_:
                 sug = _close(str(spec.get("block")), blocks_)
                 self.add((*path, "block"), f"block: names the block step that fills it.{_mean(sug)}", sug)
+            if spec.get("each") is not None and spec.get("each") not in MAKES_EACH:
+                self.add((*path, "each"), "each: is zone (one helper per electricity tariff zone).")
             domain = spec.get("domain", "sensor")
             if domain not in MAKES_DOMAINS:
                 self.add((*path, "domain"), "domain: is sensor or binary_sensor.")

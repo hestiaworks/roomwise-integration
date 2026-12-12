@@ -593,6 +593,49 @@ class RoomwiseCoordinator:
             await self.config.async_save()
         return found
 
+    async def async_import_appliance_cycles(self) -> tuple[list[Imported], dict[str, dict]]:
+        """The `appliance_cycle` module's entries (read only: they are left as they are), only with
+        `imports_on`. An entry is imported once (`ConfigStore.appliance_entries`: entry id → the
+        automation it went to): into the Appliance automation already reading its sensor (its form
+        values and the entry added to what it replaces; one switched on keeps reading the old sensor
+        until a switch-on takes it over), else as a new one, switched off. Returns what was made and
+        what was merged."""
+        if not self.imports_on:
+            return [], {}
+        try:
+            reg = er.async_get(self.hass)
+            done = set(self.config.appliance_entries) | {
+                r.id for a in self.config.automations.values() for r in a.replaces if r.kind == importer.APPLIANCE_CYCLE}
+            entries = [{"entry_id": e.entry_id, "title": e.title, "options": dict(e.options)}
+                       for e in self.hass.config_entries.async_entries(importer.APPLIANCE_CYCLE)
+                       if e.entry_id not in done]
+            sensor_of = {e["entry_id"]: x.entity_id for e in entries for x in er.async_entries_for_config_entry(reg, e["entry_id"])
+                         if x.domain == "sensor" and x.platform == importer.APPLIANCE_CYCLE}
+            found, updates = importer.appliance_cycle_imports(entries, self.config.automations, sensor_of, self._area_of)
+        except Exception:  # noqa: BLE001 - an entry Roomwise can't read must never stop Roomwise
+            _LOGGER.exception("Could not read the appliance_cycle entries; nothing imported")
+            return [], {}
+        for aid, change in updates.items():
+            a = self.config.automations[aid]
+            self.config.automations[aid] = replace(a, recipe=replace(a.recipe, form=change["form"]),
+                                                   replaces=tuple(change["replaces"]))
+            for r in change["replaces"]:
+                if r.kind == importer.APPLIANCE_CYCLE:
+                    self.config.appliance_entries.setdefault(r.id, aid)
+            _LOGGER.info("Appliance Cycle settings copied into %s", a.name)
+        for imp in found:
+            a = imp.automation
+            aid, n = a.id, 2
+            while aid in self.config.automations:
+                aid, n = f"{a.id}_{n}", n + 1
+            self.config.automations[aid] = replace(a, id=aid)
+            self.config.appliance_entries[imp.ha_id] = aid
+            _LOGGER.info("Imported %s as %s (switched off)", imp.alias, aid)
+        if found or updates:
+            await self.config.async_save()
+            self._notify()
+        return found, updates
+
     async def async_import_again(self, a: Automation) -> list[str]:
         """The old automations (and gentle_cover rooms) a deleted automation replaced, imported
         again at once, switched off. Returns the new automations' ids: none when the owner chose
@@ -606,6 +649,10 @@ class RoomwiseCoordinator:
         before = set(self.config.automations)
         await self.async_import_old()
         await self.async_import_gentle()
+        for r in a.replaces:
+            if r.kind == importer.APPLIANCE_CYCLE:
+                self.config.appliance_entries.pop(r.id, None)
+        await self.async_import_appliance_cycles()
         await self.config.async_save()
         self._notify()
         return sorted(set(self.config.automations) - before)

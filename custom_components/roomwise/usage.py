@@ -51,7 +51,7 @@ def _roomwise(co, entity_id: str) -> list[str]:
     out: list[str] = []
     for a in co.config.automations.values():
         rows = co.rows_of(a)
-        own = {f"{s.domain}.{s.object_id}" for s in specs_of(a, rows)}
+        own = {f"{s.domain}.{s.object_id}" for s in specs_of(a, rows, [z.name for z in co.config.tariff.zones])}
         if entity_id in own or any(t == entity_id for t in _helper_ids(co, a)):
             continue  # the automation that makes it
         text = json.dumps([row_to_dict(r) for r in rows if r.kind != "makes"], default=str)

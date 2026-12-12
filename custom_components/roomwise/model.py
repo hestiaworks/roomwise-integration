@@ -336,14 +336,16 @@ def _all_rows(rows):
 
 
 def _watching_block(r: Row) -> bool:
-    """A block row that watches something can come first: an automation may only make a helper."""
+    """A block row that watches something can come first: an automation may only make a helper. So
+    can a block that starts things itself (`starts_itself`: the appliance cycle), even before its
+    sensors are picked — an empty form then asks for them, not for a WHEN."""
     if r.kind != "block":
         return False
     from . import blocks  # the blocks import this module: looked up at call time
 
     block = blocks.REGISTRY.get(r.block or "")
     try:
-        return block is not None and bool(block.watches(r.settings))
+        return block is not None and (bool(getattr(block, "starts_itself", False)) or bool(block.watches(r.settings)))
     except Exception:  # noqa: BLE001 - a block that can't say is not watching
         return False
 

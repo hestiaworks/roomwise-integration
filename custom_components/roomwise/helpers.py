@@ -72,6 +72,10 @@ class HelperHub:
     def add_provider(self, automation_id: str, provider: Provider) -> None:
         self._providers[automation_id] = provider
 
+    def zones(self) -> list[str]:
+        """The electricity tariff's zones by name (helpers made per zone: `each: zone`)."""
+        return [z.name for z in self.co.config.tariff.zones]
+
     def specs(self) -> dict[tuple[str, str], HelperSpec]:
         """Every helper there should be now, switched-off optional ones included."""
         out: dict[tuple[str, str], HelperSpec] = {}
@@ -82,7 +86,7 @@ class HelperHub:
             except Exception:  # noqa: BLE001 - one that can't be built keeps what it had
                 self._unsure.add(a.id)
                 continue
-            for spec in specs_of(a, rows):
+            for spec in specs_of(a, rows, self.zones()):
                 out[(a.id, spec.key)] = spec
         for aid, provider in self._providers.items():
             for spec in provider.specs():

@@ -306,8 +306,8 @@ def switch_line(value: Any, form: Mapping, names: Mapping[str, str]) -> str:
 
 def appliance(value: Any, form: Mapping, names: Mapping[str, str]) -> str | None:
     """The appliance (its cycle sensor the value): its name, else its sensor's, else "The
-    appliance"; nothing while neither is set."""
-    if not (form.get("appliance_name") or value):
+    appliance"; nothing while none of them nor its plug's power is set."""
+    if not (form.get("appliance_name") or value or form.get("power")):
         return None
     return form.get("appliance_name") or names.get(value or "") or "The appliance"
 

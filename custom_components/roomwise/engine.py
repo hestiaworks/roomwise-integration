@@ -13,7 +13,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from . import blocks, timed
 from .blocks import basic
@@ -185,15 +185,17 @@ class _Walk:
             chain=(cause, Link("cond no", name, "no")), key=False,
         ))
 
-    def rows(self, rows, period: str, cause: Link, why: str, fired: Trigger | None) -> bool:
-        """IF and THEN rows of a branch, in order; a failing IF stops the rest (False)."""
+    def rows(self, rows, period: str, cause: Link, why: str, fired: Trigger | None,
+             data: Mapping[str, Any] | None = None) -> bool:
+        """IF and THEN rows of a branch, in order; a failing IF stops the rest (False). `data`: the
+        outcome's, filling `{key}` in the THEN rows' text params (an appliance notice's message)."""
         for r in rows:
             if r.kind == "if" and r.condition is not None:
                 if not _holds(r.condition, self.ctx, period, fired):
                     self.refused(r.condition, cause)
                     return False
             elif r.kind == "then" and r.action is not None:
-                self.act(r.action, why, period, holds=_row_holds(r))
+                self.act(_with_data(r.action, data), why, period, holds=_row_holds(r))
         return True
 
     def said(self, row: Row, outcome: str, period: str, cause: Link) -> None:
@@ -224,8 +226,25 @@ class _Walk:
         for out in res.outcomes:
             period = out.data.get("period", self.ctx.period)
             cause = Link("blk", _words(row.block or row.id).capitalize(), _words(out.name))
-            if self.rows(row.branches.get(out.name, ()), period, cause, cause.name, fired):
+            if self.rows(row.branches.get(out.name, ()), period, cause, cause.name, fired, out.data):
                 self.said(row, out.name, period, cause)
+
+
+_HOLE = re.compile(r"\{([A-Za-z_]\w*)\}")
+
+
+def _with_data(action: Action, data: Mapping[str, Any] | None) -> Action:
+    """`{key}` in the action's text params, for a key the block's outcome gave (never `period`);
+    any other brace stays as written."""
+    words = {k: v for k, v in (data or {}).items() if k != "period"}
+    if not words or not action.params:
+        return action
+
+    def fill(v: Any) -> Any:
+        if not isinstance(v, str):
+            return v
+        return _HOLE.sub(lambda m: str(words[m.group(1)]) if m.group(1) in words else m.group(0), v)
+    return replace(action, params={k: fill(v) for k, v in action.params.items()})
 
 
 def _row_holds(r: Row) -> bool:
@@ -465,9 +484,15 @@ def helper_values(a: Automation, rows: tuple[Row, ...], run: RunState, ctx: Ctx)
             continue
         if row.id not in published:
             published[row.id] = helpers(row.settings, run.memory.get(row.id, {}), ctx) or {}
-        value = published[row.id].get(str(r.settings.get("value") or r.settings.get("key")))
+        key, name = str(r.settings.get("key") or r.id), str(r.settings.get("value") or r.settings.get("key"))
+        if r.settings.get("each"):  # one helper per zone: "<value>_<zone>" published, "<key>_<zone>" shown
+            for k, value in published[row.id].items():
+                if k.startswith(f"{name}_"):
+                    out[f"{key}_{k.removeprefix(name + '_')}"] = value
+            continue
+        value = published[row.id].get(name)
         if value is not None:
-            out[str(r.settings.get("key") or r.id)] = value
+            out[key] = value
     return out
 
 

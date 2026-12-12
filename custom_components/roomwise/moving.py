@@ -5,13 +5,21 @@ once each old one is seen off does the Roomwise one go on; anything failing leav
 Switching it off lets go of its lights (turning nothing off) and, if asked, turns the old
 ones back on. An old one turned on again while its replacement is on pauses the replacement.
 
-Each `Replaced.kind` is one entry in `KINDS`: an HA automation (on / off), or a room of the
-`gentle_cover` module (its config entry enabled / disabled; Roomwise never removes it).
+Each `Replaced.kind` is one entry in `KINDS`: an HA automation (on / off), a room of the
+`gentle_cover` module, or an entry of the `appliance_cycle` module (each a config entry enabled /
+disabled; Roomwise never removes either module).
 
 A room moved over keeps its entity id: once its entry is disabled, the old gentle cover's entity
 id goes to Roomwise's gentle cover (the old one is parked at `<id>_gentle_cover`), so panels,
 HomeKit and scenes still call the same cover. Turning the room back on — a rollback, switching
 off with the old one on again, or a pause — gives the ids back first.
+
+An Appliance Cycle entry moved over likewise gives its cycle sensor's entity id to the Appliance
+automation's own cycle sensor (key `cycle`; the old one parked at `<id>_appliance_cycle`): the
+entry's last state and attributes seed the cycle detector, so a cycle running now carries on, and
+the automation detects its own cycle from then on (`own_cycle`). Giving the id back turns
+`own_cycle` off again: it reads the entry's sensor. Until it detects its own cycle, an automation
+only reads the entry's sensor, so the entry being on is no reason to pause it.
 
 With several old ones, switching on is all or nothing: if one can't be turned off, those already
 turned off are turned back on, and all are checked again right before Roomwise goes on.
@@ -21,7 +29,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from homeassistant.components import persistent_notification
@@ -42,8 +50,9 @@ from .activity import Entry, old_back_on
 from .blocks.base import Link
 from .const import DOMAIN
 from .gentle.mover import cover_unique_id
+from .helper_specs import unique_id as helper_unique_id
 from .model import Automation, Replaced
-from .blocks import recovery
+from .blocks import appliance, recovery
 from . import takeover
 
 if TYPE_CHECKING:
@@ -140,10 +149,122 @@ async def _give_back_ids(hass: HomeAssistant, coordinator: RoomwiseCoordinator, 
 
 
 GENTLE_COVER = "gentle_cover"
+APPLIANCE_CYCLE = "appliance_cycle"
+CYCLE = "cycle"  # the cycle sensor's key in `ConfigStore.taken_ids[automation_id]` (its `makes:` key too)
+APPLIANCE_ROW = "appliance.cycle"  # the Appliance recipe's block row: the detector's memory is seeded there
+
+
+def _cycle_sensor(hass: HomeAssistant, entry_id: str) -> str | None:
+    """An Appliance Cycle entry's sensor, where it is now (at its id, or parked)."""
+    reg = er.async_get(hass)
+    return next((e.entity_id for e in er.async_entries_for_config_entry(reg, entry_id)
+                 if e.domain == "sensor" and e.platform == APPLIANCE_CYCLE), None)
+
+
+async def _set_own_cycle(coordinator: RoomwiseCoordinator, automation_id: str, on: bool) -> None:
+    """The automation's form says whether it detects its own cycle (a save that keeps its switch)."""
+    a = coordinator.config.automations.get(automation_id)
+    if a is None or a.recipe is None or bool(a.recipe.form.get("own_cycle")) == on:
+        return
+    form = {**dict(a.recipe.form), "own_cycle": on}
+    await coordinator.async_put_automation(replace(a, recipe=replace(a.recipe, form=form)), keep_switch=True)
+
+
+async def _appliance_turn(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Automation,
+                          r: Replaced, on: bool) -> None:
+    """Off: the entry's cycle read, the entry disabled, the detector seeded with that cycle, `own_cycle`
+    on and the sensor's entity id taken over. On: the id given back, `own_cycle` off, the entry
+    enabled. A takeover that fails part way leaves it as it was: id given back, `own_cycle` off,
+    entry enabled, the error raised."""
+    if on:
+        await _give_back_cycle(hass, coordinator, a)
+        if hass.config_entries.async_get_entry(r.id) is not None:
+            await hass.config_entries.async_set_disabled_by(r.id, None)
+        return
+    if hass.config_entries.async_get_entry(r.id) is None:
+        return
+    old = _cycle_sensor(hass, r.id)
+    state = hass.states.get(old) if old else None
+    form = a.recipe.form if a.recipe is not None else {}
+    energy = hass.states.get(form.get("energy") or "") if form.get("energy") else None
+    try:
+        energy_now = float(energy.state) if energy is not None else None
+    except ValueError:
+        energy_now = None
+    seed = appliance.seed(state.state if state is not None else None,
+                          dict(state.attributes) if state is not None else {}, energy_now)
+    await hass.config_entries.async_set_disabled_by(r.id, ConfigEntryDisabler.USER)
+    try:
+        await coordinator.async_seed_memory(a.id, APPLIANCE_ROW, {"cycle": seed})
+        await _set_own_cycle(coordinator, a.id, True)
+        if old is not None:
+            await _take_cycle(hass, coordinator, a, old)
+    except Exception:
+        await _give_back_cycle(hass, coordinator, a)
+        try:
+            await hass.config_entries.async_set_disabled_by(r.id, None)
+        except Exception:  # noqa: BLE001 - the takeover's failure is the one raised
+            _LOGGER.exception("%s: could not enable ‘%s’ again", a.name, r.name)
+        raise
+
+
+async def _take_cycle(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Automation, old_now: str) -> None:
+    """Roomwise's cycle sensor takes the entry's sensor's entity id (key `cycle`). Its registry entry is
+    made first if the helper isn't there yet (it gets its own id, then takes the old one)."""
+    rec = coordinator.config.taken_ids.get(a.id, {}).get(CYCLE)
+    old_id = rec["old"] if rec is not None else old_now
+    uid = helper_unique_id(a.id, CYCLE)
+    er.async_get(hass).async_get_or_create("sensor", DOMAIN, uid, suggested_object_id=old_id.split(".", 1)[1],
+                                           config_entry=coordinator.entry)
+    await takeover.async_take(hass, coordinator, a.id, CYCLE, "sensor", uid, old_id)
+    _LOGGER.info("%s: its cycle sensor took %s", a.name, old_id)
+
+
+async def _give_back_cycle(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Automation) -> None:
+    await takeover.async_give_back(hass, coordinator, a.id, CYCLE)
+    await _set_own_cycle(coordinator, a.id, False)
+
+
+def _acts(a: Automation, r: Replaced) -> bool:
+    """Whether the automation does what this old one does (an Appliance automation that only reads
+    the entry's sensor doesn't: the two never both act)."""
+    if r.kind == APPLIANCE_CYCLE:
+        return a.recipe is not None and appliance.own_cycle(a.recipe.form)
+    return True
+
+
+def cycle_id(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Automation) -> str | None:
+    """The entity id of the Appliance Cycle sensor this automation takes (or took) over."""
+    rec = coordinator.config.taken_ids.get(a.id, {}).get(CYCLE)
+    if rec is not None:
+        return rec["old"]
+    r = next((r for r in a.replaces if r.kind == APPLIANCE_CYCLE), None)
+    return _cycle_sensor(hass, r.id) if r is not None else None
+
+
+def switch_on_words(a: Automation, cycle_id: str | None) -> dict[str, str] | None:
+    """The switch-on question and foot line of an automation replacing an Appliance Cycle entry (the
+    canvas's words); None for any other."""
+    entries = [r for r in a.replaces if r.kind == APPLIANCE_CYCLE]
+    if not entries:
+        return None
+    titles = [r.name.removeprefix("Appliance Cycle · ") for r in entries]
+    named = " and ".join(f"“{t}”" for t in titles)
+    takes = f" and Roomwise takes over {cycle_id}" if cycle_id else ""
+    question = (f"Switch on {a.name}? This turns off the Appliance Cycle entr{'y' if len(entries) == 1 else 'ies'} "
+                f"{named}{takes}. Same entity id, so its history, dashboards and other automations carry on. "
+                "The cycle running now is picked up where it is.")
+    parts = [f"the Appliance Cycle entr{'y' if len(entries) == 1 else 'ies'} {named}"]
+    olds = [r.name for r in a.replaces if r.kind == "automation"]
+    if olds:
+        parts.append(f"the old automation{'s' if len(olds) > 1 else ''} " + " and ".join(f"“{n}”" for n in olds))
+    return {"question": question, "foot": "Replaces " + " and ".join(parts)}
+
 
 KINDS: dict[str, _Kind] = {
     "automation": _Kind(_automation_is_on, _automation_turn),
     GENTLE_COVER: _Kind(_entry_is_on, _entry_turn),
+    APPLIANCE_CYCLE: _Kind(_entry_is_on, _appliance_turn),
 }
 
 
@@ -292,7 +413,7 @@ async def _delete(hass: HomeAssistant, coordinator: RoomwiseCoordinator, automat
 def _replacing(coordinator: RoomwiseCoordinator, kind: str, old_id: str) -> list[tuple[Automation, Replaced]]:
     """Enabled automations that replace this old one."""
     return [(a, r) for a in coordinator.config.automations.values() if a.enabled
-            for r in a.replaces if (r.kind, r.id) == (kind, old_id)]
+            for r in a.replaces if (r.kind, r.id) == (kind, old_id) and _acts(a, r)]
 
 
 async def _pause(coordinator: RoomwiseCoordinator, a: Automation, r: Replaced) -> None:
@@ -302,6 +423,8 @@ async def _pause(coordinator: RoomwiseCoordinator, a: Automation, r: Replaced) -
     await coordinator.async_switch_off(a.id, paused_reason=OLD_ON)
     if r.kind == GENTLE_COVER:  # the room is back: its gentle cover gets its entity id again
         await _give_back_ids(coordinator.hass, coordinator, a, r)
+    if r.kind == APPLIANCE_CYCLE:  # the entry is back: its sensor gets its entity id, Roomwise reads it again
+        await _give_back_cycle(coordinator.hass, coordinator, a)
     what, why, sentence = old_back_on(r.name, a.name)
     _LOGGER.warning("%s", sentence)
     coordinator.history.add(Entry(
@@ -318,9 +441,12 @@ async def async_check_old(hass: HomeAssistant, coordinator: RoomwiseCoordinator)
             continue
         for r in a.replaces:
             kind = KINDS.get(r.kind)
-            if kind is not None and kind.is_on(hass, r):
+            if kind is not None and _acts(a, r) and kind.is_on(hass, r):
                 await _pause(coordinator, a, r)
                 break
+
+
+_ENTRY_KEYS = {GENTLE_COVER: COVER, APPLIANCE_CYCLE: CYCLE}  # an old config entry's kind → its taken id's key
 
 
 def watch_old(hass: HomeAssistant, coordinator: RoomwiseCoordinator) -> Callable[[], None]:
@@ -343,17 +469,19 @@ def watch_old(hass: HomeAssistant, coordinator: RoomwiseCoordinator) -> Callable
     def _entry_changed(change: ConfigEntryChange, entry: ConfigEntry) -> None:
         # any change of an enabled room (its reload after enabling sends several) while its
         # replacement is on: the two would both move the curtains
-        if entry.domain != GENTLE_COVER or entry.disabled_by is not None or change is ConfigEntryChange.REMOVED:
+        if entry.domain not in _ENTRY_KEYS or entry.disabled_by is not None or change is ConfigEntryChange.REMOVED:
             return
-        for a, r in _replacing(coordinator, GENTLE_COVER, entry.entry_id):
+        for a, r in _replacing(coordinator, entry.domain, entry.entry_id):
             hass.async_create_task(_pause(coordinator, a, r))
-        # a room enabled by hand after Roomwise's one was switched off: its ids go back too
+        # a room (or appliance) enabled by hand after Roomwise's one was switched off: its ids go back too
+        key = _ENTRY_KEYS[entry.domain]
         for a in list(coordinator.config.automations.values()):
-            if a.enabled or COVER not in coordinator.config.taken_ids.get(a.id, {}):
+            if a.enabled or key not in coordinator.config.taken_ids.get(a.id, {}):
                 continue
             for r in a.replaces:
-                if (r.kind, r.id) == (GENTLE_COVER, entry.entry_id):
-                    hass.async_create_task(_give_back_ids(hass, coordinator, a, r))
+                if (r.kind, r.id) == (entry.domain, entry.entry_id):
+                    give_back = _give_back_ids(hass, coordinator, a, r) if key == COVER else _give_back_cycle(hass, coordinator, a)
+                    hass.async_create_task(give_back)
 
     unsubs = (hass.bus.async_listen(EVENT_STATE_CHANGED, _changed, event_filter=_is_automation),
               async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, _entry_changed))

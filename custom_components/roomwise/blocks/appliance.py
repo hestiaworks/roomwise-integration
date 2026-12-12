@@ -180,6 +180,7 @@ def seed(state: str | None, attrs: Mapping, energy_now: float | None) -> dict[st
 class Appliance:
     kind = "appliance_cycle"
     outcomes: tuple[str, ...] = ("started", "finished")
+    starts_itself = True  # watches its own sensors: its row may come first, with no WHEN above it
 
     def watches(self, settings: Mapping) -> frozenset[str]:
         if own_cycle(settings):

@@ -14,7 +14,7 @@ from custom_components.roomwise.house import HouseSettings
 from custom_components.roomwise.model import Row, Trigger, row_to_dict
 from custom_components.roomwise.recipe_book import copy_text
 from custom_components.roomwise.recipes import LIBRARY, RECIPES, new_from_recipe, rows_of
-from custom_components.roomwise.recipes.compile import build_rows, steps_of
+from custom_components.roomwise.recipes.compile import build_rows, makes_of, steps_of
 from custom_components.roomwise.recipes.fileformat import parse
 
 from .blocktest import T0
@@ -197,9 +197,11 @@ def test_steps_of_builds_the_same_rows_for_every_library_recipe():
     for rid, rec in GOLDEN.items():
         for case in rec["cases"]:
             rows = RECIPES[rid].build(case["form"], HOUSE)
-            r = replace(LIBRARY[rid], inputs=(), steps=tuple(steps_of(rows)), words={})
+            # the helpers as built too (`makes_of`): a file written from rows has its values filled in
+            r = replace(LIBRARY[rid], inputs=(), steps=tuple(steps_of(rows)), makes=makes_of(rows), words={})
             again = build_rows(r, {}, HOUSE)
-            assert [row_to_dict(x) for x in again] == [row_to_dict(x) for x in rows], (rid, case["form"])
+            made = [x for x in rows if not (x.kind == "makes" and x.settings.get("enabled") is False)]
+            assert [row_to_dict(x) for x in again] == [row_to_dict(x) for x in made], (rid, case["form"])
 
 
 # --- updates ---------------------------------------------------------------------------------

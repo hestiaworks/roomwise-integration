@@ -47,6 +47,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # at every start, if the owner asked for copies when adding Roomwise: new ones, switched off
         await coordinator.async_import_old()
         await coordinator.async_import_gentle()  # the gentle_cover rooms are read either way
+        await coordinator.async_import_appliance_cycles()
         await coordinator.async_start()
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         # an entity-id takeover (or give-back) a restart cut short is finished, its entities now made

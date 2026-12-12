@@ -164,3 +164,5 @@ class Block(Protocol):
     # kind the engine doesn't match itself (`rise`, `level`) fires on this state change.
     # Optional: `helpers(settings, memory, ctx) -> Mapping[str, HelperValue]` — what the block
     # publishes; a recipe's `makes:` turns one of these keys into an entity in Home Assistant.
+    # Optional: `starts_itself = True` — the block watches its own sensors, so its row may be the
+    # first one (no WHEN above it) even while those sensors are still to be picked.

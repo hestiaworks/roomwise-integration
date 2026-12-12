@@ -760,3 +760,57 @@ def gentle_cover_imports(entries: list[Mapping], area_of: Callable[[str, list[st
         a = replace(_unique(a, taken), enabled=False, replaces=(Replaced(GENTLE_COVER, entry_id, alias),))
         out.append(Imported(entry_id, "", alias, a))
     return out
+
+
+# --- Appliance, from the Appliance Cycle module's entries ------------------------------------
+
+APPLIANCE_CYCLE = "appliance_cycle"
+_APPLIANCE_CYCLE_KEYS = {"power_sensor": "power", "energy_sensor": "energy", "price_sensor": "price",
+                         "start_power": "start_w", "start_duration": "start_min", "idle_power": "idle_w",
+                         "finish_duration": "finish_min", "finished_timeout": "finished_min",
+                         "rearm_lockout": "lockout_min"}
+
+
+def appliance_cycle_form(title: str, options: Mapping) -> dict:
+    """An Appliance Cycle entry's options as the Appliance form: its plug and its cycle's settings,
+    named after the entry. `own_cycle` off: it reads the entry's sensor until switching on takes it over."""
+    form: dict[str, Any] = {new: options[old] for old, new in _APPLIANCE_CYCLE_KEYS.items() if options.get(old) is not None}
+    form["appliance_name"] = str(title)
+    form["own_cycle"] = False
+    return form
+
+
+def appliance_cycle_replaced(entry_id: str, title: str) -> Replaced:
+    return Replaced(APPLIANCE_CYCLE, entry_id, f"Appliance Cycle · {title}")
+
+
+def appliance_cycle_imports(entries: list[Mapping], automations: Mapping[str, Automation],
+                            sensor_of: Mapping[str, str],
+                            area_of: Callable[[list[str]], str | None]) -> tuple[list[Imported], dict[str, dict]]:
+    """Each Appliance Cycle entry (`{entry_id, title, options}`; `sensor_of`: its cycle sensor's entity
+    id). An Appliance automation already reading that sensor gets the entry's form values (its own
+    name, notices and targets kept) and the entry added to what it replaces: returned as updates,
+    `{automation_id: {"form", "replaces"}}`. Any other entry becomes a new Appliance automation,
+    switched off, reading the entry's sensor and replacing the entry."""
+    out: list[Imported] = []
+    updates: dict[str, dict] = {}
+    taken: set[str] = set(automations)
+    for entry in entries:
+        entry_id, title = str(entry["entry_id"]), str(entry.get("title") or "")
+        form = appliance_cycle_form(title, entry.get("options") or {})
+        sensor = sensor_of.get(entry_id)
+        replaced = appliance_cycle_replaced(entry_id, title)
+        reader = next((a for a in automations.values() if sensor and a.recipe is not None
+                       and a.recipe.id == "appliance" and a.recipe.form.get("cycle_sensor") == sensor), None)
+        if reader is not None:
+            merged = {**dict(reader.recipe.form), **form}
+            if reader.recipe.form.get("appliance_name"):
+                merged["appliance_name"] = reader.recipe.form["appliance_name"]
+            replaces = reader.replaces if replaced in reader.replaces else (*reader.replaces, replaced)
+            updates[reader.id] = {"form": merged, "replaces": replaces}
+            continue
+        form["cycle_sensor"] = sensor
+        a = new_from_recipe("appliance", area_of([form["power"]] if form.get("power") else []), form, title or "Appliance")
+        a = replace(_unique(a, taken), enabled=False, replaces=(replaced,))
+        out.append(Imported(entry_id, "", replaced.name, a))
+    return out, updates

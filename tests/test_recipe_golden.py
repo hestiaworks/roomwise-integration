@@ -47,10 +47,22 @@ NAMES = {
 }
 
 # recipe id → the version it may now carry (0.1's name stays).
-ALLOWED_VERSION_BUMP: dict[str, int] = {"staircase": 2}  # the top sensor's limit (Task 9)
+ALLOWED_VERSION_BUMP: dict[str, int] = {
+    "staircase": 2,  # the top sensor's limit (Task 9)
+    "appliance": 2,  # detects its own cycle from the plug's power (Task 14)
+}
 
 # recipe id → (field key → the field it adds): fields a later version adds after 0.1's (each named here).
+def _new(key: str, kind: str, default: Any = None) -> dict:
+    return {"key": key, "kind": kind, "default": default, "house_key": None, "least": 0}
+
+
 ALLOWED_NEW_FIELDS: dict[str, dict[str, dict]] = {
+    "appliance": {f["key"]: f for f in (
+        _new("power", "entity"), _new("energy", "entity"), _new("price", "entity"), _new("own_cycle", "bool", True),
+        _new("start_w", "number", 10), _new("start_min", "number", 2), _new("idle_w", "number", 5),
+        _new("finish_min", "number", 3), _new("finished_min", "number", 60), _new("lockout_min", "number", 5),
+        _new("monthly", "bool", False))},
     "staircase": {
         "top_distance": {"key": "top_distance", "kind": "entity", "default": None, "house_key": None, "least": 0},
         "top_max_m": {"key": "top_max_m", "kind": "metres", "default": 1.5, "house_key": None, "least": 0},
@@ -111,9 +123,31 @@ def _stairs_0_2(case: dict, now: list[dict]) -> bool:
     return now == plain(want)
 
 
+def _appliance_0_2(case: dict, now: list[dict]) -> bool:
+    """0.1's appliance rows read its cycle sensor through a WHEN row and the block told the targets;
+    0.2's block comes first (it watches the sensor itself), its outcomes' branches send the notice
+    (0.1's words, from the outcome's data) and it makes its own cycle sensor once a plug's power is
+    picked. A 0.1 form has none: it still reads the cycle sensor and makes nothing. Nothing else differs."""
+    old = next(r for r in case["rows"] if r["kind"] == "block")["settings"]
+    if [r["id"] for r in now] != ["appliance.cycle", "makes.cycle", "makes.monthly"]:
+        return False
+    block, made = now[0], now[1:]
+    s = block["settings"]
+    same = all(s[k] == old[k] for k in ("sensor", "name", "emoji", "currency"))
+    reads_sensor = s["own_cycle"] is True and s["power"] is None
+    targets = old["targets"]
+    want = {o: [{"id": f"appliance.{o}", "kind": "then", "action": {
+        "kind": "notify", "targets": targets, "params": {"title": "{title}", "message": "{message}"}}}]
+        for o, flag in (("started", "notify_start"), ("finished", "notify_finish")) if old[flag] and targets}
+    return (block["block"] == "appliance_cycle" and same and reads_sensor and block.get("branches", {}) == want
+            and all(m["settings"]["enabled"] is False for m in made))
+
+
 ALLOWED_DIFFS: dict[str, tuple[str, str, Callable[[dict, Any], bool]]] = {
     **{f"{rid}: empty form says {says}": (rid, "describe", _only_picks) for rid, says in _PICKS.items()},
     "staircase: each sensor's distance limit is its trigger's; the top has one (0.2)": ("staircase", "rows", _stairs_0_2),
+    "appliance: the block comes first, branches send the notice, its own cycle once a plug is picked (0.2)":
+        ("appliance", "rows", _appliance_0_2),
 }
 
 
