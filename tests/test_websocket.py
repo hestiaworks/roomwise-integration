@@ -642,3 +642,41 @@ async def test_delete_forgets_its_history(hass, rw, hass_ws_client):
     await ask(ws, {"type": "roomwise/automation/delete", "automation_id": "echo_auto"})
     assert rw.history.entries(T0 - timedelta(days=1), T0 + timedelta(days=1), "echo_auto") == []
     assert rw.history.trips("echo_auto", T0 - timedelta(days=1), T0 + timedelta(days=1)) == []
+
+
+# --- My recipes ------------------------------------------------------------------------------
+
+async def test_recipes_lists_mine_and_the_library(hass, rw_stairs, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = (await ask(ws, {"type": "roomwise/recipes"}))["result"]
+    mine = {x["id"]: x for x in r["mine"]}
+    assert mine["staircase"] == {"id": "staircase", "name": "Staircase", "sub": "used by 1 automation", "update": False}
+    lib = {x["id"]: x for x in r["library"]}
+    assert lib["staircase"]["added"] is True and lib["fan"]["added"] is False and lib["fan"]["sub"]
+    assert {"staircase", "fan", "motion_light"} <= {t["id"] for t in r["tiles"]}
+
+
+async def test_recipe_get_check_complete(hass, rw_stairs, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = (await ask(ws, {"type": "roomwise/recipe/get", "recipe_id": "staircase"}))["result"]
+    assert r["file"] == "roomwise/recipes/staircase.yaml" and r["text"].startswith("recipe: staircase")
+    assert r["problems"] == [] and r["used_by"] == [STAIRS.name] and r["update"] is None
+    assert r["sections"][0]["key"] == "sensors" and "bottom" in r["sections"][0]["inputs"]
+    assert r["inputs"][0]["key"] == "bottom" and r["template_steps"][0]["id"] == "stairs.when"
+    assert "does" in r["words"]
+    bad = (await ask(ws, {"type": "roomwise/recipe/check", "recipe_id": "staircase", "text": "recipe: staircase\ninputs: [oops"}))
+    assert bad["result"]["problems"][0]["line"] == 2
+    text = "recipe: x\nname: X\ninputs:\n  top: {type: motion sensor}\nsteps:\n  - id: x.1\n    when:\n      - {sensor: $t"
+    sug = (await ask(ws, {"type": "roomwise/recipe/complete", "text": text, "line": 8, "col": len("      - {sensor: $t")}))
+    assert [s["text"] for s in sug["result"]["suggestions"]][:1] == ["$top"]
+    missing = await ask(ws, {"type": "roomwise/recipe/get", "recipe_id": "nope"})
+    assert missing["error"]["code"] == "not_found"
+
+
+async def test_recipe_add_and_new(hass, rw_stairs, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    assert (await ask(ws, {"type": "roomwise/recipe/add", "recipe_id": "fan"}))["result"] == {"id": "fan"}
+    assert (await ask(ws, {"type": "roomwise/recipe/add", "recipe_id": "fan"}))["result"] == {"id": "fan_2"}
+    r = await ask(ws, {"type": "roomwise/recipe/new", "name": "Landing", "from_automation": STAIRS.id})
+    assert r["result"] == {"id": "landing"} and rw_stairs.coordinator.book.mine["landing"].steps[0]["id"] == "stairs.when"
+    assert (await ask(ws, {"type": "roomwise/recipe/new", "name": " "}))["result"] == {"errors": {"name": "Give it a name."}}

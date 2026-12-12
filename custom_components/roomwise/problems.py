@@ -169,11 +169,14 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
              house: HouseSettings | None = None,
              failed: Mapping[str, tuple[datetime, str]] | None = None,
              cover_ids: Mapping[str, Mapping[str, str]] | None = None,
-             broken: Mapping[str, str] | None = None) -> list[Problem]:
+             broken: Mapping[str, str] | None = None,
+             recipe_files: Mapping[str, tuple[str, list]] | None = None) -> list[Problem]:
     """What is wrong now, critical first. `rows_of` gives an automation's rows as it runs them;
     `mqtt_ok` is `coordinator.buttons_heard is not False`; `failed` is `coordinator.failed`;
     `cover_ids` is `ConfigStore.cover_ids` (a record is rightly there only while its automation is on);
-    `broken` is `coordinator.broken` (automations skipped because they can't run as set up)."""
+    `broken` is `coordinator.broken` (automations skipped because they can't run as set up);
+    `recipe_files` is {recipe id: (its name, the file's errors)} for My recipes files that can't be
+    used now (`RecipeBook.broken`)."""
     house = house or HouseSettings()
     out: list[Problem] = []
     owned: list[tuple[Automation, tuple[Row, ...]]] = []
@@ -191,6 +194,8 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
         out += found
         owned.append((a, rows))
         buttons = buttons or (a.enabled and _has_buttons(rows))
+    for rid, (name, found) in (recipe_files or {}).items():
+        out.append(recipe_file_problem(rid, name, found))
     if buttons and not mqtt_ok:
         out.append(Problem("mqtt", "warning", MQTT_TITLE,
                            "Presses on the wall switches are not seen until MQTT is connected.", None, None))
@@ -202,6 +207,17 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
                            "Home Assistant did not do it. This stays here until a later call to "
                            f"{_name(names, entity)} works.", next((a.id for a in owners if a.enabled), None), at))
     return sorted(out, key=lambda p: _SEVERITY.index(p.severity))
+
+
+def recipe_file_problem(recipe_id: str, name: str, found: list) -> Problem:
+    """A My recipes file that can't be used: which file, which line, and that nothing stopped."""
+    first = found[0]
+    detail = f"{recipe_id}.yaml, line {first.line}: {first.text}"
+    if not first.text.startswith("The file is gone"):
+        detail += " Its automations keep running the last good version until the file is fixed."
+    if len(found) > 1:
+        detail += f" ({len(found) - 1} more on the recipe’s File tab.)"
+    return Problem(f"recipe_file:{recipe_id}", "warning", f"The {name} recipe file has a problem", detail, None, None)
 
 
 def _cant_run(a: Automation, what: str) -> Problem:

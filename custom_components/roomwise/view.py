@@ -391,11 +391,19 @@ def _card(co, a: Automation, rows, run, ctx, now: datetime, entries=None) -> tup
 
 # --- problems ---------------------------------------------------------------------------
 
+def _recipe_files(co) -> dict[str, tuple[str, list]]:
+    """My recipes files that can't be used now: {id: (name, errors)}."""
+    book = getattr(co, "book", None)
+    if book is None:
+        return {}
+    return {rid: (book.mine[rid].name if rid in book.mine else rid, found) for rid, found in book.broken().items()}
+
+
 def _problems(co, now: datetime, ctx, autos) -> list[dict]:
     found = problems.evaluate(
         autos, co.rows_of, co.runtime.runs, ctx.states, now, ctx.names, co.buttons_heard is not False,
         co.known(), house=co.config.house, failed=co.failed, cover_ids=co.config.cover_ids,
-        broken=getattr(co, "broken", None))
+        broken=getattr(co, "broken", None), recipe_files=_recipe_files(co))
     by_id = {a.id: a.name for a in autos}
     return [{"key": p.key, "severity": p.severity, "title": p.title, "detail": p.detail,
              "automation_id": p.automation_id, "automation": by_id.get(p.automation_id or "", ""),

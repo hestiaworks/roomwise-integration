@@ -65,6 +65,7 @@ from homeassistant.helpers.event import (
     async_call_later,
     async_track_point_in_utc_time,
     async_track_state_change_event,
+    async_track_time_interval,
 )
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
@@ -88,6 +89,7 @@ from .house import HouseSettings, resolve
 from .model import Action, Automation, Known, Row
 from .origin import OwnContexts, by_hand, classify
 from .periods import Start, Sun
+from .recipe_book import RecipeBook
 from .store import ConfigStore, HistoryStore, RuntimeStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -104,6 +106,7 @@ _OFF = ("light_off", "turn_off")
 MQTT_WAIT_S = 60   # no MQTT by then: "Wall switches can't be heard" until it comes
 PAGE_DELAY = 0.5   # s: runs coming faster than this reach the page together
 ANSWER_S = 10      # a light that hasn't answered by then no longer holds up the presses after it
+RECIPES_CHECK = timedelta(seconds=30)  # My recipes files are looked at this often (mtime)
 
 
 # --- Readings from Home Assistant ----------------------------------------------------
@@ -233,6 +236,8 @@ class RoomwiseCoordinator:
         self.room_moves = RoomMoves()  # the gentle moves in flight, by (automation id, row id)
         self._gentle_watch: dict[str, frozenset[tuple[str, str]]] = {}  # curtain → (automation, row) moving it
         self._cover_unsub: Callable[[], None] | None = None
+        self.book = RecipeBook(hass, config)  # My recipes (loaded by the entry's setup, before any import)
+        self._recipes_unsub: Callable[[], None] | None = None
 
     @property
     def holds(self) -> HoldBook:
@@ -311,6 +316,10 @@ class RoomwiseCoordinator:
     # ---- life cycle -------------------------------------------------------------------
 
     async def async_start(self) -> None:
+        # the recipes the automations use are in My recipes (all of them at the first start of 0.2)
+        await self.book.async_first_start()
+        self._rows.clear()
+        self._recipes_unsub = async_track_time_interval(self.hass, self._recipes_due, RECIPES_CHECK)
         self.runtime.clean_stop = False
         self._rewatch()
         self._stop_unsub = self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._on_ha_stop)
@@ -354,7 +363,7 @@ class RoomwiseCoordinator:
 
     def _unsubscribe(self) -> None:
         for name in ("_watch_unsub", "_timer_unsub", "_period_unsub", "_stop_unsub", "_old_unsub",
-                     "_ha_start_unsub", "_time_unsub", "_cover_unsub", "_page_unsub"):
+                     "_ha_start_unsub", "_time_unsub", "_cover_unsub", "_page_unsub", "_recipes_unsub"):
             unsub = getattr(self, name)
             if unsub is not None:
                 unsub()
@@ -619,6 +628,27 @@ class RoomwiseCoordinator:
                 out[eid] = state.state
         return out
 
+    # ---- My recipes ---------------------------------------------------------------------
+
+    async def _recipes_due(self, _now: datetime) -> None:
+        await self.async_check_recipes()
+
+    async def async_check_recipes(self) -> bool:
+        """My recipes files read again where they changed; the automations made from a changed
+        one run it from now on. True when anything changed."""
+        if self._stopped or not await self.book.async_check():
+            return False
+        self.recipes_changed()
+        return True
+
+    def recipes_changed(self) -> None:
+        """The recipes in use changed: every automation's rows are built again."""
+        self._rows.clear()
+        self.broken.clear()
+        self._rewatch()
+        self._arm_timer()
+        self._notify()
+
     # ---- changes from the page --------------------------------------------------------
 
     async def async_put_automation(self, a: Automation, *, keep_switch: bool = False) -> None:
@@ -629,7 +659,11 @@ class RoomwiseCoordinator:
         A switched-on one whose rows change while a block is mid-move (a gentle move in flight, a
         power-cycle in progress), or that loses rows, is switched off and on around the save, as
         the owner would: the old rows' `stop` hooks, their holds let go, their timers and timed
-        actions dropped (a plug left off is watched), then `switched_on` on the new rows."""
+        actions dropped (a plug left off is watched), then `switched_on` on the new rows.
+
+        One linked to a Library recipe with no My copy gets the copy first."""
+        if a.recipe is not None and a.recipe.id not in self.book.mine:
+            await self.book.async_ensure([a.recipe.id])
         async with self._lock(a.id):
             old = self.config.automations.get(a.id)
             if keep_switch and old is not None:

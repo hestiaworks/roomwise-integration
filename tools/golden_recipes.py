@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402
-from custom_components.roomwise.recipes import RECIPES  # noqa: E402
+from custom_components.roomwise.recipes import RECIPES, ensure_library  # noqa: E402
 from tests.test_recipe_golden import GOLDEN_PATH, field_dict, outputs, parts, plain  # noqa: E402
 
 
@@ -69,6 +69,7 @@ def golden() -> dict:
 
 
 def main() -> None:
+    ensure_library()
     GOLDEN_PATH.parent.mkdir(parents=True, exist_ok=True)
     GOLDEN_PATH.write_text(json.dumps(golden(), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"wrote {GOLDEN_PATH.relative_to(ROOT)}")

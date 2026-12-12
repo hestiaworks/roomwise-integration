@@ -40,6 +40,8 @@ class Trigger:
     at: str | None = None
     by_hand: bool | None = None
     wait_min: float | None = None
+    within_m: float | None = None  # a `state` trigger counts only within this distance (None or 0: any) …
+    distance: str | None = None    # … as this distance sensor reads it (no value: it counts)
 
 
 @dataclass(frozen=True)

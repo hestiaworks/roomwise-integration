@@ -18,10 +18,12 @@ from custom_components.roomwise.blocks.base import Command, Result
 from custom_components.roomwise.const import DOMAIN
 from custom_components.roomwise.engine import EngineInput
 from custom_components.roomwise.model import Action, Automation, Row, Trigger, automation_to_dict
-from custom_components.roomwise.recipes import new_from_recipe
+from custom_components.roomwise.recipes import RECIPES, ensure_library, new_from_recipe
 
 from .blocktest import T0
 from .test_engine import Echo
+
+ensure_library()  # the Library's files read once, before any test module is collected
 
 TZ_NAME = "Europe/Kyiv"
 DAY = timedelta(days=1)
@@ -29,12 +31,18 @@ LIGHTS = {"light.a": "Light A", "light.b": "Light B"}
 
 
 @pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(request):
-    """Custom integrations on; the recorder first, for tests marked `recorder`."""
+def auto_enable_custom_integrations(request, tmp_path):
+    """Custom integrations on; the recorder first, for tests marked `recorder`. Home Assistant's
+    config folder is the test's own (My recipes are written there), and the recipes in use are
+    the Library's again afterwards (a started Roomwise swaps in its My recipes)."""
     if request.node.get_closest_marker("recorder"):
         request.getfixturevalue("recorder_mock")
     request.getfixturevalue("enable_custom_integrations")
+    request.getfixturevalue("hass").config.config_dir = str(tmp_path)
+    saved = dict(RECIPES)
     yield
+    RECIPES.clear()
+    RECIPES.update(saved)
 
 
 @pytest.fixture(autouse=True, scope="session")

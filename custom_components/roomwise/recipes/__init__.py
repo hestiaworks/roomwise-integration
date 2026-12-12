@@ -6,8 +6,9 @@ every load (`rows_of`), with fixed template row ids so block memory and timers s
 A form value `None` means "use the house default" ("Same as Settings").
 
 Recipes are files (`fileformat.RecipeFile`) compiled into `RecipeDef`s (`compile.to_def`).
-`LIBRARY` is read from `library/*.yaml` at import and `RECIPES` is built from it; `use(files)`
-rebuilds `RECIPES` from the files given (My recipes, at start).
+`LIBRARY` is read from `library/*.yaml` by `ensure_library()` — file reading, so never at import
+and never on the event loop: Roomwise's setup runs it in the executor, the tests at their start —
+and `RECIPES` is built from it; `use(files)` rebuilds `RECIPES` from the files given (My recipes).
 """
 
 from __future__ import annotations
@@ -155,5 +156,10 @@ def use(files: Mapping[str, RecipeFile]) -> None:
     RECIPES.update({rid: to_def(f) for rid, f in files.items()})
 
 
-LIBRARY.update(load_library())
-RECIPES.update({rid: to_def(f) for rid, f in LIBRARY.items()})
+def ensure_library() -> None:
+    """The Library read (once) and, while nothing else is in use, serving `RECIPES`. Reads files:
+    call it in the executor."""
+    if not LIBRARY:
+        LIBRARY.update(load_library())
+    if not RECIPES:
+        RECIPES.update({rid: to_def(f) for rid, f in LIBRARY.items()})

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping
+from dataclasses import fields
 from typing import Any
 
 from ..house import HouseSettings
@@ -335,3 +336,88 @@ def to_def(r: RecipeFile) -> RecipeDef:
         tile=lambda: words.tile(r),
         file=r,
     )
+
+
+# --- Rows → steps (a new recipe from an automation's own steps) ------------------------------
+
+_HEADS = {"rise": "rise", "level": "level", "button": "button", "time": "time", "ha_start": "ha_start",
+          "cover_asked": "cover_asked"}
+_TRIGGER_KEYS_BACK = {"from_": "from", "for_s": "for", "within_m": "within"}
+_ACTION_KEYS_BACK = {"after_s": "after", "for_s": "for"}
+
+
+def _plain(v: Any) -> Any:
+    if isinstance(v, Mapping):
+        return {k: _plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    return v
+
+
+def _trigger_step(t: Trigger) -> dict:
+    if t.kind == "state":
+        head = "sensor" if str(t.entity or "").startswith(("binary_sensor.", "sensor.")) else "entity"
+        out: dict[str, Any] = {head: t.entity}
+    else:
+        value = {"button": t.button, "time": t.at}.get(t.kind, t.entity if t.kind in ("rise", "level") else True)
+        out = {_HEADS[t.kind]: value}
+    for f in fields(t):
+        if f.name in ("kind", "entity", "button", "at"):
+            continue
+        v = getattr(t, f.name)
+        if v is not None:
+            out[_TRIGGER_KEYS_BACK.get(f.name, f.name)] = _plain(v)
+    return out
+
+
+def _condition_step(c: Condition) -> dict:
+    if c.kind == "period":
+        return {"period": list(c.periods)}
+    if c.kind == "trigger":
+        return {"trigger": list(c.triggers)}
+    out: dict[str, Any] = {c.kind: c.entity}
+    for k, v in (("is", c.is_), ("above", c.above), ("below", c.below)):
+        if v is not None:
+            out[k] = _plain(v)
+    return out
+
+
+def _action_step(a: Action) -> dict:
+    out: dict[str, Any] = {a.kind: list(a.targets) if a.targets else True}
+    for name in _ACTION_FIELDS:
+        v = getattr(a, name)
+        if v is not None:
+            out[_ACTION_KEYS_BACK.get(name, name)] = _plain(v)
+    out.update(_plain(a.params))
+    return out
+
+
+def _with_holds(step: dict, settings: Mapping, *, allow: tuple[str, ...] = ("settings",)) -> dict:
+    rest = {k: _plain(v) for k, v in settings.items() if k != "holds"}
+    if settings.get("holds"):
+        step["holds"] = True
+    if rest and "settings" in allow:
+        step["settings"] = rest
+    return step
+
+
+def steps_of(rows) -> list[dict]:
+    """The rows as recipe steps with every value written in (no inputs): building them again
+    gives the same rows."""
+    out: list[dict] = []
+    for r in rows:
+        if r.kind == "when":
+            out.append(_with_holds({"id": r.id, "when": [_trigger_step(t) for t in r.triggers]}, r.settings))
+        elif r.kind == "if":
+            out.append({"id": r.id, "if": _condition_step(r.condition)} if r.condition is not None else {"id": r.id})
+        elif r.kind == "then":
+            then = _action_step(r.action) if r.action is not None else None
+            out.append(_with_holds({"id": r.id, "then": then}, r.settings))
+        else:
+            step: dict[str, Any] = {"id": r.id, "block": r.block}
+            if r.settings:
+                step["with"] = _plain(dict(r.settings))
+            if r.branches:
+                step["branches"] = {o: steps_of(sub) for o, sub in r.branches.items()}
+            out.append(step)
+    return out

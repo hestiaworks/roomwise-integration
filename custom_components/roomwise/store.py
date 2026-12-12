@@ -8,13 +8,15 @@
 - `roomwise.history`: Activity (kept 14 days) and trips (kept 30 days). Saved
   ten seconds after a change; flushed on stop.
 
-All three are version 1 minor 1 and are written on their first load, so they
-all exist after the first start.
+All three are version 1 and are written on their first load, so they all exist after the
+first start. `roomwise` is minor 2 since 0.2 (`migrate_1_1` spells out 1.1 → 1.2: `cover_ids`
+become `taken_ids[automation_id]["cover"]`, a custom when row's `settings.within_m` moves to its
+first trigger, and the new keys start at their defaults); the other two stay minor 1.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping
 from copy import deepcopy
 from datetime import datetime, timedelta
 from typing import Any
@@ -30,7 +32,8 @@ from .house import HouseSettings
 from .model import Automation, automation_from_dict, automation_to_dict
 
 STORE_VERSION = 1
-STORE_MINOR_VERSION = 1
+STORE_MINOR_VERSION = 2  # `roomwise`; the runtime and history stores stay at 1
+_MINOR = {"roomwise": STORE_MINOR_VERSION}
 CONFIG_KEY = "roomwise"
 RUNTIME_KEY = "roomwise.runtime"
 HISTORY_KEY = "roomwise.history"
@@ -51,12 +54,46 @@ class _RoomwiseStore(Store[dict[str, Any]]):
     """A store whose schema changes are spelled out here, never left to chance."""
 
     def __init__(self, hass: HomeAssistant, key: str) -> None:
-        super().__init__(hass, STORE_VERSION, key, minor_version=STORE_MINOR_VERSION)
+        super().__init__(hass, STORE_VERSION, key, minor_version=_MINOR.get(key, 1))
 
     async def _async_migrate_func(self, old_major_version: int, old_minor_version: int, old_data: dict) -> dict:
-        if old_major_version == STORE_VERSION:
-            return old_data  # minor versions only ever add keys, which loading fills in
-        raise NotImplementedError(f"{self.key}: no migration from version {old_major_version}")
+        if old_major_version != STORE_VERSION:
+            raise NotImplementedError(f"{self.key}: no migration from version {old_major_version}")
+        if self.key == CONFIG_KEY and old_minor_version < 2:
+            return migrate_1_1(old_data)
+        return old_data  # other minor versions only ever add keys, which loading fills in
+
+
+def _new_keys() -> dict[str, Any]:
+    """What 0.2 adds to `roomwise`, at its defaults."""
+    return {"engine": {}, "tariff": {}, "taken_ids": {}, "recipes_cache": {}, "recipes_added": False,
+            "dismissed_updates": {}, "helpers_seen": {}, "appliance_entries": {}}
+
+
+def migrate_1_1(data: dict) -> dict:
+    """`roomwise` 1.1 (0.1) → 1.2 (0.2). Nothing is lost: a gentle cover's taken-over ids move to
+    `taken_ids[automation_id]["cover"]`; an own-steps automation's WHEN row keeps its distance
+    limit on its first trigger (0.2 keeps it per trigger); the new keys start at their defaults."""
+    out = deepcopy(dict(data))
+    covers = out.pop("cover_ids", None) or {}
+    taken = dict(out.get("taken_ids") or {})
+    for aid, ids in covers.items():
+        taken.setdefault(aid, {})["cover"] = dict(ids)
+    for key, value in _new_keys().items():
+        out.setdefault(key, value)
+    out["taken_ids"] = taken
+    for a in (out.get("automations") or {}).values():
+        for row in a.get("rows") or ():
+            settings = row.get("settings") or {}
+            if row.get("kind") != "when" or "within_m" not in settings or not row.get("triggers"):
+                continue
+            settings = dict(settings)
+            row["triggers"][0]["within_m"] = settings.pop("within_m")
+            if settings:
+                row["settings"] = settings
+            else:
+                row.pop("settings", None)
+    return out
 
 
 def _parse(value: Any) -> datetime | None:
@@ -88,9 +125,21 @@ class ConfigStore:
         self.automations: dict[str, Automation] = {}
         self.imported: set[str] = set()
         self.gentle_rooms: dict[str, str] = {}
-        # automation id → {"own": its gentle cover's own entity id, "old": the gentle_cover entity id
-        # it took over at the switch-over}
-        self.cover_ids: dict[str, dict[str, str]] = {}
+        # automation id → {key: {"own": Roomwise's entity's own id, "old": the id it took over}};
+        # key "cover": a gentle cover's switch-over (0.1's `cover_ids`)
+        self.taken_ids: dict[str, dict[str, dict[str, str]]] = {}
+        self.engine: dict = {}  # engine settings (typed later)
+        self.tariff: dict = {}  # the electricity tariff (typed later)
+        self.recipes_cache: dict[str, str] = {}  # recipe id → the last text of its file that compiled
+        self.recipes_added = False  # the first start of 0.2 copied the used recipes to My recipes
+        self.dismissed_updates: dict[str, int] = {}  # recipe id → the Library version "Keep mine" passed over
+        self.helpers_seen: dict[str, dict] = {}
+        self.appliance_entries: dict[str, str] = {}
+
+    @property
+    def cover_ids(self) -> MutableMapping[str, dict[str, str]]:
+        """0.1's view of the gentle covers' records: automation id → `taken_ids[id]["cover"]`."""
+        return _Covers(self.taken_ids)
 
     async def async_load(self) -> None:
         data = await self._store.async_load()
@@ -102,7 +151,14 @@ class ConfigStore:
         self.automations = {k: automation_from_dict(v) for k, v in (data.get("automations") or {}).items()}
         self.imported = set(data.get("imported") or ())
         self.gentle_rooms = dict(data.get("gentle_rooms") or {})
-        self.cover_ids = {k: dict(v) for k, v in (data.get("cover_ids") or {}).items()}
+        self.taken_ids = {k: {kk: dict(vv) for kk, vv in v.items()} for k, v in (data.get("taken_ids") or {}).items()}
+        self.engine = deepcopy(dict(data.get("engine") or {}))
+        self.tariff = deepcopy(dict(data.get("tariff") or {}))
+        self.recipes_cache = dict(data.get("recipes_cache") or {})
+        self.recipes_added = bool(data.get("recipes_added", False))
+        self.dismissed_updates = dict(data.get("dismissed_updates") or {})
+        self.helpers_seen = deepcopy(dict(data.get("helpers_seen") or {}))
+        self.appliance_entries = dict(data.get("appliance_entries") or {})
 
     def _data(self) -> dict[str, Any]:
         return {
@@ -111,11 +167,48 @@ class ConfigStore:
             "automations": {k: automation_to_dict(a) for k, a in self.automations.items()},
             "imported": sorted(self.imported),
             "gentle_rooms": dict(self.gentle_rooms),
-            "cover_ids": {k: dict(v) for k, v in self.cover_ids.items()},
+            "taken_ids": {k: {kk: dict(vv) for kk, vv in v.items()} for k, v in self.taken_ids.items() if v},
+            "engine": deepcopy(self.engine),
+            "tariff": deepcopy(self.tariff),
+            "recipes_cache": dict(self.recipes_cache),
+            "recipes_added": self.recipes_added,
+            "dismissed_updates": dict(self.dismissed_updates),
+            "helpers_seen": deepcopy(self.helpers_seen),
+            "appliance_entries": dict(self.appliance_entries),
         }
 
     async def async_save(self) -> None:
         await self._store.async_save(self._data())
+
+
+class _Covers(MutableMapping):
+    """`taken_ids` seen as 0.1's `cover_ids` (what moving.py and the 0.1 tests read and write)."""
+
+    def __init__(self, taken: dict[str, dict[str, dict[str, str]]]) -> None:
+        self._taken = taken
+
+    def __getitem__(self, aid: str) -> dict[str, str]:
+        ids = self._taken.get(aid, {}).get("cover")
+        if ids is None:
+            raise KeyError(aid)
+        return ids
+
+    def __setitem__(self, aid: str, ids: dict[str, str]) -> None:
+        self._taken.setdefault(aid, {})["cover"] = ids
+
+    def __delitem__(self, aid: str) -> None:
+        held = self._taken.get(aid, {})
+        if "cover" not in held:
+            raise KeyError(aid)
+        del held["cover"]
+        if not held:
+            del self._taken[aid]
+
+    def __iter__(self):
+        return iter([aid for aid, held in self._taken.items() if "cover" in held])
+
+    def __len__(self) -> int:
+        return sum(1 for held in self._taken.values() if "cover" in held)
 
 
 class RuntimeStore:

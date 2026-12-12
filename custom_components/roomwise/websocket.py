@@ -7,11 +7,15 @@
   `create` (from a recipe, or your own steps: `rows`), `enable` (error `old_on` with the old ones'
   `names`), `disable`, `edit_steps`, `delete`; `steps/view` words rows being edited.
 - Settings: `house/get`, `house/save`, `lights/save` (a dimmable light's own steps and start-low).
-- `recipes` (the New automation tiles, with each recipe's fields for a draft), `activity`, `trips`.
+- `recipes` (My recipes, the Library, and the New automation tiles with each recipe's fields for a
+  draft), `activity`, `trips`.
+- One recipe: `recipe/get`, `check` (the editor's problems), `complete` (what fits at the cursor),
+  `add` (a Library recipe to My recipes), `new` (from scratch or an automation's steps).
 - Pickers: `candidates {role}` (entities for a field, the areas, Zigbee2MQTT switches),
   `switch/buttons`, `switch/listen` (each press on a switch, as it happens).
 
-An automation is named by `automation_id` (a message's own `id` is the websocket's). A command
+An automation is named by `automation_id`, a recipe by `recipe_id` (a message's own `id` is the
+websocket's). A command
 sent while Roomwise is not loaded gets the error `not_loaded`.
 """
 
@@ -21,6 +25,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict, replace
 from datetime import date, datetime, time, timedelta
 from functools import wraps
+from pathlib import Path
 from typing import Any
 
 import voluptuous as vol
@@ -36,8 +41,11 @@ from homeassistant.util import dt as dt_util
 from . import activity, moving, recipes, trips, view, zigbee
 from .const import DOMAIN
 from .house import HouseSettings, validate_house
-from .model import Automation, Replaced, row_from_dict, validate_rows
-from .recipes import kinds_buttons
+from .model import Automation, Replaced, row_from_dict, row_to_dict, validate_rows
+from .recipe_book import FOLDER
+from .recipes import kinds_buttons, words
+from .recipes.compile import template_rows
+from .recipes.fileformat import complete, form_sections, parse
 
 ERR_NOT_LOADED = "not_loaded"
 ERR_CLOSED = "closed"
@@ -501,13 +509,105 @@ async def ws_light_save(hass, connection, msg, co) -> None:
 
 # --- recipes, activity, trips ---------------------------------------------------------------
 
+def _tile(r) -> dict:
+    """A New automation tile (0.1's shape), with the recipe's fields for a draft."""
+    return {"id": r.id, "name": r.name, "tile": [{"text": p.text, "cls": p.cls} for p in r.tile()],
+            "fields": [{"key": f.key, "kind": f.kind, "default": f.default, "house_key": f.house_key}
+                       for f in r.fields]}
+
+
+def _used_by(co, recipe_id: str) -> list[str]:
+    return [a.name for a in co.config.automations.values() if a.recipe is not None and a.recipe.id == recipe_id]
+
+
+def _used_words(n: int) -> str:
+    return "not used yet" if not n else f"used by {n} automation{'s' if n != 1 else ''}"
+
+
+def _problem(p) -> dict:
+    return {"line": p.line, "text": p.text, "suggestion": p.suggestion, "severity": p.severity}
+
+
 @_command({"type": "recipes"}, is_async=False)
 def ws_recipes(hass, connection, msg, co) -> None:
-    tiles = [{"id": r.id, "name": r.name, "tile": [{"text": p.text, "cls": p.cls} for p in r.tile()],
-              "fields": [{"key": f.key, "kind": f.kind, "default": f.default, "house_key": f.house_key}
-                         for f in r.fields]}
-             for r in recipes.RECIPES.values()]
-    connection.send_result(msg["id"], {"tiles": tiles})
+    """My recipes, the Library (`added`: a My copy of it exists), and the New automation tiles: My
+    recipes, then the Library's not added yet (choosing one copies it to My recipes)."""
+    book = co.book
+    updates = book.updates()
+    mine = [{"id": rid, "name": r.name, "sub": _used_words(len(_used_by(co, rid))), "update": rid in updates}
+            for rid, r in sorted(book.mine.items(), key=lambda x: x[1].name.lower())]
+    added = {r.from_[0] for r in book.mine.values() if r.from_ is not None} | set(book.mine)
+    library = [{"id": rid, "name": r.name, "sub": " ".join(p.text for p in words.tile(r)), "added": rid in added}
+               for rid, r in sorted(recipes.LIBRARY.items(), key=lambda x: x[1].name.lower())]
+    connection.send_result(msg["id"], {"mine": mine, "library": library,
+                                       "tiles": [_tile(r) for r in recipes.RECIPES.values()]})
+
+
+@_command({"type": "recipe/get", vol.Required("recipe_id"): str}, is_async=False)
+def ws_recipe_get(hass, connection, msg, co) -> None:
+    """One of My recipes: its file and text (as it is on disk, a broken one too), its problems,
+    the form's sections and inputs, its steps with blanks, its words, who uses it, its update."""
+    book, rid = co.book, msg["recipe_id"]
+    if rid not in book.mine and rid not in book.texts:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"There is no recipe {rid}")
+        return
+    r = book.mine.get(rid)
+    update = book.updates().get(rid)
+    connection.send_result(msg["id"], {
+        "file": str(Path(*FOLDER) / f"{rid}.yaml"),
+        "text": book.texts.get(rid) or (r.text if r else ""),
+        "problems": [_problem(p) for p in book.problems.get(rid, ())],
+        "sections": [{"key": sec.key, "title": sec.title, "sub": sec.sub, "inputs": [i.key for i in inputs]}
+                     for sec, inputs in form_sections(r)] if r else [],
+        "inputs": [{**asdict(i), "options": list(i.options)} for i in r.inputs] if r else [],
+        "template_steps": [row_to_dict(x) for x in template_rows(r)] if r else [],
+        "words": dict(r.words) if r else {},
+        "used_by": _used_by(co, rid),
+        "update": {**asdict(update), "changes": list(update.changes), "lost": list(update.lost)} if update else None,
+    })
+
+
+@_command({"type": "recipe/check", vol.Required("recipe_id"): str, vol.Required("text"): str}, is_async=False)
+def ws_recipe_check(hass, connection, msg, co) -> None:
+    """The text's problems as the editor shows them (nothing is saved)."""
+    connection.send_result(msg["id"], {"problems": [_problem(p) for p in parse(msg["text"], msg["recipe_id"])[1]]})
+
+
+@_command({"type": "recipe/complete", vol.Required("text"): str, vol.Required("line"): int,
+           vol.Required("col"): int}, is_async=False)
+def ws_recipe_complete(hass, connection, msg, co) -> None:
+    """What fits at the cursor (`line` from 1, `col` the characters before the cursor)."""
+    found = complete(msg["text"], msg["line"], msg["col"])
+    connection.send_result(msg["id"], {"suggestions": [{"text": x.text, "detail": x.detail} for x in found]})
+
+
+@_command({"type": "recipe/add", vol.Required("recipe_id"): str})
+async def ws_recipe_add(hass, connection, msg, co) -> None:
+    """A Library recipe copied to My recipes: `{id}` of the copy."""
+    if msg["recipe_id"] not in recipes.LIBRARY:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"The Library has no recipe {msg['recipe_id']}")
+        return
+    rid = await co.book.async_add(msg["recipe_id"])
+    co.recipes_changed()
+    connection.send_result(msg["id"], {"id": rid})
+
+
+@_command({"type": "recipe/new", vol.Required("name"): str, vol.Optional("from_automation"): str})
+async def ws_recipe_new(hass, connection, msg, co) -> None:
+    """A new recipe, from scratch or from an automation's own steps (every value written in)."""
+    rows: tuple = ()
+    if "from_automation" in msg:
+        a = co.config.automations.get(msg["from_automation"])
+        if a is None:
+            connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"There is no automation {msg['from_automation']}")
+            return
+        rows = co.rows_of(a)
+    if not msg["name"].strip():
+        connection.send_result(msg["id"], {"errors": {"name": NO_NAME}})
+        return
+    rid = await co.book.async_new(msg["name"], rows)
+    co.recipes_changed()
+    connection.send_result(msg["id"], {"id": rid})
 
 
 @_command({"type": "activity", vol.Optional("day"): str, vol.Optional("everything", default=False): bool},
@@ -633,7 +733,7 @@ def ws_listen(hass, connection, msg, co) -> None:
 
 COMMANDS = (ws_subscribe, ws_get, ws_save, ws_quick, ws_create, ws_enable, ws_disable, ws_steps_view, ws_edit_steps,
             ws_delete, ws_house_get, ws_house_save, ws_light_save, ws_recipes, ws_activity, ws_trips, ws_candidates,
-            ws_buttons, ws_listen)
+            ws_buttons, ws_listen, ws_recipe_get, ws_recipe_check, ws_recipe_complete, ws_recipe_add, ws_recipe_new)
 
 
 @callback

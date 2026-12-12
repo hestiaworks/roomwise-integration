@@ -14,7 +14,11 @@ from pathlib import Path
 
 import pytest
 
-from custom_components.roomwise.store import CONFIG_KEY, HISTORY_KEY, RUNTIME_KEY
+from custom_components.roomwise.model import automation_from_dict, row_to_dict
+from custom_components.roomwise.recipes import rows_of
+from custom_components.roomwise.store import CONFIG_KEY, HISTORY_KEY, RUNTIME_KEY, migrate_1_1
+
+from custom_components.roomwise.house import HouseSettings
 
 from .conftest import start
 
@@ -25,6 +29,9 @@ FIXTURE_AUTOMATION_IDS = {
             "fixture_curtains", "fixture_washer", "fixture_boiler_recovery", "fixture_watchdog",
             "fixture_ha_start", "fixture_tariff", "fixture_landing_copy"},
 }
+# the recipes the 0.1 fixture's automations link to: copied to My recipes at the first start of 0.2
+USED_IN_FIXTURE = ("staircase", "motion_light", "fan", "wall_switch", "gentle_curtains", "appliance", "recovery",
+                   "watchdog", "ha_start", "tariff")
 
 
 def _read(release: str, key: str) -> dict:
@@ -49,6 +56,10 @@ async def test_store_of_every_release_loads(hass, hass_storage, freezer, release
     rw = await start(hass)
     assert set(rw.config.automations) == FIXTURE_AUTOMATION_IDS[release]
     assert rw.runtime.holds.holders("light.fixture_kitchen_led") == ("fixture_stairs", "fixture_kitchen_motion")
+    if release == "0_1":
+        assert hass_storage["roomwise"]["minor_version"] == 2
+        assert rw.config.recipes_added is True
+        assert rw.runtime.runs["fixture_boiler_recovery"].memory["recovery.block"]["in_progress"] is True
 
 
 async def test_0_1_fixture_keeps_what_the_upgrade_must_carry(hass, hass_storage, freezer):
@@ -58,10 +69,81 @@ async def test_0_1_fixture_keeps_what_the_upgrade_must_carry(hass, hass_storage,
     rw = await start(hass)
     landing = rw.config.automations["fixture_landing_copy"]
     assert landing.recipe is None and landing.made_from == "staircase"
-    assert landing.rows[0].settings == {"within_m": 2.2}
+    # 0.2 keeps the distance limit on the first trigger (it was the WHEN row's in 0.1)
+    assert landing.rows[0].settings == {} and landing.rows[0].triggers[0].within_m == 2.2
     assert rw.config.cover_ids == {"fixture_curtains": {"own": "cover.bedroom_curtains_gentle",
                                                         "old": "cover.bedroom_sunrise"}}
+    assert rw.config.taken_ids == {"fixture_curtains": {"cover": {"own": "cover.bedroom_curtains_gentle",
+                                                                  "old": "cover.bedroom_sunrise"}}}
     assert "act:light.fixture_kitchen_led" in rw.runtime.runs["fixture_stairs"].pending
     assert rw.runtime.lights["light.fixture_hall_led"] == {"step": 40, "up": True}
     history = _read("0_1", HISTORY_KEY)["data"]
     assert len(history["activity"]) >= 20 and len(history["trips"]["fixture_stairs"]) == 5
+
+
+# --- 0.1 → 0.2 --------------------------------------------------------------------------------
+
+def _rows_dicts(rows) -> list[dict]:
+    return [row_to_dict(r) for r in rows]
+
+
+def rows_by_automation_0_1() -> dict[str, list[dict]]:
+    """Every fixture automation's rows, built with the Library recipes (as 0.1 built them)."""
+    data = migrate_1_1(_read("0_1", CONFIG_KEY)["data"])
+    house = HouseSettings.from_dict(data["house"])
+    return {aid: _rows_dicts(rows_of(automation_from_dict(a), house)) for aid, a in data["automations"].items()}
+
+
+def _walk(rows):
+    for r in rows:
+        yield r
+        for sub in r.branches.values():
+            yield from _walk(sub)
+
+
+async def test_0_1_store_loads(hass, hass_storage, freezer):
+    load_fixture(hass_storage, "0_1")
+    freezer.move_to(saved_at("0_1") + timedelta(minutes=1))
+    rw = await start(hass)
+    assert hass_storage["roomwise"]["minor_version"] == 2
+    assert hass_storage["roomwise.runtime"]["minor_version"] == 1
+    assert rw.runtime.runs["fixture_boiler_recovery"].memory["recovery.block"]["in_progress"] is True
+
+
+async def test_rows_identical_after_recipes_added(hass, hass_storage, freezer):
+    before = rows_by_automation_0_1()
+    load_fixture(hass_storage, "0_1")
+    freezer.move_to(saved_at("0_1") + timedelta(minutes=1))
+    rw = await start(hass)
+    assert {aid: _rows_dicts(rows_of(a, rw.config.house)) for aid, a in rw.config.automations.items()} == before
+    for aid, run in rw.runtime.runs.items():
+        ids = {r.id for r in _walk(rows_of(rw.config.automations[aid], rw.config.house))}
+        assert set(run.memory) <= ids and {k.split(":")[0] for k in run.timers} <= ids
+
+
+def test_cover_ids_become_taken_ids():
+    d = migrate_1_1({"cover_ids": {"curtains": {"own": "cover.a_gentle", "old": "cover.a"}}})
+    assert d["taken_ids"] == {"curtains": {"cover": {"own": "cover.a_gentle", "old": "cover.a"}}} and "cover_ids" not in d
+
+
+CUSTOM_STAIRS_0_1 = {
+    "id": "own", "name": "Own stairs", "recipe": None, "made_from": "staircase",
+    "rows": [{"id": "stairs.when", "kind": "when", "settings": {"within_m": 2.6},
+              "triggers": [{"kind": "state", "entity": "binary_sensor.a", "to": "on"},
+                           {"kind": "state", "entity": "binary_sensor.b", "to": "on"}]},
+             {"id": "stairs.then", "kind": "then", "action": {"kind": "light_on", "targets": ["light.a"]}}],
+}
+
+
+def test_within_m_moves_to_first_trigger():
+    d = migrate_1_1({"automations": {"own": CUSTOM_STAIRS_0_1}})
+    when = d["automations"]["own"]["rows"][0]
+    assert "within_m" not in when.get("settings", {}) and when["triggers"][0]["within_m"] == 2.6
+    assert "within_m" not in when["triggers"][1]
+    assert CUSTOM_STAIRS_0_1["rows"][0]["settings"] == {"within_m": 2.6}  # the input is left as it was
+
+
+def test_new_keys_start_at_their_defaults():
+    d = migrate_1_1({"house": {}})
+    assert (d["engine"], d["tariff"], d["recipes_cache"], d["recipes_added"], d["dismissed_updates"],
+            d["helpers_seen"], d["appliance_entries"], d["taken_ids"]) == ({}, {}, {}, False, {}, {}, {}, {})

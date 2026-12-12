@@ -223,6 +223,10 @@ class _Check:
         for key, spec in raw.items():
             key = str(key)
             path = ("inputs", key)
+            if key in RESERVED:
+                self.add(path, f"“{key}” is taken: ${key} is always the automation’s own name. "
+                         "Call this setting something else.", key=True)
+                continue
             if not isinstance(spec, Mapping):
                 self.add(path, f"“{key}” needs a type: {{type: …}}.", key=True)
                 continue
