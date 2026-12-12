@@ -22,7 +22,24 @@ const FONT_FACES = `
 @font-face { font-family:Barlow; font-style:normal; font-weight:700; font-display:swap;
   src:url('/roomwise/frontend/fonts/barlow-700.woff2') format('woff2'); }
 @font-face { font-family:'Roboto Mono'; font-style:normal; font-weight:400 500; font-display:swap;
-  src:url('/roomwise/frontend/fonts/roboto-mono-latin.woff2') format('woff2'); }`;
+  src:url('/roomwise/frontend/fonts/roboto-mono-latin.woff2') format('woff2'); }
+/* Barlow has no Cyrillic: names such as "Розміщення" are drawn in Roboto, as Android draws them on
+   the panel, instead of the browser's serif. Last, so a Cyrillic letter looks here first. */
+@font-face { font-family:Barlow; font-style:normal; font-weight:400; font-display:swap;
+  src:url('/roomwise/frontend/fonts/roboto-cyrillic.woff2') format('woff2');
+  unicode-range:U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family:Barlow; font-style:normal; font-weight:500; font-display:swap;
+  src:url('/roomwise/frontend/fonts/roboto-cyrillic.woff2') format('woff2');
+  unicode-range:U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family:Barlow; font-style:normal; font-weight:600; font-display:swap;
+  src:url('/roomwise/frontend/fonts/roboto-cyrillic.woff2') format('woff2');
+  unicode-range:U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family:Barlow; font-style:normal; font-weight:700; font-display:swap;
+  src:url('/roomwise/frontend/fonts/roboto-cyrillic.woff2') format('woff2');
+  unicode-range:U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family:'Roboto Mono'; font-style:normal; font-weight:400 500; font-display:swap;
+  src:url('/roomwise/frontend/fonts/roboto-mono-cyrillic.woff2') format('woff2');
+  unicode-range:U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }`;
 
 // @font-face inside a shadow root is ignored by Chromium, so the faces go in the document.
 const installFonts = () => {
@@ -783,6 +800,16 @@ textarea.tpl{display:block;width:calc(100% - 32px);min-height:96px;resize:vertic
 .ed.ha{display:block;overflow:visible}
 .ed.ha .src{padding:0;white-space:normal}
 .ac div{cursor:pointer}
+/* a pair of numbers under one label: each box has its own small label over it */
+.pr{display:flex;flex-direction:column;gap:6px;min-width:0}
+.prl{font:400 12px/1 Barlow,sans-serif;color:var(--muted)}
+.prc{display:flex;align-items:center;gap:8px}
+/* the Words tab's outcome lines: the tags one line each, in one column as wide as the widest */
+.band.wl{display:grid;grid-template-columns:max-content minmax(0,1fr) auto}
+.band.wl > *{grid-column:1 / -1}
+.band.wl > .irow{grid-template-columns:max-content minmax(0,1fr) auto;grid-template-columns:subgrid}
+.irow.wl .kw{white-space:nowrap;padding:0 10px}
+.irow.wl .nm{font-weight:400}
 @container page (max-width:760px){.notice{margin:12px 16px 0}
  .show-sm{display:flex}
  /* the canvas's three-column forms (time of day, brightness) are one column on a phone, as every form is */
@@ -1142,6 +1169,18 @@ const HIDDEN_INPUTS = { appliance: (f) => ["own_cycle", ...(f.own_cycle !== fals
 const UNIT_KINDS = { m: "metres", s: "seconds", min: "minutes", h: "hours", "%": "percent", W: "watts" };
 const human = (key) => { const t = String(key).replace(/_/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
 const lowerFirst = (t) => (t ? t.charAt(0).toLowerCase() + t.slice(1) : t);
+const PERIOD_WORDS = { day: "Day", evening: "Evening", night: "Night" };
+/** The small label over each box of a pair (`pair:`): the period its key names (evening_pct →
+ *  "Evening"), else the paired input's own label, else the halves of "Running above · for", else
+ *  each key in words. */
+const pairLabels = (a, b) => {
+  const period = (x) => String(x.key).split("_").map((w) => PERIOD_WORDS[w]).find(Boolean);
+  if (period(a) && period(b)) return [period(a), period(b)];
+  if (b.label) return [a.label || human(a.key), b.label];
+  const halves = String(a.label || "").split(" · ");
+  if (halves.length === 2 && halves.every((h) => h.trim())) return halves.map((h) => human(h.trim()));
+  return [human(a.key), human(b.key)];
+};
 /** An activity row's time: "19:20", or "Yesterday 19:20" as the day over the time, in a column
  *  wide enough for it on every row of that log (a cycle's last line is often yesterday's). */
 const logTime = (t, all) => {
@@ -2536,9 +2575,15 @@ class RoomwisePage extends HTMLElement {
   }
 
   /** A share of a light, steppers for evening and night: "Same as Settings" unless set here. */
-  _pctPair(label, paths, fallbacks, arias, extra = "") {
-    const steppers = paths.map((p, i) => this._num(p, { label: arias[i], min: 1, max: 100, step: 5, fallback: fallbacks[i] })).join("");
-    return this._field(esc(label), `${steppers}<span class="small">%</span>`, { path: paths[0], extra });
+  _pctPair(label, paths, fallbacks, arias, extra = "", names = ["Evening", "Night"]) {
+    const steppers = paths.map((p, i) => this._pairBox(names[i], this._num(p, { label: arias[i], min: 1, max: 100, step: 5, fallback: fallbacks[i] }),
+      i === paths.length - 1 ? `<span class="small">%</span>` : "")).join("");
+    return this._field(esc(label), steppers, { path: paths[0], extra });
+  }
+
+  /** One box of a pair: its own small label over the stepper (and the unit beside it). */
+  _pairBox(name, stepper, unit = "") {
+    return `<span class="pr"><span class="prl">${esc(name)}</span><span class="prc">${stepper}${unit}</span></span>`;
   }
 
   // Staircase ------------------------------------------------------------------------------------------
@@ -4001,9 +4046,12 @@ class RoomwisePage extends HTMLElement {
         min: x.least ?? 0, max: x.kind === "percent" ? 100 : null, fallback: house(x) });
       const unit = (x) => (KIND_UNITS[x.kind] ? `<span class="small">${esc(KIND_UNITS[x.kind])}</span>` : "");
       const both = pair ? [i, pair] : [i];
-      const controls = pair && KIND_UNITS[pair.kind] === KIND_UNITS[i.kind]
-        ? `${one(i, i.label || human(i.key))}${one(pair, pair.label || human(pair.key))}${unit(i)}`
-        : both.map((x) => `${one(x, x.label || human(x.key))}${unit(x)}`).join("");
+      const names = pair ? pairLabels(i, pair) : [];
+      const aria = (k) => `${i.label || human(i.key)}: ${names[k]}`;
+      const controls = !pair ? `${one(i, i.label || human(i.key))}${unit(i)}`
+        : KIND_UNITS[pair.kind] === KIND_UNITS[i.kind]
+          ? `${this._pairBox(names[0], one(i, aria(0)))}${this._pairBox(names[1], one(pair, aria(1)), unit(i))}`
+          : both.map((x, k) => this._pairBox(names[k], one(x, aria(k)), unit(x))).join("");
       const linked = both.filter((x) => house(x) != null);
       const extra = linked.length ? this._fromLine(linked.map((x) => `form/${x.key}`), linked.map(house)) : "";
       return { field: newField(this._field(`${label}${nb}`, controls, { hint: help, path, extra })) };
@@ -4654,9 +4702,9 @@ class RoomwisePage extends HTMLElement {
     const lines = this._outcomeLines().map(([o, path]) => {
       const ed = this._tplEditor(path, { quoted: true });
       const v = getAt(rc.model.words, path) ?? "";
-      return `<div class="irow"><span class="kw br">${esc(o.replace(/_/g, " "))}</span><span class="nm" style="grid-column:2 / 5;font-weight:400">“${this._tplHtml(v).replace(/class="v"/g, 'style="color:var(--accent-ink)"').replace(/class="o"/g, 'style="color:var(--c-blk)"')}”</span><button type="button" class="btn sm quiet" aria-expanded="${rc.tplEdit === path}" ${open(path)}>${rc.tplEdit === path ? "Done" : "Edit"}</button></div>${ed || ""}`;
+      return `<div class="irow wl"><span class="kw br">${esc(o.replace(/_/g, " "))}</span><span class="nm">“${this._tplHtml(v).replace(/class="v"/g, 'style="color:var(--accent-ink)"').replace(/class="o"/g, 'style="color:var(--c-blk)"')}”</span><button type="button" class="btn sm quiet" aria-expanded="${rc.tplEdit === path}" ${open(path)}>${rc.tplEdit === path ? "Done" : "Edit"}</button></div>${ed || ""}`;
     }).join("");
-    const outcomes = lines ? `<section><div class="sl">Activity and Trips <span class="est">— one line per outcome</span></div><div class="band">${lines}</div></section>` : "";
+    const outcomes = lines ? `<section><div class="sl">Activity and Trips <span class="est">— one line per outcome</span></div><div class="band wl">${lines}</div></section>` : "";
     return `<section><div class="sl">What it does <span class="est">— the sentence on Now and in the list</span></div><div class="band">${does}<div class="legendline"><span><span style="color:var(--accent-ink)">{ }</span> a setting, shown as its chip</span><span><span style="color:var(--c-blk)">[ ]</span> only when the settings inside are filled</span><span>Type { to pick a setting</span></div>${preview}</div></section>
       ${outcomes}<div class="replaces">Leave a sentence empty and Roomwise writes a plain one from the steps, so a quick recipe still reads well.</div>`;
   }

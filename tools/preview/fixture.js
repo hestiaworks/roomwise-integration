@@ -2085,7 +2085,7 @@ window.RW_FIXTURE = {
     "light.staircase_led": "Staircase LED",
     "light.fixture_rail_led": "Handrail LED",
     "light.kitchen_led": "Kitchen LED",
-    "binary_sensor.entryway": "Entryway Motion Sensor"
+    "binary_sensor.entryway": "Розміщення в передпокої"
    },
    "does": [
     {
@@ -2150,7 +2150,7 @@ window.RW_FIXTURE = {
      "v": "40 %"
     },
     {
-     "k": "Entryway Motion Sensor",
+     "k": "Розміщення в передпокої",
      "v": "nobody · not keeping it on"
     },
     {
@@ -2601,7 +2601,7 @@ window.RW_FIXTURE = {
        "cls": "w"
       },
       {
-       "text": "Entryway Motion Sensor",
+       "text": "Розміщення в передпокої",
        "cls": "chip sn",
        "edit": {
         "id": "stairs.down",
@@ -15081,7 +15081,7 @@ window.RW_FIXTURE = {
    "entities": [
     {
      "entity_id": "binary_sensor.entryway",
-     "name": "Entryway Motion Sensor",
+     "name": "Розміщення в передпокої",
      "area": "entryway"
     },
     {
@@ -15589,7 +15589,7 @@ window.RW_FIXTURE = {
    "entities": [
     {
      "entity_id": "binary_sensor.entryway",
-     "name": "Entryway Motion Sensor",
+     "name": "Розміщення в передпокої",
      "area": "entryway"
     },
     {

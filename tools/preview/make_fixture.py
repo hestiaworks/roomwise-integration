@@ -52,7 +52,7 @@ YESTERDAY = (2026, 12, 10)
 HOUSE = HouseSettings()
 NAMES = {
     "binary_sensor.stairs_bottom": "Staircase Down Motion Sensor", "binary_sensor.stairs_top": "Hallway Motion Sensor",
-    "sensor.stairs_bottom_distance": "Staircase Down Distance", "binary_sensor.entryway": "Entryway Motion Sensor",
+    "sensor.stairs_bottom_distance": "Staircase Down Distance", "binary_sensor.entryway": "Розміщення в передпокої",
     "light.staircase_led": "Staircase LED", "light.fixture_rail_led": "Handrail LED", "light.kitchen_led": "Kitchen LED",
     "light.fixture_counter_led": "Kitchen Sink LED",
     "sensor.bath_humidity": "Bathroom Temp Sensor", "switch.bath_fan": "Bathroom fan", "light.bath_led": "Bathroom LED",

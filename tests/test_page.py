@@ -55,5 +55,6 @@ def test_fonts_are_the_shared_ones():
             "roboto-mono-latin.woff2", "OFL.txt"} <= set(names)
     bp = ROOT.parents[2] / "backup-power-integration/custom_components/backup_power/frontend/fonts"
     if bp.exists():  # the sibling is only there on a development machine
-        for n in names:
+        # the shared faces; the Cyrillic subsets, OFL.txt (Roboto's line) and README.md are Roomwise's own
+        for n in ("barlow-400.woff2", "barlow-500.woff2", "barlow-600.woff2", "barlow-700.woff2", "roboto-mono-latin.woff2"):
             assert (ROOT / "frontend/fonts" / n).read_bytes() == (bp / n).read_bytes(), n
