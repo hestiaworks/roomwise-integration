@@ -11,7 +11,8 @@
 All three are version 1 and are written on their first load, so they all exist after the
 first start. `roomwise` is minor 2 since 0.2 (`migrate_1_1` spells out 1.1 → 1.2: `cover_ids`
 become `taken_ids[automation_id]["cover"]`, a custom when row's `settings.within_m` moves to its
-first trigger, and the new keys start at their defaults); the other two stay minor 1.
+first trigger, `imported` becomes `{id: {"as", "at"}}`, and the new keys start at their defaults); the
+other two stay minor 1.
 """
 
 from __future__ import annotations
@@ -75,7 +76,9 @@ def _new_keys() -> dict[str, Any]:
 def migrate_1_1(data: dict) -> dict:
     """`roomwise` 1.1 (0.1) → 1.2 (0.2). Nothing is lost: a gentle cover's taken-over ids move to
     `taken_ids[automation_id]["cover"]`; an own-steps automation's WHEN row keeps its distance
-    limit on its first trigger (0.2 keeps it per trigger); the new keys start at their defaults."""
+    limit on its first trigger (0.2 keeps it per trigger); `imported` (a list of old ids) becomes
+    `{id: {"as": None, "at": None}}` (0.2 records what each became, and when); the new keys start at
+    their defaults."""
     out = deepcopy(dict(data))
     covers = out.pop("cover_ids", None) or {}
     taken = dict(out.get("taken_ids") or {})
@@ -84,6 +87,7 @@ def migrate_1_1(data: dict) -> dict:
     for key, value in _new_keys().items():
         out.setdefault(key, value)
     out["taken_ids"] = taken
+    out["imported"] = _imported(out.get("imported"))
     for a in (out.get("automations") or {}).values():
         for row in a.get("rows") or ():
             settings = row.get("settings") or {}
@@ -96,6 +100,13 @@ def migrate_1_1(data: dict) -> dict:
             else:
                 row.pop("settings", None)
     return out
+
+
+def _imported(value: Any) -> dict[str, dict]:
+    """`imported` as 0.2 keeps it: a 0.1 list of ids becomes `{id: {"as": None, "at": None}}`."""
+    if isinstance(value, Mapping):
+        return {str(k): {"as": (v or {}).get("as"), "at": (v or {}).get("at")} for k, v in value.items()}
+    return {str(k): {"as": None, "at": None} for k in value or ()}
 
 
 def _parse(value: Any) -> datetime | None:
@@ -125,7 +136,8 @@ class ConfigStore:
         self.house = HouseSettings()
         self.lights: dict[str, dict] = {}
         self.automations: dict[str, Automation] = {}
-        self.imported: set[str] = set()
+        # old automation id (or gentle_cover entry id) → {"as": the automation it became, "at": iso}
+        self.imported: dict[str, dict] = {}
         self.gentle_rooms: dict[str, str] = {}
         # automation id → {key: {"own": Roomwise's entity's own id, "old": the id it took over}}
         # (`takeover.py`); key "cover": a gentle cover's switch-over (0.1's `cover_ids`)
@@ -146,7 +158,7 @@ class ConfigStore:
         self.house = HouseSettings.from_dict(data.get("house") or {})
         self.lights = deepcopy(dict(data.get("lights") or {}))
         self.automations = {k: automation_from_dict(v) for k, v in (data.get("automations") or {}).items()}
-        self.imported = set(data.get("imported") or ())
+        self.imported = _imported(data.get("imported"))
         self.gentle_rooms = dict(data.get("gentle_rooms") or {})
         self.taken_ids = {k: {kk: dict(vv) for kk, vv in v.items()} for k, v in (data.get("taken_ids") or {}).items()}
         self.engine = EngineSettings.from_dict(data.get("engine") or {})
@@ -162,7 +174,7 @@ class ConfigStore:
             "house": self.house.to_dict(),
             "lights": deepcopy(self.lights),
             "automations": {k: automation_to_dict(a) for k, a in self.automations.items()},
-            "imported": sorted(self.imported),
+            "imported": {k: dict(v) for k, v in sorted(self.imported.items())},
             "gentle_rooms": dict(self.gentle_rooms),
             "taken_ids": {k: {kk: dict(vv) for kk, vv in v.items()} for k, v in self.taken_ids.items() if v},
             "engine": self.engine.to_dict(),

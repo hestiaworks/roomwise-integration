@@ -27,14 +27,14 @@ async def test_config_round_trip(hass, hass_storage):
     await config.async_load()
     config.house = HouseSettings(off_after_s=90)
     config.automations["echo_auto"] = echo_automation()
-    config.imported.add("1000000000001")
+    config.imported["1000000000001"] = {"as": None, "at": None}
     config.lights["light.a"] = {"steps": [10, 50, 100]}
     config.gentle_rooms["bedroom"] = "abcd1234"
     await config.async_save()
     again = ConfigStore(hass)
     await again.async_load()
     assert again.house.off_after_s == 90 and again.automations["echo_auto"] == echo_automation()
-    assert again.imported == {"1000000000001"} and again.lights == {"light.a": {"steps": [10, 50, 100]}}
+    assert again.imported == {"1000000000001": {"as": None, "at": None}} and again.lights == {"light.a": {"steps": [10, 50, 100]}}
     assert again.gentle_rooms == {"bedroom": "abcd1234"}
 
 

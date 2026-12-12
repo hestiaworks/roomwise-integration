@@ -19,9 +19,10 @@ held it is told (`by_hand=True`). Log lines become Activity entries; a run that
 acted without a line of its own gets one per command. At start, timers and timed
 actions that came due while Home Assistant was down fire first, in due order and
 marked late, then every automation gets `start`. Before that (every setup),
-`async_import_old` reads `automations.yaml` and adds what it recognises, switched off, and
+`async_import_old` reads `automations.yaml` and adds what it can read, switched off, and
 `async_import_gentle` does the same for the rooms of the `gentle_cover` module — both only when
-the owner ticked "copy my existing automations" on adding Roomwise (entry data `import_old`).
+the owner ticked "copy my existing automations" on adding Roomwise (entry data `import_old`);
+Import from Home Assistant does it for the ones picked, at any time (`importing.py`).
 While running, `moving.watch_old` pauses an automation whose old one is turned on again.
 
 Gentle moves: a `set_cover_position` step goes out as one call for the curtains sharing it, and
@@ -47,7 +48,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
@@ -70,9 +70,8 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 from homeassistant.util import dt as dt_util
-from homeassistant.util.yaml import load_yaml
 
-from . import blocks, catch_up, engine, importer, moving, periods, recipes, view, zigbee
+from . import blocks, catch_up, engine, importer, importing, moving, periods, recipes, view, zigbee
 from .recipes import apply
 from .recipes.compile import build_rows as compile_rows
 from .activity import Entry, entry_of
@@ -103,8 +102,6 @@ _LOGGER = logging.getLogger(__name__)
 LONG_TIMER = timedelta(seconds=60)  # a timer further off than this is saved at once
 LATE = "while Home Assistant was off"
 HOUSE_AREA = "House"
-AUTOMATIONS_FILE = "automations.yaml"
-HELPER_DOMAINS = ("input_boolean.", "counter.")
 PLUG_LATER = timedelta(minutes=10)  # a watched plug still off after the notice: turned on this often
 _GONE = ("unavailable", "unknown")
 _ON = ("light_on", "turn_on")
@@ -529,7 +526,7 @@ class RoomwiseCoordinator:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    # ---- the old automations --------------------------------------------------------------
+    # ---- the old automations (`importing.py`) ----------------------------------------------
 
     @property
     def imports_on(self) -> bool:
@@ -537,201 +534,25 @@ class RoomwiseCoordinator:
         return bool(self.entry.data.get(IMPORT_OLD))
 
     async def async_import_old(self) -> list[Imported]:
-        """Old automations in `automations.yaml` that Roomwise recognises, added switched off —
-        only if the owner asked for copies when adding Roomwise (`imports_on`).
-
-        Read only: the file and the old automations are left as they are. An old automation is
-        imported once (its id is kept in `ConfigStore.imported`; one Roomwise can't read yet is
-        not kept, so a later version picks it up). Seeds go into the runtime store."""
-        if not self.imports_on:
-            return []
-        path = self.hass.config.path(AUTOMATIONS_FILE)
-        try:
-            configs = await self.hass.async_add_executor_job(_read_automations, path)
-        except HomeAssistantError as err:
-            _LOGGER.warning("Could not read %s, nothing imported: %s", path, err)
-            return []
-        if self._backfill_seen(configs):
-            await self.config.async_save()
-        configs = [c for c in configs if str(c.get("id", "")) not in self.config.imported]
-        if not configs:
-            return []
-        entity_of, helpers = self._automation_entities(), self._helper_states(configs)
-        topics = await zigbee.async_topic_to_device(self.hass)
-        found: list[Imported] = []
-        for config in configs:
-            # One at a time: an old automation in a shape Roomwise doesn't expect is skipped (and
-            # not recorded, so it is tried again once fixed); the others still come in.
-            try:
-                these = importer.import_all(
-                    [config], entity_of, self._area_of, self._expand,
-                    self.config.house, topics,
-                    helpers,
-                )
-                found += these
-                for imp in these:
-                    self._seen_helpers(config, imp)
-            except Exception:  # noqa: BLE001 - a bad old automation must never stop Roomwise
-                _LOGGER.exception("Could not import the old automation %s (%s); left as it is",
-                                  config.get("alias"), config.get("id"))
-        new_ids: list[str] = []
-        for imp in found:
-            a = imp.automation
-            aid, n = a.id, 2
-            while aid in self.config.automations:
-                aid, n = f"{a.id}_{n}", n + 1
-            self.config.automations[aid] = replace(a, id=aid)
-            new_ids.append(aid)
-            self.config.imported.add(imp.ha_id)
-            for light, value in (imp.seed.get("lights") or {}).items():
-                # a light another switch already set up keeps its step and direction
-                self.runtime.lights.setdefault(light, dict(value))
-            if memory := imp.seed.get("memory"):
-                run = self.runtime.runs.get(aid, RunState.empty())
-                self.runtime.runs[aid] = replace(run, memory={**run.memory, **{k: dict(v) for k, v in memory.items()}})
-            _LOGGER.info("Imported %s as %s (switched off)%s", imp.alias, aid,
-                         f"; inputs ignored: {', '.join(imp.ignored_inputs)}" if imp.ignored_inputs else "")
-        # an imported Tariff sync: the tariff setting is offered what it copies (and its meters)
-        self.electricity.offer_import(new_ids)
-        if found:
-            await self.config.async_save()
-            await self.runtime.async_save_now()
-        return found
-
-    def _backfill_seen(self, configs: list[dict]) -> bool:
-        """Old automations imported before 0.2 kept no helpers: those their configs name are noted now,
-        with the recipe of the automation that replaced each. True if anything was added."""
-        entity_of = self._automation_entities()
-        added = False
-        for config in configs:
-            old = entity_of.get(str(config.get("id", "")))
-            if str(config.get("id", "")) not in self.config.imported or old is None:
-                continue
-            a = next((a for a in self.config.automations.values()
-                      if any(r.kind == "automation" and r.id == old for r in a.replaces)), None)
-            rid = a.recipe.id if a is not None and a.recipe is not None else "tariff" if any(
-                r.id == old for r in self.config.tariff.replaces) else None
-            for eid, why in importer.helpers_named(config, rid, str(config.get("alias") or "")).items():
-                seen = self.config.helpers_seen.setdefault(eid, {"why": why, "olds": []})
-                if old not in seen["olds"]:
-                    seen["olds"].append(old)
-                    added = True
-        return added
-
-    def _seen_helpers(self, config: dict, imp: Imported) -> None:
-        """The hand-made helpers an imported automation names, kept with why (Settings' "No longer
-        used" lists one once whatever replaced the old automation is on and nothing uses it)."""
-        rid = imp.automation.recipe.id if imp.automation.recipe is not None else None
-        for eid, why in importer.helpers_named(config, rid, imp.alias).items():
-            seen = self.config.helpers_seen.setdefault(eid, {"why": why, "olds": []})
-            if imp.entity_id and imp.entity_id not in seen["olds"]:
-                seen["olds"].append(imp.entity_id)
+        """At every setup, with `imports_on`: every old automation Roomwise can read, switched off."""
+        return await importing.async_import_old(self)
 
     async def async_import_gentle(self) -> list[Imported]:
-        """The `gentle_cover` module's rooms (read only: their entries are left as they are).
-
-        At every start the rooms are read again into `ConfigStore.gentle_rooms`; a room not seen
-        before becomes a Gentle curtains automation, switched off, replacing its entry — only with
-        `imports_on`; the rooms themselves are read either way (the page's room list needs them)."""
-        try:
-            entries = [{"entry_id": e.entry_id, "title": e.title, "data": dict(e.data), "options": dict(e.options)}
-                       for e in self.hass.config_entries.async_entries(importer.GENTLE_COVER)]
-            rooms = importer.gentle_rooms(entries, self._room_area)
-            replaced = {r.id for a in self.config.automations.values() for r in a.replaces
-                        if r.kind == importer.GENTLE_COVER}
-            new = [e for e in entries if e["entry_id"] not in self.config.imported and e["entry_id"] not in replaced]
-            found = importer.gentle_cover_imports(new, self._room_area) if self.imports_on else []
-        except Exception:  # noqa: BLE001 - a room Roomwise can't read must never stop Roomwise
-            _LOGGER.exception("Could not read the gentle_cover rooms; nothing imported")
-            return []
-        changed = rooms != self.config.gentle_rooms
-        self.config.gentle_rooms = rooms
-        for imp in found:
-            a = imp.automation
-            aid, n = a.id, 2
-            while aid in self.config.automations:
-                aid, n = f"{a.id}_{n}", n + 1
-            self.config.automations[aid] = replace(a, id=aid)
-            self.config.imported.add(imp.ha_id)
-            _LOGGER.info("Imported %s as %s (switched off)", imp.alias, aid)
-        if found or changed:
-            await self.config.async_save()
-        return found
+        return await importing.async_import_gentle(self)
 
     async def async_import_appliance_cycles(self) -> tuple[list[Imported], dict[str, dict]]:
-        """The `appliance_cycle` module's entries (read only: they are left as they are), only with
-        `imports_on`. An entry is imported once (`ConfigStore.appliance_entries`: entry id → the
-        automation it went to): into the Appliance automation already reading its sensor (its form
-        values and the entry added to what it replaces; one switched on keeps reading the old sensor
-        until a switch-on takes it over), else as a new one, switched off. Returns what was made and
-        what was merged."""
-        if not self.imports_on:
-            return [], {}
-        try:
-            reg = er.async_get(self.hass)
-            done = set(self.config.appliance_entries) | {
-                r.id for a in self.config.automations.values() for r in a.replaces if r.kind == importer.APPLIANCE_CYCLE}
-            entries = [{"entry_id": e.entry_id, "title": e.title, "options": dict(e.options)}
-                       for e in self.hass.config_entries.async_entries(importer.APPLIANCE_CYCLE)
-                       if e.entry_id not in done]
-            sensor_of = {e["entry_id"]: x.entity_id for e in entries for x in er.async_entries_for_config_entry(reg, e["entry_id"])
-                         if x.domain == "sensor" and x.platform == importer.APPLIANCE_CYCLE}
-            found, updates = importer.appliance_cycle_imports(entries, self.config.automations, sensor_of, self._area_of)
-        except Exception:  # noqa: BLE001 - an entry Roomwise can't read must never stop Roomwise
-            _LOGGER.exception("Could not read the appliance_cycle entries; nothing imported")
-            return [], {}
-        for aid, change in updates.items():
-            a = self.config.automations[aid]
-            self.config.automations[aid] = replace(a, recipe=replace(a.recipe, form=change["form"]),
-                                                   replaces=tuple(change["replaces"]))
-            for r in change["replaces"]:
-                if r.kind == importer.APPLIANCE_CYCLE:
-                    self.config.appliance_entries.setdefault(r.id, aid)
-            _LOGGER.info("Appliance Cycle settings copied into %s", a.name)
-        for imp in found:
-            a = imp.automation
-            aid, n = a.id, 2
-            while aid in self.config.automations:
-                aid, n = f"{a.id}_{n}", n + 1
-            self.config.automations[aid] = replace(a, id=aid)
-            self.config.appliance_entries[imp.ha_id] = aid
-            _LOGGER.info("Imported %s as %s (switched off)", imp.alias, aid)
-        if found or updates:
-            await self.config.async_save()
-            self._notify()
-        return found, updates
+        return await importing.async_import_appliance_cycles(self)
 
     async def async_import_again(self, a: Automation) -> list[str]:
-        """The old automations (and gentle_cover rooms) a deleted automation replaced, imported
-        again at once, switched off. Returns the new automations' ids: none when the owner chose
-        no copies when adding Roomwise."""
-        if not self.imports_on:
-            return []
-        reg = er.async_get(self.hass)
-        for r in a.replaces:
-            entry = reg.async_get(r.id) if r.kind == "automation" else None
-            self.config.imported.discard(entry.unique_id if entry is not None else r.id)
-        before = set(self.config.automations)
-        await self.async_import_old()
-        await self.async_import_gentle()
-        for r in a.replaces:
-            if r.kind == importer.APPLIANCE_CYCLE:
-                self.config.appliance_entries.pop(r.id, None)
-        await self.async_import_appliance_cycles()
-        await self.config.async_save()
-        self._notify()
-        return sorted(set(self.config.automations) - before)
+        return await importing.async_import_again(self, a)
 
-    def _room_area(self, title: str, covers: list[str]) -> str | None:
-        """A gentle_cover room's area: the area of its name, else the one its curtains are in."""
-        area = ar.async_get(self.hass).async_get_area_by_name(title) if title else None
-        return area.id if area is not None else self._area_of(covers)
+    async def async_survey(self) -> list[importer.Candidate]:
+        """Import from Home Assistant: every automation there (and Appliance Cycle entry) with what it becomes."""
+        return await importing.async_survey(self)
 
-    def _automation_entities(self) -> dict[str, str]:
-        """Old automation id (the registry's unique id) → its entity id."""
-        reg = er.async_get(self.hass)
-        return {e.unique_id: e.entity_id for e in reg.entities.values()
-                if e.domain == "automation" and e.platform == "automation"}
+    async def async_import(self, ha_ids) -> list[str]:
+        """The picked ones, switched off, each replacing its old one (which keeps running)."""
+        return await importing.async_import(self, ha_ids)
 
     def _expand(self, target: dict) -> list[str]:
         """A target (entities, devices, areas, floors, labels) as entity ids: those named first."""
@@ -754,14 +575,6 @@ class RoomwiseCoordinator:
             if area is not None:
                 found.append(area)
         return max(found, key=found.count) if found else None
-
-    def _helper_states(self, configs: list) -> dict[str, str]:
-        """Current states of the `input_boolean.*` / `counter.*` helpers the configs name."""
-        out: dict[str, str] = {}
-        for eid in _strings(configs):
-            if eid.startswith(HELPER_DOMAINS) and (state := self.hass.states.get(eid)) is not None:
-                out[eid] = state.state
-        return out
 
     # ---- My recipes ---------------------------------------------------------------------
 
@@ -2055,25 +1868,6 @@ def _button_switches(rows) -> set[tuple[str | None, str | None]]:
     routed by either: the topic still works before Zigbee2MQTT has announced the device."""
     return {(t.device_id, t.topic) for r in rows if r.kind == "when"
             for t in r.triggers if t.kind == "button" and (t.device_id or t.topic)}
-
-
-def _read_automations(path: str) -> list[dict]:
-    """`automations.yaml` as a list of configs (none when the file is missing). In the executor."""
-    if not os.path.isfile(path):
-        return []
-    data = load_yaml(path)
-    return [c for c in data if isinstance(c, dict)] if isinstance(data, list) else []
-
-
-def _strings(value: Any) -> Iterator[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, Mapping):
-        for v in value.values():
-            yield from _strings(v)
-    elif isinstance(value, (list, tuple)):
-        for v in value:
-            yield from _strings(v)
 
 
 def _due(run: RunState, now: datetime) -> list[tuple[str, datetime]]:

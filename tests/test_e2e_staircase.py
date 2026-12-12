@@ -251,7 +251,7 @@ async def test_the_page_offers_import_again_only_when_copies_were_chosen(hass, r
 async def test_nothing_is_copied_when_the_owner_said_no(hass, rw_old_not_copied):
     """Owner's decision: no copies unless asked, at that start or any later one."""
     rt = rw_old_not_copied
-    assert rt.config.automations == {} and rt.config.imported == set()
+    assert rt.config.automations == {} and rt.config.imported == {}
     assert await rt.coordinator.async_import_old() == []
     assert hass.states.get("automation.staircase_down_light").state == "on"   # left as it is
     assert await rt.coordinator.async_import_again(

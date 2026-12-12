@@ -12,6 +12,8 @@
   (error `old_on` with the old ones' `names`, as an automation's), `tariff/disable`.
 - Settings: `house/get`, `house/save`, `lights/save` (a dimmable light's own steps and start-low);
   `engine/get`, `engine/save` (Settings › Roomwise: pause all, catch up, gone after, keep, notify targets).
+- Import from Home Assistant: `import/list {show: new|all}` (`{line, rows}`), `import/run {ids}`
+  (`{created}`: each switched off, its old one left running).
 - `recipes` (My recipes, the Library, and the New automation tiles with each recipe's fields for a
   draft), `activity`, `trips`.
 - One recipe: `recipe/get`, `check` (the editor's problems), `complete` (what fits at the cursor),
@@ -46,7 +48,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from . import activity, electricity, moving, recipes, trips, unused, usage, view, zigbee
+from . import activity, electricity, importing, moving, recipes, trips, unused, usage, view, zigbee
 from .const import DOMAIN
 from .house import EngineSettings, HouseSettings, validate_engine, validate_house
 from .model import Automation, Replaced, row_from_dict, row_to_dict, validate_rows
@@ -601,6 +603,53 @@ async def ws_unused(hass, connection, msg, co) -> None:
     connection.send_result(msg["id"], await unused.async_unused(hass, co))
 
 
+# --- Import from Home Assistant -------------------------------------------------------------
+
+def _import_line(found: list) -> str:
+    """"34 automations in Home Assistant · 29 Roomwise can read · 3 already in Roomwise" (the
+    automations only: Appliance Cycle entries are listed under them)."""
+    autos = [c for c in found if not importing.is_entry(c)]
+    n = len(autos)
+    read = sum(1 for c in autos if c.becomes in ("recipe", "own"))
+    already = sum(1 for c in autos if c.becomes == "already")
+    return (f"{n} automation{'s' if n != 1 else ''} in Home Assistant · {read} Roomwise can read · "
+            f"{already} already in Roomwise")
+
+
+@_command({"type": "import/list", vol.Optional("show", default="new"): vol.In(["new", "all"])})
+async def ws_import_list(hass, connection, msg, co) -> None:
+    """Automations › Import from Home Assistant: `{line, rows: [Candidate + preview]}` — "new" leaves
+    out those already in Roomwise. `preview`: what each would do (the card's line); none when unreadable."""
+    found = await co.async_survey()
+    names = {s.entity_id: s.name for s in hass.states.async_all()}
+    rows = []
+    previews = await _previews(co, [c for c in found if c.becomes in ("recipe", "own")], names)
+    for c in found:
+        if msg["show"] == "new" and c.becomes == "already":
+            continue
+        rows.append({**c.to_dict(), "preview": previews.get(c.ha_id, [])})
+    connection.send_result(msg["id"], {"line": _import_line(found), "rows": rows})
+
+
+async def _previews(co, found: list, names: Mapping[str, str]) -> dict[str, list[dict]]:
+    """Each one as it would be imported (nothing is kept): its line."""
+    made = await importing.async_preview(co, [c.ha_id for c in found])
+    out: dict[str, list[dict]] = {}
+    for ha_id, a in made.items():
+        try:
+            out[ha_id] = view.preview(a, names, co.config.house)
+        except Exception:  # noqa: BLE001 - a line that can't be drawn leaves the row without one
+            out[ha_id] = []
+    return out
+
+
+@_command({"type": "import/run", vol.Required("ids"): [str]})
+async def ws_import_run(hass, connection, msg, co) -> None:
+    """The ticked ones brought in, each switched off and replacing its old one (which keeps
+    running): `{created: [automation ids]}`; one already in Roomwise is not brought in twice."""
+    connection.send_result(msg["id"], {"created": await co.async_import(msg["ids"])})
+
+
 # --- Settings ------------------------------------------------------------------------------
 
 @_command({"type": "house/get"}, is_async=False)
@@ -993,7 +1042,8 @@ COMMANDS = (ws_subscribe, ws_get, ws_save, ws_quick, ws_create, ws_enable, ws_di
             ws_delete, ws_house_get, ws_house_save, ws_light_save, ws_recipes, ws_activity, ws_trips, ws_candidates,
             ws_buttons, ws_listen, ws_recipe_get, ws_recipe_check, ws_recipe_complete, ws_recipe_add, ws_recipe_new,
             ws_recipe_save, ws_recipe_update, ws_make_setting, ws_helper_rename, ws_made, ws_unused,
-            ws_tariff_get, ws_tariff_save, ws_tariff_enable, ws_tariff_disable, ws_engine_get, ws_engine_save)
+            ws_tariff_get, ws_tariff_save, ws_tariff_enable, ws_tariff_disable, ws_engine_get, ws_engine_save,
+            ws_import_list, ws_import_run)
 
 
 @callback

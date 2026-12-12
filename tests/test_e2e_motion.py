@@ -136,7 +136,7 @@ async def test_import_runs_once_per_old_automation(hass, hass_storage, rw_with_o
 
 async def test_imported_ids_are_remembered_but_not_the_raw_one(hass, hass_storage, rw_with_old):
     recognised = {IDS[k] for k in ("toilet", "hallway", "hallway_2", "kitchen_motion", "kitchen_switch")}
-    assert rw_with_old.config.imported == recognised
+    assert set(rw_with_old.config.imported) == recognised
     assert set(hass_storage["roomwise"]["data"]["imported"]) == recognised
 
 
@@ -192,7 +192,7 @@ async def test_no_automations_file_imports_nothing(hass, hass_storage, freezer, 
     hass.config.config_dir = str(tmp_path)
     freezer.move_to(T0)
     rw = await start(hass)
-    assert rw.config.automations == {} and rw.config.imported == set()
+    assert rw.config.automations == {} and rw.config.imported == {}
 
 
 async def test_a_broken_automations_file_does_not_stop_roomwise(hass, hass_storage, freezer, tmp_path):
@@ -215,7 +215,7 @@ async def test_a_malformed_old_automation_is_skipped_and_retried_later(hass, has
     freezer.move_to(T0)
     rw = await start(hass)
     assert [a.name for a in rw.config.automations.values()] == ["Good light"]
-    assert rw.config.imported == {"1000000000202"}                          # the bad one is tried again next start
+    assert set(rw.config.imported) == {"1000000000202"}                          # the bad one is tried again next start
 
 
 async def test_import_leaves_the_old_automations_and_file_alone(hass, rw_with_old, tmp_path):

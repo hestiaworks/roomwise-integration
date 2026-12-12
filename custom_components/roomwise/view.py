@@ -342,6 +342,13 @@ def _line(a: Automation, form: Mapping, rows, names) -> list[dict]:
     return sentence.line(text)
 
 
+def preview(a: Automation, names: Mapping[str, str], house: HouseSettings) -> list[dict]:
+    """What an automation does, as the Import list shows it under each one (the card's line)."""
+    rows = recipes.rows_of(a, house)
+    form = recipes.effective_form(a, house) if a.recipe is not None else {}
+    return _line(a, form, rows, names)
+
+
 CANT_RUN = "can’t run as set up — open its Settings"
 
 

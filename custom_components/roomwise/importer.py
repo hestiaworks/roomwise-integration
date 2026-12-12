@@ -20,14 +20,15 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any
+from datetime import datetime, tzinfo
+from typing import Any, Literal
 
 from .blocks.button import CLICKS, label_of
 from .blocks.watchdog import DEFAULTS as WATCHDOG_DEFAULTS
 from .blocks.watchdog import PERSISTENT
 from .gentle.curve import CLOSE, OPEN, PRESETS
 from .house import HouseSettings, diff
-from .model import Automation, Replaced
+from .model import Action, Automation, Condition, Replaced, Row, Trigger
 from .periods import PERIODS, Start
 from .recipes import new_from_recipe
 
@@ -855,3 +856,288 @@ def _why(eid: str, recipe_id: str | None, alias: str) -> str:
     if recipe_id in _MOTION_RECIPES and domain == "input_boolean":
         return "the old motion light’s “turned off by hand” memory · Roomwise remembers it now"
     return f"named by the old automation “{alias}”" if alias else "named by an old automation"
+
+
+# --- Import at any time: what each automation in Home Assistant becomes ----------------------
+
+@dataclass(frozen=True)
+class Candidate:
+    """One automation in Home Assistant (or an Appliance Cycle entry) on the Import list.
+
+    `becomes`: a recipe, your own steps, already in Roomwise, or unreadable (`why` says what Roomwise
+    can't read). `note`: the small line under its name ("blueprint: motion light · Hallway",
+    "3 buttons · Kitchen", "time 07:30 → cover open · Bedroom", "imported on 12 Dec as “Staircase”")."""
+
+    ha_id: str
+    entity_id: str
+    alias: str
+    area_id: str | None
+    becomes: Literal["recipe", "own", "already", "unreadable"]
+    recipe: str | None
+    note: str
+    why: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"ha_id": self.ha_id, "entity_id": self.entity_id, "alias": self.alias, "area_id": self.area_id,
+                "becomes": self.becomes, "recipe": self.recipe, "note": self.note, "why": self.why}
+
+
+_TEMPLATE_CONDITION = "a template condition Roomwise can’t read"
+_HAS_TEMPLATE = "a template Roomwise can’t read"
+_UNREADABLE_STEP = {"delay": "a delay between steps", "choose": "a choose block", "if": "an if-then block",
+                    "repeat": "a repeat block", "wait_template": "a wait for a template",
+                    "wait_for_trigger": "a wait for a trigger", "parallel": "steps run side by side",
+                    "sequence": "a sequence block", "variables": "variables", "stop": "a stop step",
+                    "event": "an event it fires", "scene": "a scene it turns on", "condition": "a condition between steps"}
+
+
+class _Unreadable(Exception):
+    pass
+
+
+def _no_template(v: Any) -> None:
+    if any(_TEMPLATE.search(t) for t in _texts(v)):
+        raise _Unreadable(_HAS_TEMPLATE)
+
+
+def _seconds(v: Any) -> float | None:
+    n = _minutes(v)
+    if n is None:
+        raise _Unreadable("a duration Roomwise can’t read")
+    return _whole(n * 60)
+
+
+def _clock(v: Any) -> str:
+    text = str(v or "")
+    parts = text.split(":")
+    if len(parts) not in (2, 3) or not all(p.isdigit() and len(p) == 2 for p in parts):
+        raise _Unreadable("a time trigger at a helper’s time" if "." in text else "a time Roomwise can’t read")
+    if len(parts) == 3 and parts[2] == "00":
+        parts = parts[:2]
+    return ":".join(parts)
+
+
+def _own_triggers(triggers: list) -> list[Trigger]:
+    out: list[Trigger] = []
+    for t in triggers:
+        kind = _kind_of(t)
+        _no_template(t)
+        if kind == "state":
+            if t.get("attribute") is not None:
+                raise _Unreadable("a trigger on an attribute")
+            if t.get("not_to") is not None or t.get("not_from") is not None:
+                raise _Unreadable("a trigger on what a state is not")
+            entities = _entities(t.get("entity_id"))
+            if not entities:
+                raise _Unreadable("a state trigger with no entity")
+            for_s = _seconds(t["for"]) if t.get("for") is not None else None
+            out += [Trigger("state", entity=e, to=t.get("to"), from_=t.get("from"), for_s=for_s or None)
+                    for e in entities]
+        elif kind == "time":
+            out += [Trigger("time", at=_clock(at)) for at in _list(t.get("at"))]
+        elif _is_ha_start(t):
+            out.append(Trigger("ha_start"))
+        else:
+            raise _Unreadable(f"a {kind or 'kind of'} trigger Roomwise can’t read")
+    if not out:
+        raise _Unreadable("no trigger")
+    return out
+
+
+def _own_conditions(conditions: list) -> list[Condition]:
+    out: list[Condition] = []
+    for c in conditions:
+        kind = str(c.get("condition") or "")
+        if kind == "template":
+            raise _Unreadable(_TEMPLATE_CONDITION)
+        _no_template(c)
+        if kind == "and":
+            out += _own_conditions([x for x in _list(c.get("conditions")) if isinstance(x, Mapping)])
+        elif kind == "state":
+            if c.get("attribute") is not None:
+                raise _Unreadable("a condition on an attribute")
+            entities = _entities(c.get("entity_id"))
+            if not entities or c.get("for") is not None or c.get("match") == "any":
+                raise _Unreadable("a state condition Roomwise can’t read")
+            state = c.get("state")
+            is_ = list(state) if isinstance(state, (list, tuple)) else state
+            out += [Condition("state", entity=e, is_=is_) for e in entities]
+        elif kind == "numeric_state":
+            entities = _entities(c.get("entity_id"))
+            above, below = c.get("above"), c.get("below")
+            if (not entities or c.get("attribute") is not None or c.get("value_template") is not None
+                    or not all(v is None or (isinstance(v, (int, float)) and not isinstance(v, bool)) for v in (above, below))
+                    or (above is None and below is None)):
+                raise _Unreadable("a number condition Roomwise can’t read")
+            out += [Condition("numeric", entity=e, above=above, below=below) for e in entities]
+        elif kind == "time":
+            raise _Unreadable("a time condition Roomwise can’t read")
+        else:
+            raise _Unreadable(f"an “{kind}” condition Roomwise can’t read" if kind else "a condition Roomwise can’t read")
+    return out
+
+
+_ON_OFF = {"turn_on": "turn_on", "turn_off": "turn_off", "toggle": "toggle"}
+
+
+def _own_action(act: Mapping, expand: Callable[[dict], list[str]] | None) -> Action:
+    for key, words in _UNREADABLE_STEP.items():
+        if key in act and not _service_of(act):
+            raise _Unreadable(words)
+    service = _service_of(act)
+    if not service:
+        raise _Unreadable("a step Roomwise can’t read")
+    _no_template(act)
+    domain, _, verb = service.partition(".")
+    data = {k: v for k, v in dict(act.get("data") or {}).items() if k != "entity_id"}
+    targets = tuple(_target_ids(act, expand))
+    if domain == "light" and verb in ("turn_on", "turn_off"):
+        if verb == "turn_off" and not data:
+            return Action("light_off", targets)
+        if verb == "turn_on" and set(data) <= {"brightness_pct"}:
+            pct = data.get("brightness_pct")
+            if pct is not None and not (isinstance(pct, (int, float)) and not isinstance(pct, bool)):
+                raise _Unreadable(_HAS_TEMPLATE)
+            return Action("light_on", targets, brightness=int(pct) if pct is not None else None)
+        raise _Unreadable(f"light settings Roomwise can’t carry ({', '.join(sorted(data))})")
+    if domain in ("homeassistant", "switch", "fan") and verb in _ON_OFF and not data:
+        return Action(_ON_OFF[verb], targets)
+    if domain in ("switch", "fan", "cover"):
+        return Action("service", targets, params={"service": service, "data": data} if data else {"service": service})
+    if domain == "select" and verb == "select_option" and set(data) == {"option"}:
+        return Action("select", targets, params={"option": data["option"]})
+    if domain == "notify":
+        words = {k: str(v) for k, v in data.items() if k in ("title", "message")}
+        if set(data) - {"title", "message"}:
+            raise _Unreadable("notification data Roomwise can’t carry")
+        to = tuple(t for t in targets if t.startswith("notify.")) if verb == "send_message" else (service,)
+        if not to:
+            raise _Unreadable("a notification with no one to tell")
+        return Action("notify", to, params=words)
+    if service == "persistent_notification.create" and set(data) <= {"title", "message", "notification_id"}:
+        return Action("notify", (PERSISTENT,), params={k: str(v) for k, v in data.items() if k in ("title", "message")})
+    raise _Unreadable(f"the action {service} Roomwise can’t run")
+
+
+def own_steps(config: Mapping, expand: Callable[[dict], list[str]] | None = None) -> tuple[Row, ...] | str:
+    """A plain automation as your own steps (a WHEN row, its IF rows, its THEN rows), or the first
+    thing Roomwise can't read, in plain words ("a template condition Roomwise can’t read", "a delay
+    between steps", "a choose block")."""
+    triggers = [t for t in _list(config.get("triggers", config.get("trigger"))) if isinstance(t, Mapping)]
+    conditions = [c for c in _list(config.get("conditions", config.get("condition"))) if isinstance(c, Mapping)]
+    actions = [a for a in _list(config.get("actions", config.get("action"))) if isinstance(a, Mapping)]
+    if config.get("use_blueprint"):
+        return "a blueprint Roomwise has no recipe for"
+    try:
+        when = _own_triggers(triggers)
+        ifs = _own_conditions(conditions)
+        thens = [_own_action(a, expand) for a in actions]
+    except _Unreadable as err:
+        return str(err)
+    if not thens:
+        return "nothing it does"
+    rows = [Row("when", "when", triggers=tuple(when))]
+    rows += [Row(f"if.{i}", "if", condition=c) for i, c in enumerate(ifs, 1)]
+    rows += [Row(f"then.{i}", "then", action=a) for i, a in enumerate(thens, 1)]
+    return tuple(rows)
+
+
+# --- the small line under each ---
+
+_RECIPE_NOTE = {"motion_light": "blueprint: motion light", "staircase": "blueprint: motion light",
+                "appliance": "blueprint: appliance notify", "recovery": "blueprint: power-cycle recovery",
+                "tariff": "tariff sync", "watchdog": "sensor watchdog", "ha_start": "after Home Assistant starts"}
+
+
+def _with_area(text: str, area: str | None) -> str:
+    return f"{text} · {area}" if area else text
+
+
+def _trigger_words(t: Trigger, names: Mapping[str, str]) -> str:
+    if t.kind == "time":
+        return f"time {t.at}"
+    if t.kind == "ha_start":
+        return "Home Assistant starts"
+    name = names.get(t.entity or "") or t.entity or ""
+    return f"{name} {t.to}" if t.to is not None else f"{name} changes"
+
+
+def _action_words(a: Action) -> str:
+    if a.kind in ("light_on", "light_off"):
+        return f"light {a.kind.removeprefix('light_')}"
+    if a.kind in ("turn_on", "turn_off"):
+        return a.kind.replace("_", " ")
+    if a.kind == "service":
+        domain, _, verb = str(a.params.get("service", "")).partition(".")
+        verb = verb.replace(f"_{domain}", "").replace("_", " ")
+        return f"{domain} {verb}"
+    return {"select": "select option", "notify": "notify"}.get(a.kind, a.kind)
+
+
+def own_note(rows: tuple[Row, ...], names: Mapping[str, str], area: str | None) -> str:
+    """"time 07:30 → cover open · Bedroom"."""
+    when = next(r for r in rows if r.kind == "when")
+    does = [_action_words(r.action) for r in rows if r.kind == "then" and r.action is not None]
+    first = _trigger_words(when.triggers[0], names) + (" …" if len(when.triggers) > 1 else "")
+    return _with_area(f"{first} → {', '.join(dict.fromkeys(does))}", area)
+
+
+def _recipe_note(a: Automation, area: str | None) -> str:
+    if a.recipe is not None and a.recipe.id == "wall_switch":
+        n = len(a.recipe.form.get("buttons") or {})
+        return _with_area(f"{n} button{'s' if n != 1 else ''}", area)
+    return _with_area(_RECIPE_NOTE.get(a.recipe.id if a.recipe else "", "a recipe"), area)
+
+
+def already_note(name: str | None, at: datetime | None, tz: tzinfo | None) -> str:
+    """"imported on 12 Dec as “Staircase”"."""
+    when = f" on {at.astimezone(tz).day} {at.astimezone(tz).strftime('%b')}" if at is not None else ""
+    return f"imported{when} as “{name}”" if name else f"imported{when}"
+
+
+def survey(configs: list[dict], entity_of: Mapping[str, str], area_of: Callable[[list[str]], str | None],
+           expand: Callable[[dict], list[str]], imported: Mapping[str, tuple[str | None, datetime | None]], *,
+           house: HouseSettings | None = None, topics: Mapping[str, str] | None = None,
+           helper_states: Mapping[str, str] | None = None, area_name: Callable[[str | None], str | None] | None = None,
+           names: Mapping[str, str] | None = None, tz: tzinfo | None = None) -> list[Candidate]:
+    """Every automation in `automations.yaml` with what it becomes: a recipe (`import_all` knows
+    it), your own steps (`own_steps` reads it), already in Roomwise (`imported`: HA id → the name of
+    the Roomwise automation it became and when), or unreadable and why. In the file's order."""
+    house = house or HouseSettings()
+    names = names or {}
+    area_name = area_name or (lambda a: a)
+    out: list[Candidate] = []
+    for config in configs:
+        ha_id = str(config.get("id", ""))
+        alias = str(config.get("alias") or ha_id or "An automation without a name")
+        entity_id = entity_of.get(ha_id, "")
+        if ha_id in imported:
+            name, at = imported[ha_id]
+            out.append(Candidate(ha_id, entity_id, alias, None, "already", None, already_note(name, at, tz)))
+            continue
+        if not entity_id:
+            out.append(Candidate(ha_id, "", alias, None, "unreadable", None, "",
+                                 "no id in automations.yaml, so Roomwise can’t switch it off"))
+            continue
+        try:
+            found = import_all([config], entity_of, area_of, expand, house, topics or {}, helper_states or {})
+        except Exception:  # noqa: BLE001 - a shape Roomwise doesn't expect: read as plain steps instead
+            found = []
+        if found:
+            a = found[0].automation
+            out.append(Candidate(ha_id, entity_id, alias, a.area_id, "recipe", a.recipe.id if a.recipe else None,
+                                 _recipe_note(a, area_name(a.area_id))))
+            continue
+        rows = own_steps(config, expand)
+        if isinstance(rows, str):
+            out.append(Candidate(ha_id, entity_id, alias, None, "unreadable", None, "", rows))
+            continue
+        area = area_of(own_targets(rows))
+        out.append(Candidate(ha_id, entity_id, alias, area, "own", None, own_note(rows, names, area_name(area))))
+    return out
+
+
+def own_targets(rows) -> list[str]:
+    """What own steps switch (for the area they are in)."""
+    return [t for r in rows if r.kind == "then" and r.action is not None and r.action.kind != "notify"
+            for t in r.action.targets]
