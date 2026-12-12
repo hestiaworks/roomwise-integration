@@ -411,6 +411,8 @@ def _recipe_files(co) -> dict[str, tuple[str, list]]:
     used = {a.recipe.id for a in co.config.automations.values() if a.recipe is not None}
     out = {rid: (book.mine[rid].name if rid in book.mine else rid, found, rid in book.mine and rid in used)
            for rid, found in book.broken().items()}
+    for name in getattr(book, "bad_names", ()):
+        out[f"file:{name}"] = (name, [], False)
     if getattr(book, "folder_error", None):
         from .recipes.fileformat import FileProblem
         out[""] = ("My recipes", [FileProblem(1, f"{book.folder_error}.")], True)

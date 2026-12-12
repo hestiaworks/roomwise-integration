@@ -124,6 +124,7 @@ class RecipeBook:
         self._mtimes: dict[str, float] = {}  # recipe id → the mtime of the file as last read
         self.incoming: dict[str, RecipeFile] = {}  # a changed file that reads and builds, not taken yet
         self.folder_error: str | None = None  # why /config/roomwise/recipes/ can't be read, if it can't
+        self.bad_names: list[str] = []  # files in the folder whose name isn't a recipe id: passed over
 
     # ---- where ---------------------------------------------------------------------------
 
@@ -142,14 +143,21 @@ class RecipeBook:
         """Executor: each recipe file's mtime. A file gone between the listing and its stat is passed
         over (an editor that saves by delete-and-rename); the folder itself unreadable raises OSError."""
         if not self.folder.is_dir():
+            self.bad_names = []
             return {}
         out: dict[str, float] = {}
+        bad: list[str] = []
         for p in self.folder.glob(f"*{SUFFIX}"):
             try:
-                if p.is_file():
-                    out[p.stem] = p.stat().st_mtime
+                if not p.is_file():
+                    continue
+                if not ID.fullmatch(p.stem):  # "staircase copy.yaml": named, never read
+                    bad.append(p.name)
+                    continue
+                out[p.stem] = p.stat().st_mtime
             except FileNotFoundError:
                 continue
+        self.bad_names = sorted(bad)
         return out
 
     def _scan(self) -> dict[str, float]:
@@ -160,6 +168,8 @@ class RecipeBook:
         A file that isn't UTF-8 comes back with its odd bytes replaced, so the page can show it."""
         out: dict[str, tuple[str | None, float | None, str | None]] = {}
         for rid in ids:
+            if not ID.fullmatch(rid):
+                continue  # never a file of ours (a store written by hand)
             p = self.path(rid)
             try:
                 raw = p.read_bytes()
@@ -217,8 +227,11 @@ class RecipeBook:
             if self._take(found):
                 await self.config.async_save()
         except Exception as err:  # noqa: BLE001 - My recipes never stop Roomwise from starting
-            _LOGGER.exception("Roomwise: My recipes can't be read; the Library's recipes run")
+            _LOGGER.exception("Roomwise: My recipes can't be read; the recipes as they last were run")
             self.folder_error = f"{type(err).__name__}: {err}"
+            for rid, text in self.config.recipes_cache.items():  # what the store remembers runs
+                if rid not in self.mine and (r := parse(text, rid)[0]) is not None:
+                    self.mine[rid] = r
         self.use()
 
     async def async_check(self) -> bool:
@@ -391,11 +404,13 @@ class RecipeBook:
 
     async def async_ensure(self, recipe_ids: Iterable[str], *, quiet: bool = False) -> list[str]:
         """Every recipe an automation links to is in My recipes: the missing ones copied from the
-        Library under their own id. Returns the ids copied. `quiet`: a copy that can't be written
+        Library under their own id; a file already there is never written over. Returns the ids copied. `quiet`: a copy that can't be written
         (a full or read-only disk) is a Problem, not an error — the Library's version runs."""
         added = []
         for rid in sorted(set(recipe_ids)):
             if rid not in self.mine and rid in recipes.LIBRARY:
+                if await self.hass.async_add_executor_job(self.path(rid).exists):
+                    continue  # the owner's file, however it reads: never written over
                 lib = recipes.LIBRARY[rid]
                 text = copy_text(lib)
                 r, problems = parse(text, rid)

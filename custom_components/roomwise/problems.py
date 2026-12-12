@@ -257,6 +257,12 @@ def recipe_file_problem(recipe_id: str, name: str, found: list, keeps: bool = Tr
         return Problem("recipe_folder", "warning", "My recipes can’t be read",
                        f"/config/roomwise/recipes/: {found[0].text} Roomwise keeps running the recipes as they last were.",
                        None, None)
+    if recipe_id.startswith("file:"):  # a file whose name isn't a recipe id
+        name = recipe_id.removeprefix("file:")
+        return Problem(f"recipe_name:{name}", "warning", "A file in My recipes has a name Roomwise can’t use",
+                       f"{name}: a recipe file is named after its recipe: small letters, digits and _ only, "
+                       "like staircase_copy.yaml. Roomwise passes it over until it is renamed or moved out "
+                       "of /config/roomwise/recipes/.", None, None)
     first = found[0]
     gone = first.text.startswith("The file is gone")
     detail = f"{recipe_id}.yaml: {first.text}" if gone else f"{recipe_id}.yaml, line {first.line}: {first.text}"
