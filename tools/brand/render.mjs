@@ -10,7 +10,7 @@ const icon = (bg) => fs.readFileSync(path.join(ROOT, 'tools/brand/icon.svg'), 'u
 const face = (w) => "@font-face{font-family:Barlow;font-weight:" + w + ";src:url(data:font/woff2;base64," + fs.readFileSync(FONTS + "/barlow-" + w + ".woff2").toString("base64") + ") format('woff2')}";
 const logo = (bg, ink) => '<div style="width:440px;height:128px;display:flex;align-items:center;gap:20px;padding-left:40px;box-sizing:border-box;background:' + bg + ';border-top-left-radius:28px">'
   + '<svg viewBox="0 0 256 256" width="72" height="72">' + GLYPH + '</svg>'
-  + '<div style="font-family:Barlow;line-height:1.05"><div style="font-weight:700;font-size:36px;color:' + ink + '">Room</div><div style="font-weight:500;font-size:34px;color:#3DB8A8">wise</div></div></div>';
+  + '<div style="font-family:Barlow;line-height:1.05"><div style="font-weight:700;font-size:36px;color:' + ink + '">Room</div><div style="font-weight:500;font-size:34px;color:#F36D21">wise</div></div></div>';
 const b = await webkit.launch();
 for (const [suffix, scale] of [['', 1], ['@2x', 2]]) {
   const ctx = await b.newContext({ deviceScaleFactor: scale, viewport: { width: 440, height: 256 } });
