@@ -16,7 +16,7 @@ from datetime import timedelta
 from ..blocks.watchdog import DEFAULTS, PERSISTENT, UNAVAILABLE, duration
 from ..house import HouseSettings
 from ..model import Row, Trigger
-from ..sentence import C, P, Part, W
+from ..sentence import C, P, Part, W, placeholder
 from . import Field, RecipeDef, register
 
 ID = "watchdog"
@@ -78,7 +78,8 @@ def line(form: Mapping, names: Mapping[str, str]) -> str:
 
 
 def describe(form: Mapping, names: Mapping[str, str]) -> list[Part]:
-    return [C(_sensors(form, names), "sn"), W(f"{_state(form)} for"), C(_for(form), "num"), W("→ tell"),
+    sensors = C(_sensors(form, names), "sn") if form.get("entities") else placeholder("sensor")
+    return [sensors, W(f"{_state(form)} for"), C(_for(form), "num"), W("→ tell"),
             C(_who(form, names), "lt")]
 
 

@@ -22,7 +22,7 @@ from collections.abc import Mapping
 
 from ..house import HouseSettings
 from ..model import Action, Condition, Row, Trigger
-from ..sentence import C, P, Part, W, num
+from ..sentence import C, P, Part, W, num, placeholder
 from . import Field, RecipeDef, register
 
 ID = "staircase"
@@ -143,8 +143,8 @@ def line(form: Mapping, names: Mapping[str, str]) -> str:
 
 
 def describe(form: Mapping, names: Mapping[str, str]) -> list[Part]:
-    out = [W("Evening and night:"), C("bottom", "sn"), W("or"), C("top", "sn"), W("sensor sees someone →"),
-           *(C(n, "lt") for n in _names(form.get("lights") or (), names))]
+    lights = [C(n, "lt") for n in _names(form.get("lights") or (), names)] or [placeholder("lights")]
+    out = [W("Evening and night:"), C("bottom", "sn"), W("or"), C("top", "sn"), W("sensor sees someone →"), *lights]
     down = _names(form.get("down_lights") or (), names)
     if not down:
         return [*out, W("on")]

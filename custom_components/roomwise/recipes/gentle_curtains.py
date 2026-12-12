@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from ..gentle.block import DEFAULTS
 from ..house import HouseSettings
 from ..model import Row, Trigger
-from ..sentence import C, P, Part, W
+from ..sentence import C, P, Part, W, placeholder
 from . import Field, RecipeDef, register
 
 ID = "gentle_curtains"
@@ -98,7 +98,9 @@ def _how(value) -> str:
 
 def describe(form: Mapping, names: Mapping[str, str]) -> list[Part]:
     """"Living Room Curtains open over 20 min in short moves, slow at first · close over 10 min evenly"."""
-    return [C(_curtains(form, names), "lt"), W("open over"), C(_min(_v(form, "open_min")), "num"),
+    picked = any(c.get("entity") if isinstance(c, Mapping) else c for c in form.get("covers") or ())
+    return [C(_curtains(form, names), "lt") if picked else placeholder("covers"), W("open over"),
+            C(_min(_v(form, "open_min")), "num"),
             W(f"in short moves, {_how(_v(form, 'open_curve'))} · close over"),
             C(_min(_v(form, "close_min")), "num"), W(_how(_v(form, "close_curve")))]
 

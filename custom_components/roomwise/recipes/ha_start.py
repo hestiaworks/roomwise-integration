@@ -14,7 +14,7 @@ from collections.abc import Mapping
 
 from ..house import HouseSettings
 from ..model import Action, Row, Trigger
-from ..sentence import C, P, Part, W, num
+from ..sentence import C, P, Part, W, num, placeholder
 from . import Field, RecipeDef, register
 
 ID = "ha_start"
@@ -69,7 +69,8 @@ def line(form: Mapping, names: Mapping[str, str]) -> str:
 
 
 def describe(form: Mapping, names: Mapping[str, str]) -> list[Part]:
-    return [W("Home Assistant starts → wait"), C(num(_wait(form), "min"), "num"), W("→"), C(_does(form, names), "lt")]
+    return [W("Home Assistant starts → wait"), C(num(_wait(form), "min"), "num"), W("→"),
+            C(_does(form, names), "lt") if action_of(form.get("action")) is not None else placeholder("action")]
 
 
 def tile() -> list[Part]:

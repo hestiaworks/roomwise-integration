@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from ..house import HouseSettings
 from ..model import Row, Trigger
 from ..periods import PERIODS
-from ..sentence import C, P, Part, W, num
+from ..sentence import C, P, Part, W, num, placeholder
 from . import Field, RecipeDef, register
 
 ID = "motion_light"
@@ -94,8 +94,9 @@ def line(form: Mapping, names: Mapping[str, str]) -> str:
 
 
 def describe(form: Mapping, names: Mapping[str, str]) -> list[Part]:
-    return [W("While"), C(_names(list(form.get("sensors") or ()), names, "a sensor"), "sn"),
-            W("sees someone →"), C(_names(_lights(form), names, "lights"), "lt"),
+    sensors, lights = [e for e in form.get("sensors") or () if e], _lights(form)
+    return [W("While"), C(_names(sensors, names, ""), "sn") if sensors else placeholder("sensor"),
+            W("sees someone →"), C(_names(lights, names, ""), "lt") if lights else placeholder("lights"),
             W(f"{_how(form)} · off after nobody for"), C(_off_after(form), "num")]
 
 

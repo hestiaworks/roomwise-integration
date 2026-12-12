@@ -119,7 +119,7 @@ def test_automations_talk_to_the_websocket():
                  'type: "roomwise/automation/disable", automation_id: id, turn_old_on: old',
                  'type: "roomwise/automation/quick", automation_id: id, field, value',
                  'role="switch"', 'aria-expanded="${open}"', 'class="spark"', 'class="bmap"', 'class="card-q"',
-                 'class="stp s"', 'class="aexp-f"', ">Steps</button>", ">Open</button>", 'class="confirm-row"',
+                 'class="stp s"', 'class="aexp-f"', ">Steps</button>", ">Settings</button>", 'class="confirm-row"',
                  'role="alertdialog"', "this._data.relations", 'class="node blk"', "c.held", "c.live_cls"):
         assert here in js, here
 
@@ -446,3 +446,29 @@ def test_final_minors():
         assert here in js, here
     assert 'type="time"' not in js
     assert "hint: `Only one end saw someone: off after" not in js   # M8
+
+
+# --- 0.2 Task 2: the list row -----------------------------------------------------------------
+
+LIST_ROW_DECLS = [
+    ".xbtn{flex:none;width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:2px;background:var(--surface);color:var(--ink);font:600 16px/1 Barlow;cursor:pointer}",
+    ".xbtn:hover{background:var(--raised)}",
+    ".xbtn[aria-expanded=true]{background:var(--wash);border-color:transparent;color:var(--accent-ink)}",
+    ".xbtn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}",
+    ".arow2.v2{grid-template-columns:minmax(0,1fr) minmax(0,210px) auto 44px}",
+    ".amain .l1 b.nmlink{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}",
+    "@container page (max-width:640px){\n .arow2.v2{grid-template-columns:minmax(0,1fr) auto 44px}\n .arow2.v2 .ast{display:none}\n}",
+]
+
+
+def test_list_row_as_drawn():
+    js = PAGE.read_text()
+    for d in (".xbtn{flex:none;width:44px;height:44px;", ".arow2.v2{grid-template-columns:minmax(0,1fr) minmax(0,210px) auto 44px}"):
+        assert d in js
+    assert ">Open</button>" not in js and 'aria-label="Show more of ' in js
+    for d in LIST_ROW_DECLS:
+        assert d in own_css(js), d
+    for here in ('class="arow2 v2', 'class="xbtn" aria-expanded="${open}"', 'aria-label="Show less of ${esc(c.name)}"',
+                 'b class="nmlink"', 'class="amain" data-act="go"', 'part: "Settings" }))}">Settings</button>',
+                 'class="btn sm primary"'):
+        assert here in js, here

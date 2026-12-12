@@ -18,7 +18,7 @@ from datetime import timedelta
 from ..blocks.recovery import DEFAULTS, TRIES, TRY_EVERY
 from ..house import HouseSettings
 from ..model import Automation, Row, Trigger
-from ..sentence import C, P, Part, W
+from ..sentence import C, P, Part, W, placeholder
 from . import Field, RecipeDef, register
 
 ID = "recovery"
@@ -103,7 +103,8 @@ def line(form: Mapping, names: Mapping[str, str]) -> str:
 
 def describe(form: Mapping, names: Mapping[str, str]) -> list[Part]:
     name = form.get("device_name") or names.get(form.get("power_sensor") or "") or "The device"
-    return [C(name, "sn"), W("looks stuck → power-cycle"), C(_plug(form, names), "lt"),
+    plug = C(_plug(form, names), "lt") if form.get("plug_switch") else placeholder("switch")
+    return [C(name, "sn"), W("looks stuck → power-cycle"), plug,
             W("at most"), C(_attempts(form), "num")]
 
 

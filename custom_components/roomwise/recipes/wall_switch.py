@@ -25,7 +25,7 @@ from typing import Any
 
 from ..house import HouseSettings, validate_house
 from ..model import Action, Row, Trigger
-from ..sentence import C, P, Part, W
+from ..sentence import C, P, Part, W, placeholder
 from . import Field, RecipeDef, register
 
 ID = "wall_switch"
@@ -194,6 +194,11 @@ def map(form: Mapping, names: Mapping[str, str]) -> list[tuple[str, str]]:  # no
 
 def switch_name(form: Mapping, names: Mapping[str, str]) -> str:
     """The switch's name: its device's, else the middle of its action topic."""
+    return _named(form, names) or "a switch"
+
+
+def _named(form: Mapping, names: Mapping[str, str]) -> str | None:
+    """The switch's name, or None while no switch is picked."""
     for d in form.get("devices") or ():
         if d.get("device_id") and names.get(d["device_id"]):
             return names[d["device_id"]]
@@ -201,13 +206,14 @@ def switch_name(form: Mapping, names: Mapping[str, str]) -> str:
         if topic:
             parts = topic.split("/")
             return parts[-2] if len(parts) >= 2 and parts[-1] == "action" else parts[-1]
-    return "a switch"
+    return None
 
 
 def describe(form: Mapping, names: Mapping[str, str]) -> list[Part]:
     """"Each button of [Staircase Down Switch] → toggle [Kitchen LED] [Staircase LED] · double click:
     brightness steps · top left: kitchen lights off"."""
-    out: list[Part] = [W("Each button of"), C(switch_name(form, names), "sn")]
+    name = _named(form, names)
+    out: list[Part] = [W("Each button of"), C(name, "sn") if name else placeholder("switch")]
     toggled = _names(_toggled(form), names)
     rest: list[str] = []
     if any(click["do"] == "step" for _l, _c, click in _clicks(form)):

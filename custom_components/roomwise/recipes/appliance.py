@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from ..blocks.appliance import CURRENCY, EMOJI, STARTED_FROM
 from ..house import HouseSettings
 from ..model import Row, Trigger
-from ..sentence import C, P, Part, W
+from ..sentence import C, P, Part, W, placeholder
 from . import Field, RecipeDef, register
 
 ID = "appliance"
@@ -78,7 +78,9 @@ def line(form: Mapping, names: Mapping[str, str]) -> str:
 
 def describe(form: Mapping, names: Mapping[str, str]) -> list[Part]:
     name = form.get("appliance_name") or names.get(form.get("cycle_sensor") or "") or "The appliance"
-    return [C(name, "sn"), W(_when(form) + " → tell"), C(_who(form, names), "lt"), W(_tells(form))]
+    who = C(_who(form, names), "lt") if form.get("notify_targets") else placeholder("notify")
+    what = C(name, "sn") if form.get("appliance_name") or form.get("cycle_sensor") else placeholder("sensor")
+    return [what, W(_when(form) + " → tell"), who, W(_tells(form))]
 
 
 def tile() -> list[Part]:

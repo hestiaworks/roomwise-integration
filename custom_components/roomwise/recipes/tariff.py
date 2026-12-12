@@ -17,7 +17,7 @@ from collections.abc import Mapping
 
 from ..house import HouseSettings
 from ..model import Action, Condition, Row, Trigger
-from ..sentence import C, P, Part, W
+from ..sentence import C, P, Part, W, placeholder
 from . import Field, RecipeDef, register
 
 ID = "tariff"
@@ -71,8 +71,10 @@ def line(form: Mapping, names: Mapping[str, str]) -> str:
 
 
 def describe(form: Mapping, names: Mapping[str, str]) -> list[Part]:
-    return [C(_source(form, names), "sn"), W("on →"), C(str(_v(form, "on_option")), "num"), W("off →"),
-            C(str(_v(form, "off_option")), "num"), W("·"), C(_selects(form, names), "lt")]
+    source = C(_source(form, names), "sn") if form.get("source") else placeholder("sensor")
+    return [source, W("on →"), C(str(_v(form, "on_option")), "num"), W("off →"),
+            C(str(_v(form, "off_option")), "num"), W("·"),
+            C(_selects(form, names), "lt") if form.get("selects") else placeholder("select")]
 
 
 def tile() -> list[Part]:

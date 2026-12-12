@@ -40,6 +40,15 @@ def P(text: str) -> Part:
     return Part(text, "chip ph")
 
 
+_PICK = {"fan": "Pick a fan", "light": "Pick a light", "lights": "Pick a light", "sensor": "Pick a sensor",
+         "switch": "Pick a switch", "cover": "Pick curtains", "covers": "Pick curtains", "notify": "Pick who"}
+
+
+def placeholder(kind: str) -> Part:
+    """A dashed chip for a setting still empty: "Pick a fan", "Pick who", …, else "Pick one"."""
+    return P(_PICK.get(kind, "Pick one"))
+
+
 def line(parts_with_keys: str) -> list[dict]:
     """Split on `*`: the odd pieces are the key values (`cls "k"`). Empty pieces are dropped."""
     return [
@@ -121,8 +130,8 @@ def _ent(entity: str | None, names: Mapping[str, str], default: str, rid: str | 
 
 def _ents(entities, names: Mapping[str, str], default: str, rid: str | None, path: str, role: str,
           empty: str) -> list[Part]:
-    """A list of entities as chips that all open the same list editor."""
-    entities = list(entities or ())
+    """A list of entities as chips that all open the same list editor (an empty one, `None`, is left out)."""
+    entities = [e for e in entities or () if e]
     role = _role(entities[0], role) if entities else role
     if not entities:
         return [_ed(P(empty), rid, path, "entities", role=role)]

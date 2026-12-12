@@ -553,6 +553,17 @@ button.kw{width:100%;padding:0;border:0;cursor:pointer}
  .aexp .card-live,.aexp .card-q,.aexp-f{padding-left:16px;padding-right:16px}
  .aexp .bmap{margin:12px 16px}
 }
+/* 0.2: the list row's own expand button, the name opens Now */
+.xbtn{flex:none;width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:2px;background:var(--surface);color:var(--ink);font:600 16px/1 Barlow;cursor:pointer}
+.xbtn:hover{background:var(--raised)}
+.xbtn[aria-expanded=true]{background:var(--wash);border-color:transparent;color:var(--accent-ink)}
+.xbtn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.arow2.v2{grid-template-columns:minmax(0,1fr) minmax(0,210px) auto 44px}
+.amain .l1 b.nmlink{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+@container page (max-width:640px){
+ .arow2.v2{grid-template-columns:minmax(0,1fr) auto 44px}
+ .arow2.v2 .ast{display:none}
+}
 `;
 
 const STYLES = `${KIT_STYLES}${CANVAS_STYLES}
@@ -1487,11 +1498,13 @@ class RoomwisePage extends HTMLElement {
     const run = on && c.running && !c.held;
     const line = (c.line || []).map((p) => `<span class="${esc(p.cls)}">${esc(p.text)}</span>`).join("");
     const busy = s.busy === c.id ? " disabled" : "";
-    let html = `<div class="arow2${!on ? " isoff" : run ? " run" : ""}${open ? " isopen" : ""}">`
-      + `<button type="button" class="amain" aria-expanded="${open}" data-act="expand" data-v="${esc(c.id)}"><span class="l1"><b>${esc(c.name)}</b><small>${esc(c.recipe)}</small></span><span class="l2">${line}</span></button>`
+    // The name opens the automation's Now; the ▾/▴ button opens the row in place.
+    const more = open ? `aria-label="Show less of ${esc(c.name)}"` : `aria-label="Show more of ${esc(c.name)}"`;
+    let html = `<div class="arow2 v2${!on ? " isoff" : run ? " run" : ""}${open ? " isopen" : ""}">`
+      + `<button type="button" class="amain" data-act="go" data-v="${esc(hashOf({ aid: c.id, part: "Now" }))}"><span class="l1"><b class="nmlink">${esc(c.name)}</b><small>${esc(c.recipe)}</small></span><span class="l2">${line}</span></button>`
       + `<span class="ast${run ? " run" : ""}">${esc(c.short)}</span>`
       + `<button class="tog${on ? " on" : ""}" role="switch" aria-checked="${on}" aria-label="${esc(c.name)}" data-act="tog" data-v="${esc(c.id)}"${busy}><span class="track"></span>${on ? "On" : "Off"}</button>`
-      + `<span class="chev" aria-hidden="true">${open ? "▾" : "›"}</span></div>`;
+      + `<button type="button" class="xbtn" aria-expanded="${open}" ${more} data-act="expand" data-v="${esc(c.id)}">${open ? "▴" : "▾"}</button></div>`;
     if (s.ask && s.ask.id === c.id) html += this._confirm(c);
     if (open) html += this._expanded(c);
     return html;
@@ -1518,7 +1531,7 @@ class RoomwisePage extends HTMLElement {
       h += `<div class="bmap" aria-label="What each button does">${c.map.map((b) => `<div class="bm"><b>${esc(b.pos)}</b><span>${esc(b.act)}</span></div>`).join("")}</div>`;
     }
     if ((c.quick || []).length) h += `<div class="card-q">${c.quick.map((q) => this._quick(c, q)).join("")}</div>`;
-    h += `<div class="aexp-f"><span class="grow small">${esc(c.foot)}</span><button type="button" class="btn sm" data-act="go" data-v="${esc(hashOf({ aid: c.id, part: "Steps" }))}">Steps</button><button type="button" class="btn sm" data-act="go" data-v="${esc(hashOf({ aid: c.id, part: "Now" }))}">Open</button></div>`;
+    h += `<div class="aexp-f"><span class="grow small">${esc(c.foot)}</span><button type="button" class="btn sm" data-act="go" data-v="${esc(hashOf({ aid: c.id, part: "Steps" }))}">Steps</button><button type="button" class="btn sm primary" data-act="go" data-v="${esc(hashOf({ aid: c.id, part: "Settings" }))}">Settings</button></div>`;
     return `<div class="aexp">${h}</div>`;
   }
 

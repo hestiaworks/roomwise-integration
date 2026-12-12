@@ -51,7 +51,35 @@ ALLOWED_VERSION_BUMP: dict[str, int] = {}
 
 # "<rid>: what changed" → (recipe id, which output, is_allowed(case, now) -> bool). An allowed
 # difference is checked by its own rule instead of equality; every other output still must match.
-ALLOWED_DIFFS: dict[str, tuple[str, str, Callable[[dict, Any], bool]]] = {}
+# What 0.1's chips said for a setting still empty.
+_EMPTY_WORDS = {"The appliance", "someone", "the fan", "Curtains", "nothing yet", "a sensor", "lights", "its plug",
+                "The tariff", "the selects", "a switch", "0 sensors"}
+
+
+def _only_picks(case: dict, now: list[dict]) -> bool:
+    """The sentence 0.1 said, but with "Pick a …" chips where a setting is still empty: each either
+    stands in for 0.1's chip for that empty setting, or is added where 0.1 had none. Nothing else differs."""
+    old, i, picks = case["describe"], 0, 0
+    for j, part in enumerate(now):
+        if i < len(old) and old[i] == part:
+            i += 1
+        elif part["cls"] == "chip ph" and part["text"].startswith("Pick "):
+            picks += 1
+            nxt = now[j + 1] if j + 1 < len(now) else None
+            if i < len(old) and old[i]["text"] in _EMPTY_WORDS and (i + 1 == len(old) or old[i + 1] == nxt):
+                i += 1  # in place of 0.1's chip for an empty setting
+        else:
+            return False
+    return picks > 0 and i == len(old)
+
+
+_PICKS = {"appliance": "Pick a sensor, Pick who", "fan": "Pick a fan", "gentle_curtains": "Pick curtains",
+          "ha_start": "Pick one", "motion_light": "Pick a sensor, Pick a light", "recovery": "Pick a switch",
+          "staircase": "Pick a light", "tariff": "Pick a sensor, Pick one", "wall_switch": "Pick a switch",
+          "watchdog": "Pick a sensor"}
+ALLOWED_DIFFS: dict[str, tuple[str, str, Callable[[dict, Any], bool]]] = {
+    f"{rid}: empty form says {says}": (rid, "describe", _only_picks) for rid, says in _PICKS.items()
+}
 
 
 def plain(value: Any) -> Any:
@@ -103,3 +131,11 @@ def test_recipe_matches_0_1(rid):
         now = outputs(rid, case["form"])
         for what in ("rows", "line", "describe"):
             assert now[what] == case[what] or _allowed(rid, what, case, now[what]), (what, case["form"])
+
+
+def test_an_allowed_difference_is_only_a_pick_chip_for_an_empty_setting():
+    old = {"describe": [{"text": "the fan", "cls": "chip fn"}, {"text": "off", "cls": "w"}]}
+    assert _only_picks(old, [{"text": "Pick a fan", "cls": "chip ph"}, {"text": "off", "cls": "w"}])
+    named = {"describe": [{"text": "Bathroom fan", "cls": "chip fn"}, {"text": "off", "cls": "w"}]}
+    assert not _only_picks(named, [{"text": "Pick a fan", "cls": "chip ph"}, {"text": "off", "cls": "w"}])
+    assert not _only_picks(old, [{"text": "Pick a fan", "cls": "chip ph"}, {"text": "on", "cls": "w"}])

@@ -20,7 +20,7 @@ from collections.abc import Mapping
 from ..blocks.countdown import as_trigger
 from ..house import HouseSettings
 from ..model import Action, Condition, Row, Trigger
-from ..sentence import C, P, Part, W, num
+from ..sentence import C, P, Part, W, num, placeholder
 from . import Field, RecipeDef, register
 
 ID = "fan"
@@ -127,7 +127,7 @@ def line(form: Mapping, names: Mapping[str, str]) -> str:
 
 
 def describe(form: Mapping, names: Mapping[str, str]) -> list[Part]:
-    fan = C(_name(form.get("fan"), names, "the fan"), "fn")
+    fan = C(_name(form.get("fan"), names, ""), "fn") if form.get("fan") else placeholder("fan")
     after, most = C(_t(_v(form, "after_s")), "num"), C(_t(_v(form, "max_s")), "num")
     if not (_rises(form) or _levels(form)):
         light = form.get("light")
