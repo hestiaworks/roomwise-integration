@@ -408,7 +408,13 @@ def _recipe_files(co) -> dict[str, tuple[str, list]]:
     book = getattr(co, "book", None)
     if book is None:
         return {}
-    return {rid: (book.mine[rid].name if rid in book.mine else rid, found) for rid, found in book.broken().items()}
+    used = {a.recipe.id for a in co.config.automations.values() if a.recipe is not None}
+    out = {rid: (book.mine[rid].name if rid in book.mine else rid, found, rid in book.mine and rid in used)
+           for rid, found in book.broken().items()}
+    if getattr(book, "folder_error", None):
+        from .recipes.fileformat import FileProblem
+        out[""] = ("My recipes", [FileProblem(1, f"{book.folder_error}.")], True)
+    return out
 
 
 def _covers(taken: Mapping[str, Mapping]) -> dict[str, Mapping]:

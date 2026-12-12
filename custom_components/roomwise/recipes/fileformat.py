@@ -243,6 +243,9 @@ class _Check:
             if kind is None:
                 self.add(path, f"“{key}” needs a type: what kind of setting it is.", key=True)
                 continue
+            if not isinstance(kind, str):
+                self.add((*path, "type"), "type: is one word, like seconds.")
+                continue
             if kind not in KINDS:
                 sug = _close(kind, KINDS)
                 self.add((*path, "type"), f"“{kind}” isn’t a kind of setting.{_mean(sug)} Kinds: "
@@ -391,7 +394,11 @@ class _Check:
             return
         if step.get("with") is not None and not isinstance(step["with"], Mapping):
             self.add((*path, "with"), "with: is the block’s settings, key: value.")
-        for p in step.get("words_for") or ():
+        words_for = step.get("words_for") or []
+        if not isinstance(words_for, list):
+            self.add((*path, "words_for"), "words_for: is a list of times of day, like [evening, night].")
+            words_for = []
+        for p in words_for:
             if p not in PERIODS:
                 self.add((*path, "words_for"), f"There is no “{p}” time of day.", _close(p, PERIODS))
         branches = step.get("branches") or {}
@@ -522,8 +529,20 @@ def period_keys(base: str, period: str) -> tuple[str, ...]:
 
 # --- Parse ---------------------------------------------------------------------------------
 
+_ID = re.compile(r"[a-z0-9_]+")
+CANT_READ = "Roomwise can’t read this file"
+
+
 def parse(text: str, file_id: str | None = None) -> tuple[RecipeFile | None, list[FileProblem]]:
-    """The file and its problems (errors and warnings, by line). Any error: no file."""
+    """The file and its problems (errors and warnings, by line). Any error: no file. Never raises:
+    whatever the file holds, the worst is an error on line 1."""
+    try:
+        return _parse(text, file_id)
+    except Exception as err:  # noqa: BLE001 - a file, however odd, is a problem, never a crash
+        return None, [FileProblem(1, f"{CANT_READ}: {type(err).__name__}: {err}.")]
+
+
+def _parse(text: str, file_id: str | None) -> tuple[RecipeFile | None, list[FileProblem]]:
     try:
         node = yaml.compose(text, Loader=yaml.SafeLoader)
         data = yaml.safe_load(text)
@@ -541,6 +560,8 @@ def parse(text: str, file_id: str | None = None) -> tuple[RecipeFile | None, lis
     if not isinstance(rid, str) or not rid:
         c.add(("recipe",), "The file starts with recipe: and its id.")
         rid = file_id or ""
+    elif not _ID.fullmatch(rid):
+        c.add(("recipe",), "recipe: is the id: small letters, digits and _ only.")
     elif file_id is not None and rid != file_id:
         c.add(("recipe",), f"recipe: is “{rid}” but the file is {file_id}.yaml — they have to be the same.", file_id)
     name = data.get("name")

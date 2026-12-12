@@ -47,6 +47,7 @@ the start is heard on its topic). Steps and start-low come per light: the light'
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping
@@ -251,6 +252,7 @@ class RoomwiseCoordinator:
         self.electricity = Electricity(hass, self)  # the electricity tariff (a house setting)
         self.health = Health(self)  # binary_sensor.roomwise_problems
         self._recipes_unsub: Callable[[], None] | None = None
+        self._deferred: dict[str, str] = {}  # recipe id → the text waiting for a power-cycle to end (logged once)
 
     @property
     def holds(self) -> HoldBook:
@@ -354,6 +356,8 @@ class RoomwiseCoordinator:
     async def async_start(self) -> None:
         # the recipes the automations use are in My recipes (all of them at the first start of 0.2)
         await self.book.async_first_start()
+        # an edit made while Home Assistant was down is taken as a live edit is (or waits)
+        await self._take_incoming()
         await self._async_fill_top_distance()
         self._rows.clear()
         self._recipes_unsub = async_track_time_interval(self.hass, self._recipes_due, RECIPES_CHECK)
@@ -584,25 +588,52 @@ class RoomwiseCoordinator:
 
     async def async_check_recipes(self) -> bool:
         """My recipes files read again where they changed; the automations made from a changed
-        one follow it from now on (`async_apply_recipe`). One that would drop a power-cycle with
-        its plug off waits: the old version runs until a later check finds the cycle done.
-        True when anything changed."""
+        one follow it from now on (`_take_incoming`). True when anything changed."""
         if self._stopped:
             return False
-        before = dict(self.book.mine)
-        if not await self.book.async_check():
-            return False
-        for rid, new in list(self.book.mine.items()):
-            old = before.get(rid)
-            if old is None or old == new:
+        changed = await self.book.async_check()
+        changed |= await self._take_incoming()
+        if changed:
+            self.recipes_changed()
+        return changed
+
+    async def _take_incoming(self) -> bool:
+        """Each new version of a recipe that reads and builds (`book.incoming`) taken, and its
+        automations moved to it — at start (an edit made while Home Assistant was down) as for a
+        live edit. One that would drop a power-cycle with its plug off waits: the old version runs
+        until a later check finds the cycle done (said once in the log, kept across restarts: the
+        file on disk is the new one, the store's cache the old)."""
+        changed = False
+        for rid, new in list(self.book.incoming.items()):
+            old = self.book.mine.get(rid)
+            if old is None:
+                self.book.adopt(rid)
+                await self.config.async_save()
+                changed = True
                 continue
-            if why := self.recipe_blocked(old, new):
-                _LOGGER.info("Roomwise: %s.yaml changed; taken once this is over: %s", rid, why)
-                self.book.defer(rid, old)
-                continue
-            await self.async_apply_recipe(old, new)
-        self.recipes_changed()
-        return True
+            async with self._recipe_locks(rid):
+                if self.book.incoming.get(rid) is not new:
+                    continue  # saved from the page meanwhile
+                if why := self.recipe_blocked(old, new):
+                    if self._deferred.get(rid) != new.text:
+                        _LOGGER.info("Roomwise: %s.yaml changed; taken once this is over: %s", rid, why)
+                        self._deferred[rid] = new.text
+                    continue
+                self._deferred.pop(rid, None)
+                self.book.adopt(rid)
+                await self._apply_recipe(old, new)
+            changed = True
+        return changed
+
+    @contextlib.asynccontextmanager
+    async def _recipe_locks(self, recipe_id: str):
+        """Every lock of the automations made from the recipe, taken in one order: nothing they run
+        can start a power-cycle between the check that none is mid-way and the edit taking effect."""
+        aids = sorted(aid for aid, a in self.config.automations.items() if a.recipe is not None and a.recipe.id == recipe_id)
+        async with contextlib.AsyncExitStack() as stack:
+            for aid in aids:
+                await stack.enter_async_context(self._lock(aid))
+            yield
 
     async def _async_fill_top_distance(self) -> None:
         """Once, for each staircase made before its top sensor had a limit (linked to version 1):
@@ -662,64 +693,83 @@ class RoomwiseCoordinator:
 
     async def async_save_recipe(self, recipe_id: str, text: str,
                                 forms: Mapping[str, Mapping] | None = None) -> tuple[list, list[str]]:
-        """A recipe's text written (only if it compiles; a failed write raises and changes nothing)
-        and its automations moved to it: (the text's problems, the automations changed). `forms`:
-        values some automations get on top (Make it a setting: the one it was made from keeps its value)."""
-        old = self.book.mine.get(recipe_id)
-        problems = await self.book.async_save(recipe_id, text)
-        new = self.book.mine.get(recipe_id)
+        """A recipe's text written (only if it reads and builds; a failed write raises and changes
+        nothing) and its automations moved to it: (the text's problems, the automations changed).
+        `forms`: values some automations get on top (Make it a setting: the one it was made from
+        keeps its value). Raises `RecipeBusy` when a power-cycle it drops is mid-way — checked under
+        the automations' locks, so none can start between the check and the write."""
         changed: list[str] = []
-        if old is not None and new is not None and new.text == text:
-            changed = self.recipe_changes(old, new, forms)
-            await self.async_apply_recipe(old, new, forms)
+        async with self._recipe_locks(recipe_id):
+            old = self.book.mine.get(recipe_id)
+            if old is not None:
+                new, _p = self.book.check(text, recipe_id)
+                if new is not None and (why := self.recipe_blocked(old, new)):
+                    raise RecipeBusy(why)
+            problems = await self.book.async_save(recipe_id, text)
+            new = self.book.mine.get(recipe_id)
+            if old is not None and new is not None and new.text == text:
+                self._deferred.pop(recipe_id, None)
+                changed = self.recipe_changes(old, new, forms)
+                await self._apply_recipe(old, new, forms)
         self.recipes_changed()
         return problems, changed
 
     async def async_apply_recipe(self, old, new, forms: Mapping[str, Mapping] | None = None) -> None:
-        """Every automation made from the recipe follows its new version: its form keeps what still
-        fits (`apply.apply_change`). A row the new version drops has its timers and timed actions
-        cancelled and its holds let go — nothing is turned off."""
+        """`_apply_recipe` under the automations' locks."""
+        async with self._recipe_locks(new.id):
+            await self._apply_recipe(old, new, forms)
+
+    async def _apply_recipe(self, old, new, forms: Mapping[str, Mapping] | None = None) -> None:
+        """Every automation made from the recipe follows its new version (the caller holds their
+        locks): its form keeps what still fits (`apply.apply_change`). A row the new version drops
+        has its timers and timed actions cancelled and its holds let go — nothing is turned off. One
+        that is on with a gentle move in flight whose rows change is switched off and on around it,
+        as a save of its form would (`async_put_automation`)."""
         for aid in [aid for aid, a in self.config.automations.items() if a.recipe is not None and a.recipe.id == new.id]:
-            async with self._lock(aid):
-                a = self.config.automations.get(aid)
-                if a is None or a.recipe is None or a.recipe.id != new.id:
-                    continue
-                a2 = self._relinked(old, new, a, (forms or {}).get(aid))
-                had = {i.key for i in old.inputs}
-                given = set((forms or {}).get(aid) or {})
-                fresh = [i.key for i in new.inputs if i.key not in had and i.key not in given]
-                keep = [k for k in self.config.new_inputs.get(aid, []) if any(i.key == k for i in new.inputs)]
-                if keep or fresh:
-                    self.config.new_inputs[aid] = keep + [k for k in fresh if k not in keep]
-                else:
-                    self.config.new_inputs.pop(aid, None)
-                h = resolve(self.config.house, a.overrides)
-                before = compile_rows(old, a.recipe.form, h, a.name)
-                after = compile_rows(new, a2.recipe.form, h, a.name)
-                gone = {r.id for r in _walk(before)} - {r.id for r in _walk(after)}
-                if gone:
-                    self._drop_rows(aid, before, after, gone)
-                self.config.automations[aid] = a2
-                self._rows.pop(aid, None)
+            a = self.config.automations.get(aid)
+            if a is None or a.recipe is None or a.recipe.id != new.id:
+                continue
+            a2 = self._relinked(old, new, a, (forms or {}).get(aid))
+            had = {i.key for i in old.inputs}
+            given = set((forms or {}).get(aid) or {})
+            fresh = [i.key for i in new.inputs if i.key not in had and i.key not in given]
+            keep = [k for k in self.config.new_inputs.get(aid, []) if any(i.key == k for i in new.inputs)]
+            if keep or fresh:
+                self.config.new_inputs[aid] = keep + [k for k in fresh if k not in keep]
+            else:
+                self.config.new_inputs.pop(aid, None)
+            h = resolve(self.config.house, a.overrides)
+            before = compile_rows(old, a.recipe.form, h, a.name, self.config.engine)
+            after = compile_rows(new, a2.recipe.form, h, a.name, self.config.engine)
+            gone = {r.id for r in _walk(before)} - {r.id for r in _walk(after)}
+            restart = (a.enabled and not self._stopped and before != after
+                       and self._mid_move(a, before) and not gone)
+            if restart:
+                await self._restart_rows(a, set(), rows=before)
+            elif before != after:
+                self._drop_rows(aid, before, after, gone)
+            self.config.automations[aid] = a2
+            self._rows.pop(aid, None)
+            if restart and a2.enabled:
+                self._rewatch()
+                await self._run_hook(a2, engine.switched_on)
         await self.config.async_save()
         await self.runtime.async_save_now()
 
     def _drop_rows(self, aid: str, before, after, gone: set[str]) -> None:
-        """Rows that went: their memory, timers and timed actions forgotten, and the holds on lights
-        only they switched let go (nothing is sent)."""
-        def targets(rows, only=None) -> set[str]:
-            return {t for r in _walk(rows) if r.action is not None and (only is None or r.id in only)
-                    for t in r.action.targets}
-
-        theirs = targets(before, gone) - targets(after)
+        """Rows that went: their memory, timers and timed actions forgotten; and every hold this
+        automation has on a light no row of the new rows names any more let go, with its timed
+        actions — a block's lights (its settings) as much as a THEN row's targets (nothing is sent)."""
+        named = _named(after)
         run = self.runtime.runs.get(aid)
         if run is not None:
             self.runtime.runs[aid] = replace(
                 run, memory={k: v for k, v in run.memory.items() if k not in gone},
                 timers={k: t for k, t in run.timers.items() if k.split(":", 1)[0] not in gone},
-                pending={k: p for k, p in run.pending.items() if k.removeprefix("act:") not in theirs})
-        for light in theirs:
-            if aid in self.holds.holders(light):
+                pending={k: p for k, p in run.pending.items()
+                         if not k.startswith("act:") or k.removeprefix("act:") in named})
+        for light, owners in self.holds.to_dict().items():
+            if aid in owners and light not in named:
                 self.holds.release(light, aid)
 
     def recipes_changed(self) -> None:
@@ -775,12 +825,14 @@ class RoomwiseCoordinator:
         self._arm_timer()
         self._notify()
 
-    async def _restart_rows(self, old: Automation, gone: set[str]) -> None:
-        """The first half of a switch-off for rows about to change (under the automation's lock)."""
+    async def _restart_rows(self, old: Automation, gone: set[str], rows: tuple[Row, ...] | None = None) -> None:
+        """The first half of a switch-off for rows about to change (under the automation's lock);
+        `rows`: the rows it runs now, when its recipe has already moved on."""
         run = self.runtime.runs.get(old.id, RunState.empty())
         now = dt_util.utcnow()
-        moving_rows = [r for r in self.rows_of(old) if r.kind == "block" and gentle.moving(run.memory.get(r.id) or {})]
-        await self._run_hook(old, engine.stop)
+        rows = rows if rows is not None else self.rows_of(old)
+        moving_rows = [r for r in rows if r.kind == "block" and gentle.moving(run.memory.get(r.id) or {})]
+        await self._run_hook(old, engine.stop, rows=rows)
         if moving_rows:
             self._say_lines(old, [LogLine(now, "Gentle move stopped", "its settings changed",
                                           "Gentle move stopped: its settings changed.",
@@ -793,13 +845,13 @@ class RoomwiseCoordinator:
             self.runtime.runs[old.id] = replace(run, memory=memory, timers={}, pending={})
         self._watch_plugs(old)
 
-    def _mid_move(self, a: Automation) -> bool:
+    def _mid_move(self, a: Automation, rows: tuple[Row, ...] | None = None) -> bool:
         """A block of this automation is in the middle of something: a gentle move in flight, or a
         power-cycle with its plug off."""
         run = self.runtime.runs.get(a.id)
         if run is None:
             return False
-        for row in self.rows_of(a):
+        for row in rows if rows is not None else self.rows_of(a):
             mem = run.memory.get(row.id) or {}
             if row.kind == "block" and (gentle.moving(mem) or mem.get("in_progress")):
                 return True
@@ -881,12 +933,13 @@ class RoomwiseCoordinator:
         self._arm_timer()
         self._notify()
 
-    async def _run_hook(self, a: Automation, hook: Callable[..., engine.Effects]) -> None:
+    async def _run_hook(self, a: Automation, hook: Callable[..., engine.Effects],
+                        rows: tuple[Row, ...] | None = None) -> None:
         """A block hook (`engine.stop` / `engine.switched_on`): its commands carried out at once."""
         now = dt_util.utcnow()
         before = self.runtime.runs.get(a.id, RunState.empty())
         try:
-            eff = hook(a, self.rows_of(a), before, self._ctx(now, resolve(self.config.house, a.overrides),
+            eff = hook(a, rows if rows is not None else self.rows_of(a), before, self._ctx(now, resolve(self.config.house, a.overrides),
                                                               self.area_name(a)))
         except Exception as err:  # noqa: BLE001 - one automation must never stop the others
             self._broke(a, err)
@@ -1801,6 +1854,10 @@ class RoomwiseCoordinator:
         return area.name if area is not None else a.area_id
 
 
+class RecipeBusy(HomeAssistantError):
+    """A recipe edit that would drop a power-cycle mid-way: save again when it has finished."""
+
+
 @dataclass(frozen=True)
 class _Job:
     """A wall-switch command waiting its turn; `quiet`: the run said what happened itself."""
@@ -1875,6 +1932,30 @@ def _walk(rows) -> Iterator[Row]:
         yield r
         for sub in r.branches.values():
             yield from _walk(sub)
+
+
+def _named(rows) -> set[str]:
+    """Every entity id the rows name anywhere: triggers, conditions, actions, block settings."""
+    out: set[str] = set()
+
+    def walk(v: Any) -> None:
+        if isinstance(v, str):
+            out.add(v)
+        elif isinstance(v, Mapping):
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, (list, tuple, set, frozenset)):
+            for x in v:
+                walk(x)
+        elif hasattr(v, "__dataclass_fields__"):
+            for f in v.__dataclass_fields__:
+                walk(getattr(v, f))
+    for r in _walk(rows):
+        walk(r.triggers)
+        walk(r.condition)
+        walk(r.action)
+        walk(r.settings)
+    return out
 
 
 def _gentle_rows(rows) -> list[Row]:

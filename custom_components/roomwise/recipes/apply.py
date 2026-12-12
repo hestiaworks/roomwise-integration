@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 from ..house import HouseSettings, resolve
 from ..model import ACTION_KINDS, Automation, RecipeLink
 from .compile import build_rows
-from .fileformat import CONDITION_KINDS, TRIGGER_KINDS, Input, RecipeFile, dump, house_key
+from .fileformat import CONDITION_KINDS, TRIGGER_KINDS, FileProblem, Input, RecipeFile, dump, house_key
 from .kinds import validate_value
 from .words import number_words
 
@@ -46,7 +46,9 @@ def _default(i: Input) -> Any:
 
 
 def _keeps(old: Input | None, new: Input, value: Any) -> bool:
-    return old is not None and old.kind == new.kind and validate_value(new.kind, value, new.least) is None
+    """The value stays: same kind, it still fits, and a choice still offers it."""
+    return (old is not None and old.kind == new.kind and validate_value(new.kind, value, new.least) is None
+            and (not new.options or value is None or value in new.options))
 
 
 def _form(old: RecipeFile, new: RecipeFile, form: Mapping) -> tuple[dict, list[str]]:
@@ -102,6 +104,61 @@ def plan_change(old: RecipeFile, new: RecipeFile, automations: Mapping[str, Auto
         dropped |= rows_dropped(old, new, a, house)
     return Change(tuple(linked), tuple(k for k in now if k not in have), tuple(k for k in have if k not in now),
                   tuple(reset), tuple(sorted(dropped)))
+
+
+# --- A trial build ------------------------------------------------------------------------------
+
+def _line_of(text: str, key: str) -> int:
+    for n, ln in enumerate(text.splitlines(), 1):
+        if ln.startswith(f"{key}:"):
+            return n
+    return 1
+
+
+def trial(r: RecipeFile, old: RecipeFile | None = None, automations: Mapping[str, Automation] | None = None,
+          house: HouseSettings | None = None, engine=None) -> FileProblem | None:
+    """A file that reads, built as Roomwise would use it: its steps with the defaults and with each
+    automation made from it (its form as `apply_change` leaves it), its template and words, what the
+    recipe's tabs draw. None when it all builds; else the error, at the part that failed. An
+    automation the old version can't build either is passed over (it is broken already)."""
+    from . import edit, words
+    from .compile import template_rows, to_def
+    from .fileformat import form_sections
+
+    house = house or HouseSettings()
+    defaults = {f.key: f.default for f in to_def(r).fields}
+    linked = [a for a in (automations or {}).values() if a.recipe is not None and a.recipe.id == r.id]
+    part = "steps"
+    try:
+        template_rows(r)
+        build_rows(r, defaults, house)
+        for a in linked:
+            h = resolve(house, a.overrides)
+            if old is not None:
+                try:
+                    build_rows(old, a.recipe.form, h, a.name, engine)
+                except Exception:  # noqa: BLE001 - broken before this edit: not this file's doing
+                    continue
+            form = apply_change(old, r, a).recipe.form if old is not None else a.recipe.form
+            part = "steps"
+            build_rows(r, form, h, a.name, engine)
+            part = "words"
+            words.does(r, form, {})
+            words.line(r, form, {})
+        part = "words"
+        words.does(r, defaults, {})
+        words.line(r, defaults, {})
+        words.tile(r)
+        part = "steps"
+        form_sections(r)
+        edit.worded_steps(r)
+        edit.labels(r)
+        edit.model_of(r)
+    except Exception as err:  # noqa: BLE001 - whatever fails, the file is the problem
+        where = "Its words" if part == "words" else "Its steps"
+        return FileProblem(_line_of(r.text, part),
+                           f"{where} can’t be built: {type(err).__name__}: {err}. Roomwise keeps the last good version.")
+    return None
 
 
 # --- Words ------------------------------------------------------------------------------------

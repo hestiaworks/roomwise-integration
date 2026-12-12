@@ -50,6 +50,7 @@ from homeassistant.util import dt as dt_util
 
 from . import activity, electricity, importing, moving, recipes, trips, unused, usage, view, zigbee
 from .const import DOMAIN
+from .coordinator import RecipeBusy
 from .house import EngineSettings, HouseSettings, validate_engine, validate_house
 from .model import Automation, Replaced, row_from_dict, row_to_dict, validate_rows
 from .recipe_book import FOLDER
@@ -65,6 +66,7 @@ ERR_CLOSED = "closed"
 ERR_BUSY = "busy"
 NO_NAME = "Give it a name."
 ACTIVITY_DAYS = 14
+_RECIPE_ID = vol.Match(r"^[a-z0-9_]+$")  # a file name under /config/roomwise/recipes/, never a path
 
 # A form's own checks, by recipe (the others take what their pickers allow).
 _FORM_CHECKS: dict[str, Callable[[Mapping], dict[str, str]]] = {"wall_switch": kinds_buttons.validate}
@@ -746,7 +748,8 @@ def ws_recipes(hass, connection, msg, co) -> None:
 def _tabs(hass, co, rid: str, r) -> dict:
     """What the recipe's Settings, Steps and Words tabs draw for a file that reads: the form's
     sections and inputs, the model they edit, the steps in words with blanks, each input's chip
-    name, the words, and `does` as the first automation made from it would say it (`preview_of`)."""
+    name, the words, and `does` as the first automation made from it would say it (`preview_of`).
+    A part that can't be built is left empty (the File tab says why), never an error."""
     a = next((x for x in co.config.automations.values() if x.recipe is not None and x.recipe.id == rid), None)
     preview: list[dict] = []
     if a is not None:
@@ -755,21 +758,27 @@ def _tabs(hass, co, rid: str, r) -> dict:
             preview = [{"text": p.text, "cls": p.cls} for p in words.does(r, recipes.effective_form(a, co.config.house), names)]
         except Exception:  # noqa: BLE001 - words that can't be said yet leave the preview empty
             preview = []
+
+    def safe(fn, empty):
+        try:
+            return fn()
+        except Exception:  # noqa: BLE001 - a file that reads but can't be built still opens
+            return empty
     return {
-        "sections": [{"key": sec.key, "title": sec.title, "sub": sec.sub, "inputs": [i.key for i in inputs]}
-                     for sec, inputs in form_sections(r)],
+        "sections": safe(lambda: [{"key": sec.key, "title": sec.title, "sub": sec.sub, "inputs": [i.key for i in inputs]}
+                                  for sec, inputs in form_sections(r)], []),
         "inputs": [{**asdict(i), "options": list(i.options)} for i in r.inputs],
-        "template_steps": [row_to_dict(x) for x in template_rows(r)],
-        "steps": edit.worded_steps(r),
-        "labels": edit.labels(r),
-        "model": edit.model_of(r),
+        "template_steps": safe(lambda: [row_to_dict(x) for x in template_rows(r)], []),
+        "steps": safe(lambda: edit.worded_steps(r), []),
+        "labels": safe(lambda: edit.labels(r), {}),
+        "model": safe(lambda: edit.model_of(r), None),
         "words": dict(r.words),
         "preview": preview,
         "preview_of": a.name if a is not None else None,
     }
 
 
-@_command({"type": "recipe/get", vol.Required("recipe_id"): str}, is_async=False)
+@_command({"type": "recipe/get", vol.Required("recipe_id"): _RECIPE_ID}, is_async=False)
 def ws_recipe_get(hass, connection, msg, co) -> None:
     """One of My recipes: its file and text (as it is on disk, a broken one too), its problems,
     who uses it, its update; and, when the file reads, what its tabs draw (`_tabs`)."""
@@ -790,7 +799,7 @@ def ws_recipe_get(hass, connection, msg, co) -> None:
     })
 
 
-@_command({"type": "recipe/dump", vol.Required("recipe_id"): str, vol.Required("model"): dict,
+@_command({"type": "recipe/dump", vol.Required("recipe_id"): _RECIPE_ID, vol.Required("model"): dict,
            vol.Optional("op"): dict}, is_async=False)
 def ws_recipe_dump(hass, connection, msg, co) -> None:
     """The Settings, Steps and Words tabs' model (after `op`, a Steps-tab edit) written as the file:
@@ -816,7 +825,7 @@ def ws_recipe_dump(hass, connection, msg, co) -> None:
     connection.send_result(msg["id"], out)
 
 
-@_command({"type": "recipe/check", vol.Required("recipe_id"): str, vol.Required("text"): str}, is_async=False)
+@_command({"type": "recipe/check", vol.Required("recipe_id"): _RECIPE_ID, vol.Required("text"): str}, is_async=False)
 def ws_recipe_check(hass, connection, msg, co) -> None:
     """The text's problems as the editor shows them (nothing is saved); when the text reads, what the
     other tabs draw from it (`_tabs`), so an edit on the File tab shows on Settings, Steps and Words."""
@@ -824,6 +833,8 @@ def ws_recipe_check(hass, connection, msg, co) -> None:
     out = {"problems": [_problem(p) for p in problems]}
     if r is not None:
         out.update(_tabs(hass, co, msg["recipe_id"], r))
+        if (built := co.book.check(msg["text"], msg["recipe_id"]))[0] is None:
+            out["problems"] = [_problem(p) for p in built[1]]
     connection.send_result(msg["id"], out)
 
 
@@ -835,7 +846,7 @@ def ws_recipe_complete(hass, connection, msg, co) -> None:
     connection.send_result(msg["id"], {"suggestions": [{"text": x.text, "detail": x.detail} for x in found]})
 
 
-@_command({"type": "recipe/add", vol.Required("recipe_id"): str})
+@_command({"type": "recipe/add", vol.Required("recipe_id"): _RECIPE_ID})
 async def ws_recipe_add(hass, connection, msg, co) -> None:
     """A Library recipe copied to My recipes: `{id}` of the copy."""
     if msg["recipe_id"] not in recipes.LIBRARY:
@@ -864,7 +875,7 @@ async def ws_recipe_new(hass, connection, msg, co) -> None:
     connection.send_result(msg["id"], {"id": rid})
 
 
-@_command({"type": "recipe/save", vol.Required("recipe_id"): str, vol.Required("text"): str,
+@_command({"type": "recipe/save", vol.Required("recipe_id"): _RECIPE_ID, vol.Required("text"): str,
            vol.Optional("confirm", default=False): bool})
 async def ws_recipe_save(hass, connection, msg, co) -> None:
     """The recipe's text saved, and every automation made from it updated. `{problems}` when the
@@ -878,7 +889,7 @@ async def _save_recipe(connection, msg, co, rid: str, text: str, confirm: bool,
                        forms: Mapping[str, Mapping] | None = None, ask: set[str] | None = None) -> bool:
     """`ask`: only these automations' changes need the confirm, and only a change of their rows
     (Make it a setting: the others get the value they had as the new setting's default)."""
-    new, problems = parse(text, rid)
+    new, problems = co.book.check(text, rid)
     if new is None:
         connection.send_result(msg["id"], {"problems": [_problem(p) for p in problems]})
         return False
@@ -898,6 +909,9 @@ async def _save_recipe(connection, msg, co, rid: str, text: str, confirm: bool,
             return False
     try:
         problems, changed = await co.async_save_recipe(rid, text, forms)
+    except RecipeBusy as err:
+        connection.send_error(msg["id"], ERR_BUSY, str(err))
+        return False
     except OSError as err:
         connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, f"The file can’t be written: {err}")
         return False
@@ -905,7 +919,7 @@ async def _save_recipe(connection, msg, co, rid: str, text: str, confirm: bool,
     return True
 
 
-@_command({"type": "recipe/update", vol.Required("recipe_id"): str, vol.Required("take"): bool})
+@_command({"type": "recipe/update", vol.Required("recipe_id"): _RECIPE_ID, vol.Required("take"): bool})
 async def ws_recipe_update(hass, connection, msg, co) -> None:
     """"Take it" (the Library's version written, its automations updated; the page has shown what
     changes and what would be lost) or "Keep mine" (this Library version passed over)."""

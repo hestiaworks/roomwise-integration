@@ -197,8 +197,8 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
         out += found
         owned.append((a, rows))
         buttons = buttons or (a.enabled and _has_buttons(rows))
-    for rid, (name, found) in (recipe_files or {}).items():
-        out.append(recipe_file_problem(rid, name, found))
+    for rid, (name, found, *keeps) in (recipe_files or {}).items():
+        out.append(recipe_file_problem(rid, name, found, *keeps))
     out += list(extra)
     if paused:
         out.append(PAUSED_PROBLEM)
@@ -250,11 +250,17 @@ def tariff_problems(zones, meters: Mapping[str, tuple[str, tuple[str, ...]]], *,
     return out
 
 
-def recipe_file_problem(recipe_id: str, name: str, found: list) -> Problem:
-    """A My recipes file that can't be used: which file, which line, and that nothing stopped."""
+def recipe_file_problem(recipe_id: str, name: str, found: list, keeps: bool = True) -> Problem:
+    """A My recipes file that can't be used: which file, which line, and that nothing stopped
+    (`keeps`: a last good version runs for automations made from it)."""
+    if not recipe_id:  # the folder itself
+        return Problem("recipe_folder", "warning", "My recipes can’t be read",
+                       f"/config/roomwise/recipes/: {found[0].text} Roomwise keeps running the recipes as they last were.",
+                       None, None)
     first = found[0]
-    detail = f"{recipe_id}.yaml, line {first.line}: {first.text}"
-    if not first.text.startswith("The file is gone"):
+    gone = first.text.startswith("The file is gone")
+    detail = f"{recipe_id}.yaml: {first.text}" if gone else f"{recipe_id}.yaml, line {first.line}: {first.text}"
+    if not gone and keeps and "last good" not in first.text:
         detail += " Its automations keep running the last good version until the file is fixed."
     if len(found) > 1:
         detail += f" ({len(found) - 1} more on the recipe’s File tab.)"

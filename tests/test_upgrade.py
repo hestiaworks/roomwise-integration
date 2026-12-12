@@ -109,7 +109,9 @@ def _rows_dicts(rows) -> list[dict]:
 
 
 def rows_by_automation_0_1() -> dict[str, list[dict]]:
-    """Every fixture automation's rows, built with the Library recipes (as 0.1 built them)."""
+    """Every fixture automation's rows, built with 0.2's Library recipes. This shows that copying
+    the recipes to My recipes changes no row; parity with 0.1's own builders is the golden file's
+    job (`tests/golden/recipes_0_1.json`, `tools/golden_recipes.py`), not this one's."""
     data = migrate_1_1(_read("0_1", CONFIG_KEY)["data"])
     house = HouseSettings.from_dict(data["house"])
     return {aid: _rows_dicts(rows_of(automation_from_dict(a), house)) for aid, a in data["automations"].items()}

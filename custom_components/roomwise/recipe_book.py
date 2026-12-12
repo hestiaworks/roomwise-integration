@@ -35,8 +35,9 @@ from homeassistant.core import HomeAssistant
 
 from . import recipes
 from .model import Row
+from .recipes import apply
 from .recipes.compile import makes_of, steps_of
-from .recipes.fileformat import FileProblem, Input, RecipeFile, dump, parse
+from .recipes.fileformat import CANT_READ, FileProblem, Input, RecipeFile, dump, parse
 from .store import ConfigStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -44,6 +45,7 @@ _LOGGER = logging.getLogger(__name__)
 FOLDER = ("roomwise", "recipes")
 SUFFIX = ".yaml"
 MISSING = "The file is gone. Roomwise keeps running the last good version; save the recipe on the page to write it again."
+ID = re.compile(r"[a-z0-9_]+")
 
 
 @dataclass(frozen=True)
@@ -120,6 +122,8 @@ class RecipeBook:
         self.problems: dict[str, list[FileProblem]] = {}
         self.texts: dict[str, str] = {}  # recipe id → its file's text as last read (a broken one too)
         self._mtimes: dict[str, float] = {}  # recipe id → the mtime of the file as last read
+        self.incoming: dict[str, RecipeFile] = {}  # a changed file that reads and builds, not taken yet
+        self.folder_error: str | None = None  # why /config/roomwise/recipes/ can't be read, if it can't
 
     # ---- where ---------------------------------------------------------------------------
 
@@ -128,89 +132,183 @@ class RecipeBook:
         return Path(self.hass.config.path(*FOLDER))
 
     def path(self, recipe_id: str) -> Path:
+        if not ID.fullmatch(recipe_id):
+            raise ValueError(f"Not a recipe id: {recipe_id!r}")
         return self.folder / f"{recipe_id}{SUFFIX}"
 
     # ---- reading -----------------------------------------------------------------------------
 
-    def _scan(self) -> dict[str, float]:
+    def _files(self) -> dict[str, float]:
+        """Executor: each recipe file's mtime. A file gone between the listing and its stat is passed
+        over (an editor that saves by delete-and-rename); the folder itself unreadable raises OSError."""
         if not self.folder.is_dir():
             return {}
-        return {p.stem: p.stat().st_mtime for p in self.folder.glob(f"*{SUFFIX}") if p.is_file()}
+        out: dict[str, float] = {}
+        for p in self.folder.glob(f"*{SUFFIX}"):
+            try:
+                if p.is_file():
+                    out[p.stem] = p.stat().st_mtime
+            except FileNotFoundError:
+                continue
+        return out
 
-    def _read(self, ids: Iterable[str]) -> dict[str, tuple[str | None, float | None]]:
-        out: dict[str, tuple[str | None, float | None]] = {}
+    def _scan(self) -> dict[str, float]:
+        return self._files()
+
+    def _read(self, ids: Iterable[str]) -> dict[str, tuple[str | None, float | None, str | None]]:
+        """Executor: {id: (text, mtime, why it can't be read)}; (None, None, None) for a file gone.
+        A file that isn't UTF-8 comes back with its odd bytes replaced, so the page can show it."""
+        out: dict[str, tuple[str | None, float | None, str | None]] = {}
         for rid in ids:
             p = self.path(rid)
             try:
-                out[rid] = (p.read_text(encoding="utf-8"), p.stat().st_mtime)
+                raw = p.read_bytes()
+                mtime = p.stat().st_mtime
             except FileNotFoundError:
-                out[rid] = (None, None)
+                out[rid] = (None, None, None)
+                continue
+            except OSError as err:
+                out[rid] = (self.texts.get(rid, ""), None, f"it can’t be opened ({err.strerror or err})")
+                continue
+            try:
+                out[rid] = (raw.decode("utf-8"), mtime, None)
+            except UnicodeDecodeError:
+                out[rid] = (raw.decode("utf-8", errors="replace"), mtime,
+                            "it isn’t UTF-8 text (save it as UTF-8 in your editor)")
         return out
 
-    def _read_changed(self) -> dict[str, tuple[str | None, float | None]]:
-        """Executor: the files whose mtime differs from the last read, and the ones gone."""
-        now = self._scan()
+    def _read_changed(self) -> dict[str, tuple[str | None, float | None, str | None]]:
+        """Executor: the files whose mtime differs from the last read, and the ones gone. A folder
+        that can't be read changes nothing (`folder_error` says why)."""
+        try:
+            now = self._scan()
+        except OSError as err:
+            self.folder_error = str(err.strerror or err)
+            return {}
+        self.folder_error = None
         changed = [rid for rid, t in now.items() if self._mtimes.get(rid) != t]
         gone = [rid for rid in {*self._mtimes, *self.mine} if rid not in now]
         return self._read([*changed, *gone])
 
     async def async_load(self) -> None:
-        """Every file read (and every recipe the store remembers that has no file), then used."""
+        """Every file read (and every recipe the store remembers that has no file), then used. A
+        file changed since Roomwise last ran is not taken here: the cached version runs and the new
+        one waits in `incoming` for the coordinator's start, which takes it as a live edit is taken."""
         def read_all():
             recipes.ensure_library()
-            now = self._scan()
-            return self._read({*now, *self.config.recipes_cache})
+            try:
+                now = self._scan()
+            except OSError as err:
+                self.folder_error = str(err.strerror or err)
+                now = {}
+            return self._read({*now, *self.config.recipes_cache}) if not self.folder_error else {}
 
-        found = await self.hass.async_add_executor_job(read_all)
-        if self._take(found):
-            await self.config.async_save()
+        try:
+            found = await self.hass.async_add_executor_job(read_all)
+            cache = self.config.recipes_cache
+            for rid, (text, _mtime, _err) in found.items():
+                if text is not None and rid in cache and cache[rid] != text:
+                    if (r := parse(cache[rid], rid)[0]) is not None:
+                        self.mine[rid] = r
+            if self.folder_error:  # nothing read: what the store remembers runs
+                for rid, text in cache.items():
+                    if (r := parse(text, rid)[0]) is not None:
+                        self.mine[rid] = r
+            if self._take(found):
+                await self.config.async_save()
+        except Exception as err:  # noqa: BLE001 - My recipes never stop Roomwise from starting
+            _LOGGER.exception("Roomwise: My recipes can't be read; the Library's recipes run")
+            self.folder_error = f"{type(err).__name__}: {err}"
         self.use()
 
     async def async_check(self) -> bool:
-        """The files read again where they changed (mtime); True when any recipe or any file's
-        problems changed."""
+        """The files read again where they changed (mtime); True when any recipe, any file's
+        problems, or what waits in `incoming` changed."""
+        had_error = self.folder_error
         found = await self.hass.async_add_executor_job(self._read_changed)
         if not found:
-            return False
+            return had_error != self.folder_error
         before, problems = dict(self.mine), {k: list(v) for k, v in self.problems.items()}
+        incoming = dict(self.incoming)
         if self._take(found):
             await self.config.async_save()
         self.use()
-        return self.mine != before or self.problems != problems
+        return self.mine != before or self.problems != problems or self.incoming != incoming
 
     def _used(self) -> set[str]:
         return {a.recipe.id for a in self.config.automations.values() if a.recipe is not None}
 
-    def _take(self, found: dict[str, tuple[str | None, float | None]]) -> bool:
-        """The texts read, taken in; True when the store's cache changed."""
-        cache = self.config.recipes_cache
+    def check(self, text: str, recipe_id: str) -> tuple[RecipeFile | None, list[FileProblem]]:
+        """The text as Roomwise would take it: it reads (`parse`) and it builds — with the defaults,
+        with every automation made from it, its words and tabs (`apply.trial`)."""
+        r, problems = parse(text, recipe_id)
+        if r is None:
+            return None, problems
+        if (p := apply.trial(r, self.mine.get(recipe_id), self.config.automations, self.config.house,
+                             self.config.engine)) is not None:
+            return None, [p, *problems]
+        return r, problems
+
+    def _take(self, found: dict[str, tuple[str | None, float | None, str | None]]) -> bool:
+        """The texts read, taken in; True when the store's cache changed. A new version of a recipe
+        that already runs is not taken here: it waits in `incoming` (`adopt`). Nothing a file holds
+        raises out of here."""
         changed = False
-        for rid, (text, mtime) in found.items():
+        for rid, (text, mtime, error) in found.items():
+            try:
+                changed |= self._take_one(rid, text, error)
+            except Exception as err:  # noqa: BLE001 - one file never stops the others
+                _LOGGER.exception("Roomwise: %s%s can't be taken", rid, SUFFIX)
+                self.incoming.pop(rid, None)
+                self._fallback(rid, [FileProblem(1, f"{CANT_READ}: {type(err).__name__}: {err}.")])
             if mtime is not None:
                 self._mtimes[rid] = mtime
             else:
                 self._mtimes.pop(rid, None)
-            if text is None:  # gone
-                if rid in self._used() and rid in cache:
-                    self.texts[rid] = cache[rid]
-                    self._fallback(rid, [FileProblem(1, MISSING)])
-                else:
-                    self.mine.pop(rid, None)
-                    self.problems.pop(rid, None)
-                    self.texts.pop(rid, None)
-                    changed |= cache.pop(rid, None) is not None
-                continue
-            self.texts[rid] = text
-            r, problems = parse(text, rid)
-            if r is None:
-                self._fallback(rid, problems)
-                continue
-            self.mine[rid] = r
-            self._set_problems(rid, problems)
-            if cache.get(rid) != text:
-                cache[rid] = text
-                changed = True
         return changed
+
+    def _take_one(self, rid: str, text: str | None, error: str | None) -> bool:
+        cache = self.config.recipes_cache
+        if text is None:  # gone
+            self.incoming.pop(rid, None)
+            if rid in self._used() and rid in cache:
+                self.texts[rid] = cache[rid]
+                self._fallback(rid, [FileProblem(1, MISSING)])
+                return False
+            self.mine.pop(rid, None)
+            self.problems.pop(rid, None)
+            self.texts.pop(rid, None)
+            return cache.pop(rid, None) is not None
+        self.texts[rid] = text
+        if error is not None:
+            self.incoming.pop(rid, None)
+            self._fallback(rid, [FileProblem(1, f"{CANT_READ}: {error}.")])
+            return False
+        r, problems = self.check(text, rid)
+        if r is None:
+            self.incoming.pop(rid, None)
+            self._fallback(rid, problems)
+            return False
+        self._set_problems(rid, problems)
+        old = self.mine.get(rid)
+        if old is not None and old.text != text:
+            self.incoming[rid] = r  # the coordinator takes it (`adopt`) once nothing is mid-way
+            return False
+        self.incoming.pop(rid, None)
+        self.mine[rid] = r
+        if cache.get(rid) != text:
+            cache[rid] = text
+            return True
+        return False
+
+    def adopt(self, recipe_id: str) -> RecipeFile:
+        """The new version waiting in `incoming` taken: it runs, and it is the last good text now
+        (the caller saves the config store)."""
+        r = self.incoming.pop(recipe_id)
+        self.mine[recipe_id] = r
+        self.config.recipes_cache[recipe_id] = r.text
+        self.use()
+        return r
 
     def _fallback(self, rid: str, problems: list[FileProblem]) -> None:
         """The file can't be used: the last good text keeps running (if there is one)."""
@@ -227,14 +325,6 @@ class RecipeBook:
             self.problems[rid] = list(problems)
         else:
             self.problems.pop(rid, None)
-
-    def defer(self, recipe_id: str, old: RecipeFile) -> None:
-        """A changed file not taken now (it would drop a power-cycle mid-way): the old version keeps
-        running and the file is read again at the next check."""
-        self.mine[recipe_id] = old
-        self.config.recipes_cache[recipe_id] = old.text
-        self._mtimes.pop(recipe_id, None)
-        self.use()
 
     def use(self) -> None:
         """`RECIPES` becomes My recipes, plus the Library's for the ids without a My copy."""
@@ -263,6 +353,7 @@ class RecipeBook:
     async def _async_put(self, r: RecipeFile, text: str, problems: list[FileProblem]) -> None:
         mtime = await self.hass.async_add_executor_job(self._write, r.id, text)
         self._mtimes[r.id] = mtime
+        self.incoming.pop(r.id, None)
         self.mine[r.id] = r
         self.texts[r.id] = text
         self._set_problems(r.id, problems)
@@ -273,14 +364,16 @@ class RecipeBook:
     async def async_save(self, recipe_id: str, text: str) -> list[FileProblem]:
         """Written only when it compiles (else nothing changes and its problems come back); a failed
         write raises and changes nothing."""
-        r, problems = parse(text, recipe_id)
+        r, problems = self.check(text, recipe_id)
         if r is None:
             return problems
         await self._async_put(r, text, problems)
         return problems
 
-    def _free_id(self, base: str) -> str:
-        taken = {*self.mine, *self._mtimes}
+    def _free_id(self, base: str, *, library: bool = True) -> str:
+        """`base`, or `base_2`, `_3`… — never a My recipe's id, nor (`library`) a Library recipe's:
+        a new recipe called "Motion light" must not stand in for the Library's motion light."""
+        taken = {*self.mine, *self._mtimes, *(recipes.LIBRARY if library else ())}
         rid, n = base, 2
         while rid in taken:
             rid, n = f"{base}_{n}", n + 1
@@ -289,29 +382,38 @@ class RecipeBook:
     async def async_add(self, library_id: str) -> str:
         """A copy of the Library recipe in My recipes; a second copy gets `<id>_2` (named "<name> 2")."""
         lib = recipes.LIBRARY[library_id]
-        rid = self._free_id(library_id)
+        rid = self._free_id(library_id, library=False)
         name = None if rid == library_id else f"{lib.name} {rid.rsplit('_', 1)[1]}"
         text = copy_text(lib, rid, name)
         r, problems = parse(text, rid)
         await self._async_put(r, text, problems)
         return rid
 
-    async def async_ensure(self, recipe_ids: Iterable[str]) -> list[str]:
+    async def async_ensure(self, recipe_ids: Iterable[str], *, quiet: bool = False) -> list[str]:
         """Every recipe an automation links to is in My recipes: the missing ones copied from the
-        Library under their own id. Returns the ids copied."""
+        Library under their own id. Returns the ids copied. `quiet`: a copy that can't be written
+        (a full or read-only disk) is a Problem, not an error — the Library's version runs."""
         added = []
         for rid in sorted(set(recipe_ids)):
             if rid not in self.mine and rid in recipes.LIBRARY:
                 lib = recipes.LIBRARY[rid]
                 text = copy_text(lib)
                 r, problems = parse(text, rid)
-                await self._async_put(r, text, problems)
+                try:
+                    await self._async_put(r, text, problems)
+                except OSError as err:
+                    if not quiet:
+                        raise
+                    _LOGGER.warning("Roomwise: %s%s can't be written to My recipes: %s", rid, SUFFIX, err)
+                    self.problems[rid] = [FileProblem(1, f"The file can’t be written ({err.strerror or err}). "
+                                                         "Roomwise runs the Library’s version until it can.")]
+                    continue
                 added.append(rid)
         return added
 
     async def async_first_start(self) -> None:
         """At the first start of 0.2: the recipes the house's automations use, copied."""
-        added = await self.async_ensure(self._used())
+        added = await self.async_ensure(self._used(), quiet=True)
         if added:
             _LOGGER.info("Roomwise: added to My recipes: %s", ", ".join(added))
         if not self.config.recipes_added:
