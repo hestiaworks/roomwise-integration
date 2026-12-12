@@ -126,6 +126,17 @@ async def test_meters_follow_the_zone(hass, rw_tariff_on, meters, freezer):
                                                        {"entity_id": ["select.dryer_monthly"], "option": "night"}]
 
 
+async def test_meters_follow_the_zone_while_paused(hass, rw_tariff_on, meters, freezer):
+    """Engine M3, owner's call: the tariff is a reading, not an automation; under Pause all the
+    meters still follow the zone, or they would count against the wrong one."""
+    from .test_engine_settings import set_engine
+
+    await set_engine(hass, paused=True)
+    freezer.move_to(local(2026, 12, 12, 23, 0)); await fire_time(hass)
+    assert calls(hass, "select", "select_option") == [{"entity_id": ["select.washer_monthly"], "option": "night"},
+                                                       {"entity_id": ["select.dryer_monthly"], "option": "night"}]
+
+
 async def test_meter_without_option_raises_problem(hass, rw_tariff_on, meter_without_peak):
     assert any(p.title == "Washer Monthly has no “Peak” tariff" for p in problems_now(hass))
     data = rw_tariff_on.coordinator.data
@@ -239,3 +250,25 @@ async def test_import_offers_the_old_tariff_automation(hass, hass_storage, freez
     assert t.replaces == (OLD_AUTOMATION,) and t.meters == ("select.washing_machine_monthly",
                                                              "select.drying_machine_monthly")
     assert not t.enabled
+
+
+# --- Engine I4: a Tariff sync never runs alongside the tariff on the same meters ------------------
+
+async def test_a_tariff_sync_on_the_tariffs_meters_wont_switch_on_while_the_tariff_is_on(hass, hass_storage, freezer):
+    from custom_components.roomwise.model import Automation as _A
+    from custom_components.roomwise.moving import async_enable as enable
+    from custom_components.roomwise.recipes import new_from_recipe
+    from homeassistant.exceptions import HomeAssistantError
+
+    s = new_from_recipe("tariff", None, {"source": "binary_sensor.night_tariff", "selects": [METERS[0]]}, "Tariff sync")
+    other = new_from_recipe("tariff", None, {"source": "binary_sensor.night_tariff", "selects": ["select.other_meter"]},
+                            "Other sync")
+    tariff_storage(hass_storage, Tariff(True, (NIGHT, DAY), METERS),
+                   _A(s.id, s.name, enabled=False, recipe=s.recipe), _A("other_sync", other.name, enabled=False, recipe=other.recipe))
+    freezer.move_to(T0)
+    rt = await start(hass)
+    with pytest.raises(HomeAssistantError, match="Electricity tariff"):
+        await enable(hass, rt.coordinator, s.id, turn_old_off=True)
+    assert not rt.config.automations[s.id].enabled
+    await enable(hass, rt.coordinator, "other_sync", turn_old_off=False)   # other meters: fine
+    assert rt.config.automations["other_sync"].enabled

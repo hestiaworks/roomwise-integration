@@ -282,6 +282,7 @@ async def async_enable(hass: HomeAssistant, coordinator: RoomwiseCoordinator, au
 async def _enable(hass: HomeAssistant, coordinator: RoomwiseCoordinator, automation_id: str,
                   turn_old_off: bool) -> None:
     a = _automation(coordinator, automation_id)
+    _tariff_free(coordinator, a)
     olds = [(r, _kind(r)) for r in a.replaces]
     on = [(r, k) for r, k in olds if k.is_on(hass, r)]
     cycling = recovery.old_cycling(a, lambda e: (s.state if (s := hass.states.get(e)) is not None else None))
@@ -311,6 +312,21 @@ async def _enable(hass: HomeAssistant, coordinator: RoomwiseCoordinator, automat
         await _back_on(hass, coordinator, a, turned)
         raise
     await coordinator.async_switch_on(automation_id)
+
+
+def _tariff_free(coordinator: RoomwiseCoordinator, a: Automation) -> None:
+    """A Tariff sync (0.1's recipe) that sets meters the Electricity tariff sets stays off while the
+    tariff is on: the two would both drive them. The tariff is switched off first, then the sync."""
+    from .electricity import TARIFF_RECIPE  # noqa: PLC0415 - electricity imports this module
+
+    t = coordinator.config.tariff
+    if a.recipe is None or a.recipe.id != TARIFF_RECIPE or not t.enabled:
+        return
+    if shared := sorted(set(t.meters) & set(a.recipe.form.get("selects") or ())):
+        names = ", ".join(coordinator._name(m) for m in shared)  # noqa: SLF001 - its friendly names
+        raise HomeAssistantError(
+            f"The Electricity tariff sets {names}, so {a.name} stays off: switch the tariff off in "
+            "Settings › Electricity tariff first")
 
 
 async def _back_on(hass: HomeAssistant, coordinator: RoomwiseCoordinator, a: Automation,
