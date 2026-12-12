@@ -9,6 +9,7 @@ The coordinator owns all I/O: it routes inputs here and carries out the commands
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -93,6 +94,9 @@ class Effects:
 
 # `state`, `time` and `ha_start` triggers and every IF row: blocks/basic.py. `rise`, `level`,
 # `button` and `cover_asked` belong to their blocks (`_block_matches`).
+
+
+_ENTITY = re.compile(r"\{([a-z0-9_]+\.[a-z0-9_]+)\}")
 
 
 def _words(name: str) -> str:
@@ -181,15 +185,27 @@ class _Walk:
             chain=(cause, Link("cond no", name, "no")), key=False,
         ))
 
-    def rows(self, rows, period: str, cause: Link, why: str, fired: Trigger | None) -> None:
-        """IF and THEN rows of a branch, in order; a failing IF stops the rest."""
+    def rows(self, rows, period: str, cause: Link, why: str, fired: Trigger | None) -> bool:
+        """IF and THEN rows of a branch, in order; a failing IF stops the rest (False)."""
         for r in rows:
             if r.kind == "if" and r.condition is not None:
                 if not _holds(r.condition, self.ctx, period, fired):
                     self.refused(r.condition, cause)
-                    return
+                    return False
             elif r.kind == "then" and r.action is not None:
                 self.act(r.action, why, period, holds=_row_holds(r))
+        return True
+
+    def said(self, row: Row, outcome: str, period: str, cause: Link) -> None:
+        """A recipe's words for this branch (`settings["words"][outcome][period]`, written by the
+        compiler) are its Activity sentence; `{entity_id}` in them reads as the entity's name."""
+        words = ((row.settings.get("words") or {}).get(outcome) or {}).get(period)
+        text = words.get("say") if isinstance(words, Mapping) else words
+        if not isinstance(text, str) or not text:
+            return
+        sentence = _ENTITY.sub(lambda m: _name(self.ctx, m.group(1)), text)
+        self.log.append(LogLine(at=self.ctx.now, what=self.a.name, why=f"{cause.name}: {cause.sub}",
+                                sentence=sentence, chain=(cause,)))
 
     def step(self, row: Row, inp: Input, fired: Trigger | None = None) -> None:
         block = blocks.REGISTRY.get(row.block or "")
@@ -208,7 +224,8 @@ class _Walk:
         for out in res.outcomes:
             period = out.data.get("period", self.ctx.period)
             cause = Link("blk", _words(row.block or row.id).capitalize(), _words(out.name))
-            self.rows(row.branches.get(out.name, ()), period, cause, cause.name, fired)
+            if self.rows(row.branches.get(out.name, ()), period, cause, cause.name, fired):
+                self.said(row, out.name, period, cause)
 
 
 def _row_holds(r: Row) -> bool:

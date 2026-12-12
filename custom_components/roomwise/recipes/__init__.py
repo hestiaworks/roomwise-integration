@@ -4,6 +4,11 @@ A recipe-linked automation keeps only its form; its rows are built from the form
 every load (`rows_of`), with fixed template row ids so block memory and timers stay put.
 "Edit steps" turns the built rows into the automation's own and drops the form.
 A form value `None` means "use the house default" ("Same as Settings").
+
+Recipes are files (`fileformat.RecipeFile`) compiled into `RecipeDef`s (`compile.to_def`).
+`LIBRARY` is read from `library/*.yaml` at import and `RECIPES` is built from it (a Library file
+takes the place of a Python recipe of the same id); `use(files)` rebuilds `RECIPES` from the
+files given (My recipes, at start).
 """
 
 from __future__ import annotations
@@ -12,12 +17,16 @@ import copy
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from ..house import HouseSettings, resolve, validate_house
 from ..model import Automation, RecipeLink, Row
 from ..sentence import Part
 from .kinds import field_error
+
+if TYPE_CHECKING:
+    from .fileformat import RecipeFile
 
 
 @dataclass(frozen=True)
@@ -39,6 +48,7 @@ class RecipeDef:
     describe: Callable[[Mapping, Mapping[str, str]], list[Part]]
     line: Callable[[Mapping, Mapping[str, str]], str]
     tile: Callable[[], list[Part]]
+    file: RecipeFile | None = None  # the file it was compiled from (None: a Python recipe)
 
 
 RECIPES: dict[str, RecipeDef] = {}
@@ -127,3 +137,32 @@ def recipe_note(recipe_id: str) -> str:
 
 # The recipes register themselves on import (after RECIPES and register exist).
 from . import appliance, fan, gentle_curtains, ha_start, motion_light, recovery, staircase, tariff, wall_switch, watchdog  # noqa: E402,F401
+
+# The Library: recipe files shipped with Roomwise (after the Python recipes, which they replace).
+from .compile import to_def  # noqa: E402
+from .fileformat import parse  # noqa: E402
+
+LIBRARY_DIR = Path(__file__).parent / "library"
+LIBRARY: dict[str, RecipeFile] = {}
+
+
+def load_library(folder: Path = LIBRARY_DIR) -> dict[str, RecipeFile]:
+    """Every `*.yaml` in the folder, parsed; a Library file with an error is a bug, so it raises."""
+    out: dict[str, RecipeFile] = {}
+    for path in sorted(folder.glob("*.yaml")):
+        r, problems = parse(path.read_text(encoding="utf-8"), path.stem)
+        if r is None:
+            first = next(p for p in problems if p.severity == "error")
+            raise ValueError(f"{path.name}, line {first.line}: {first.text}")
+        out[r.id] = r
+    return out
+
+
+def use(files: Mapping[str, RecipeFile]) -> None:
+    """`RECIPES` becomes these files' recipes, and only these."""
+    RECIPES.clear()
+    RECIPES.update({rid: to_def(f) for rid, f in files.items()})
+
+
+LIBRARY.update(load_library())
+RECIPES.update({rid: to_def(f) for rid, f in LIBRARY.items()})
