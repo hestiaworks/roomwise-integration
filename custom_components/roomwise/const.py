@@ -3,7 +3,7 @@
 DOMAIN = "roomwise"
 # The entry's one choice, made when Roomwise is added: copy the old automations (switched off).
 IMPORT_OLD = "import_old"
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 
 PAGE_COMPONENT = "roomwise-page"
 PAGE_URL_PATH = "roomwise"

@@ -144,9 +144,12 @@ and night start; the brightness for each; the brightness steps) live under
   place: changing one adds your copy to My recipes first.
 - **My recipes** — your copies, one file each, in
   `<config>/roomwise/recipes/` (for example `/config/roomwise/recipes/staircase.yaml`).
-  **Add** copies a Library recipe here; picking a Library recipe under **New
+  **Add to My recipes** copies a Library recipe here, and **Make an automation
+  from it** then opens its form; picking a Library recipe under **New
   automation** adds it first. **+ New recipe** starts one from scratch, or from
-  an automation's own steps.
+  an automation's own steps. **Remove** deletes a recipe's file after asking; a
+  recipe an automation is made from can't be removed until those automations
+  are deleted or changed. A removed Library recipe can be added again.
 
 Every automation is made from a recipe in My recipes, and all of them can be
 changed. When a recipe changes, every automation made from it follows: values
@@ -321,6 +324,20 @@ a used helper is never offered for deletion.
   room and Delete.
 
 The page works at phone width.
+
+## What's new in 0.2.1
+
+- **Remove** on each row of My recipes (asked first; never a recipe in use).
+- The Library says what adding does, and offers **Make an automation from it**
+  after adding. **+ New recipe** explains **Starts from**.
+- Renaming a tariff zone no longer asks whether to delete it.
+- A save question goes away when you change what you were saving.
+- Deleting a helper under **No longer used** gives back the entity id it took
+  over.
+- **Make it a setting** keeps a hand edit of the recipe file that is waiting
+  to be taken.
+- A recipe file Roomwise can't take is listed under Problems once, instead of
+  failing every 30 s.
 
 ## Upgrading from 0.1
 
