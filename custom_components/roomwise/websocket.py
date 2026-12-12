@@ -55,11 +55,14 @@ from .coordinator import RecipeBusy
 from .house import EngineSettings, HouseSettings, resolve, validate_engine, validate_house
 from .model import Automation, Replaced, row_from_dict, row_to_dict, validate_rows
 from .helper_specs import unique_id
+from .block_book import FOLDER as BLOCK_FOLDER
 from .recipe_book import FOLDER, RecipeInUse
 from .recipes import kinds_buttons, words
 from .recipes.compile import build_rows, template_rows
 from .recipes import apply, edit
-from .recipes.fileformat import Input, complete, dump, form_sections, keep_comments, parse
+from .recipes.blockfile import BlockFile, complete_block, parse_block
+from .recipes.expand import _given
+from .recipes.fileformat import Input, RecipeFile, complete, dump, form_sections, keep_comments, parse
 from .recipes.kinds import KINDS
 from .tariff_zones import Tariff, with_ids
 from .tariff_zones import check as check_zones
@@ -71,6 +74,7 @@ ERR_IN_USE = "in_use"
 NO_NAME = "Give it a name."
 ACTIVITY_DAYS = 14
 _RECIPE_ID = vol.Match(r"^[a-z0-9_]+$")  # a file name under /config/roomwise/recipes/, never a path
+_BLOCK_ID = vol.Match(r"^[a-z][a-z0-9_]*$")  # a file name under /config/roomwise/blocks/, never a path
 
 # A form's own checks, by recipe (the others take what their pickers allow).
 _FORM_CHECKS: dict[str, Callable[[Mapping], dict[str, str]]] = {"wall_switch": kinds_buttons.validate}
@@ -1144,6 +1148,180 @@ async def ws_recipe_update(hass, connection, msg, co) -> None:
         await co.book.async_take_update_done(rid)
 
 
+# --- My blocks ------------------------------------------------------------------------------------
+
+def _block_used_by(co, bid: str) -> dict[str, list[str]]:
+    """Who uses the block: the recipes (through other blocks too), the blocks, the automations."""
+    book = co.block_book
+    files = book.files()
+    return {"recipes": [recipes.RECIPES[rid].name for rid in book.recipes_using(bid)],
+            "blocks": [files[b].name for b in book.blocks_using(bid)],
+            "automations": [co.config.automations[aid].name for aid in book.automations_using(bid)]}
+
+
+def _block_used_words(used: Mapping[str, list[str]]) -> str:
+    n = len(used["recipes"]) + len(used["blocks"])
+    return "not used yet" if not n else f"used by {n} recipe{'s' if n != 1 else ''}"
+
+
+def _block_kind_words(b: BlockFile) -> str:
+    """"Built from steps · gives done" / "States idle, running and finished · gives started and finished"."""
+    def listed(items) -> str:
+        items = list(items)
+        return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+    head = "Built from steps" if b.kind == "steps" else f"States {listed(b.states)}" if b.states else "States"
+    return f"{head} · gives {listed(b.outputs)}" if b.outputs else head
+
+
+def _state_lines(text: str) -> dict[str, int]:
+    """Each state's line in the file (`states:` then its name at the next indent)."""
+    out: dict[str, int] = {}
+    inside, indent = False, None
+    for n, ln in enumerate(text.splitlines(), 1):
+        if not ln.strip() or ln.lstrip().startswith("#"):
+            continue
+        lead = len(ln) - len(ln.lstrip())
+        if lead == 0:
+            inside = ln.startswith("states:")
+            indent = None
+            continue
+        if inside:
+            indent = lead if indent is None else indent
+            if lead == indent and ln.strip().endswith(":"):
+                out.setdefault(ln.strip()[:-1].strip().strip("\"'"), n)
+    return out
+
+
+def _way(t) -> dict:
+    return {"line": t.line, "when": t.when, "for": t.for_, "if": t.if_, "go": t.go, "give": t.give,
+            "set": dict(t.set), "do": [dict(d) for d in t.do], "say": t.say}
+
+
+def _block_tabs(b: BlockFile) -> dict:
+    """What the block's Settings and Steps (or States) tabs draw for a file that reads. A part that
+    can't be built is left empty (the File tab says why), never an error."""
+    lines = _state_lines(b.text)
+    template: list = []
+    sections: list = []
+    # its steps as a recipe's: a `give:` is where the recipe's branch goes (none here)
+    as_recipe = RecipeFile(b.id, b.name, b.version, b.inputs, b.sections, tuple(_given(list(b.steps), {})),
+                           words=b.words)
+    try:
+        sections = [{"key": sec.key, "title": sec.title, "sub": sec.sub, "inputs": [i.key for i in inputs]}
+                    for sec, inputs in form_sections(as_recipe)]
+    except Exception:  # noqa: BLE001 - a file that reads but can't be drawn still opens
+        sections = []
+    if b.kind == "steps":
+        try:
+            template = [row_to_dict(x) for x in template_rows(as_recipe)]
+        except Exception:  # noqa: BLE001
+            template = []
+    return {
+        "name": b.name,
+        "kind": b.kind,
+        "sections": sections,
+        "inputs": [{**asdict(i), "options": list(i.options)} for i in b.inputs],
+        "outputs": list(b.outputs),
+        "remember": dict(b.remember),
+        "start": b.start,
+        "states": [{"name": name, "line": lines.get(name, 1), "start": name == b.start,
+                    "ways": [_way(t) for t in st.on], "after": _way(st.after) if st.after is not None else None}
+                   for name, st in b.states.items()],
+        "template_steps": template,
+        "words": dict(b.words),
+    }
+
+
+@_command({"type": "blocks"}, is_async=False)
+def ws_blocks(hass, connection, msg, co) -> None:
+    """My blocks and the Library's (`added`: a My copy of it exists; `copy`: the newest My copy of it
+    no recipe uses yet)."""
+    book = co.block_book
+    updates = book.updates()
+    used = {bid: _block_used_by(co, bid) for bid in book.mine}
+    mine = [{"id": bid, "name": b.name, "kind": b.kind, "sub": _block_used_words(used[bid]), "used_by": used[bid],
+             "update": bid in updates}
+            for bid, b in sorted(book.mine.items(), key=lambda x: x[1].name.lower())]
+    added = {b.from_[0] for b in book.mine.values() if b.from_ is not None} | set(book.mine)
+    copies: dict[str, list[str]] = {}
+    for bid, b in book.mine.items():
+        if b.from_ is not None and not used[bid]["recipes"] and not used[bid]["blocks"]:
+            copies.setdefault(b.from_[0], []).append(bid)
+
+    def newest(ids: list[str]) -> str | None:
+        return max(ids, key=lambda i: (int(i.rsplit("_", 1)[1]) if i.rsplit("_", 1)[-1].isdigit() else 1, i), default=None)
+    library = [{"id": bid, "name": b.name, "kind": b.kind, "sub": _block_kind_words(b), "added": bid in added,
+                "copy": newest(copies.get(bid, []))}
+               for bid, b in sorted(recipes.BLOCK_LIBRARY.items(), key=lambda x: x[1].name.lower())]
+    connection.send_result(msg["id"], {"mine": mine, "library": library})
+
+
+@_command({"type": "block/get", vol.Required("block_id"): _BLOCK_ID}, is_async=False)
+def ws_block_get(hass, connection, msg, co) -> None:
+    """One of My blocks: its file and text (as it is on disk, a broken one too), its problems, who
+    uses it, its update; and, when the file reads, what its tabs draw (`_block_tabs`)."""
+    book, bid = co.block_book, msg["block_id"]
+    if bid not in book.mine and bid not in book.texts:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"There is no block {bid}")
+        return
+    b = book.mine.get(bid)
+    update = book.updates().get(bid)
+    connection.send_result(msg["id"], {
+        "file": str(Path(*BLOCK_FOLDER) / f"{bid}.yaml"),
+        "text": book.texts.get(bid) or (b.text if b else ""),
+        "problems": [_problem(p) for p in book.problems.get(bid, ())],
+        "name": bid, "kind": None, "sections": [], "inputs": [], "outputs": [], "remember": {}, "start": None,
+        "states": [], "template_steps": [], "words": {},
+        **(_block_tabs(b) if b else {}),
+        "used_by": _block_used_by(co, bid),
+        "update": {**asdict(update), "changes": list(update.changes), "lost": list(update.lost)} if update else None,
+    })
+
+
+@_command({"type": "block/check", vol.Required("block_id"): _BLOCK_ID, vol.Required("text"): str}, is_async=False)
+def ws_block_check(hass, connection, msg, co) -> None:
+    """The text's problems as the editor shows them (nothing is saved); when it reads, what the
+    other tabs draw from it, and whether the recipes that use the block still build with it."""
+    bid = msg["block_id"]
+    b, problems = parse_block(msg["text"], bid, co.block_book._known(bid))
+    out = {"problems": [_problem(p) for p in problems]}
+    if b is not None:
+        out.update(_block_tabs(b))
+        if (built := co.block_book.check(msg["text"], bid))[0] is None:
+            out["problems"] = [_problem(p) for p in built[1]]
+    connection.send_result(msg["id"], out)
+
+
+@_command({"type": "block/complete", vol.Required("text"): str, vol.Required("line"): int,
+           vol.Required("col"): int}, is_async=False)
+def ws_block_complete(hass, connection, msg, co) -> None:
+    """What fits at the cursor in a block file (`line` from 1, `col` the characters before it)."""
+    found = complete_block(msg["text"], msg["line"], msg["col"])
+    connection.send_result(msg["id"], {"suggestions": [{"text": x.text, "detail": x.detail} for x in found]})
+
+
+@_command({"type": "block/add", vol.Required("block_id"): _BLOCK_ID})
+async def ws_block_add(hass, connection, msg, co) -> None:
+    """A Library block copied to My blocks: `{id}` of the copy."""
+    if msg["block_id"] not in recipes.BLOCK_LIBRARY:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"The Library has no block {msg['block_id']}")
+        return
+    bid = await co.block_book.async_add(msg["block_id"])
+    await co.async_blocks_changed()
+    connection.send_result(msg["id"], {"id": bid})
+
+
+@_command({"type": "block/new", vol.Required("name"): str, vol.Required("kind"): vol.In(["steps", "states"])})
+async def ws_block_new(hass, connection, msg, co) -> None:
+    """A new block to start from, built from steps or a state machine: `{id}`."""
+    if not msg["name"].strip():
+        connection.send_result(msg["id"], {"errors": {"name": NO_NAME}})
+        return
+    bid = await co.block_book.async_new(msg["name"], msg["kind"])
+    await co.async_blocks_changed()
+    connection.send_result(msg["id"], {"id": bid})
+
+
 _KEY = vol.Match(r"^[a-z][a-z0-9_]*$")
 
 
@@ -1318,7 +1496,8 @@ COMMANDS = (ws_subscribe, ws_get, ws_save, ws_quick, ws_create, ws_enable, ws_di
             ws_buttons, ws_listen, ws_recipe_get, ws_recipe_dump, ws_recipe_check, ws_recipe_complete, ws_recipe_add, ws_recipe_new, ws_recipe_remove,
             ws_recipe_save, ws_recipe_update, ws_make_setting, ws_helper_rename, ws_helper_remove, ws_made, ws_unused,
             ws_tariff_get, ws_tariff_save, ws_tariff_enable, ws_tariff_disable, ws_engine_get, ws_engine_save,
-            ws_import_list, ws_import_run)
+            ws_import_list, ws_import_run, ws_blocks, ws_block_get, ws_block_check, ws_block_complete, ws_block_add,
+            ws_block_new)
 
 
 @callback

@@ -96,6 +96,7 @@ from .house import EngineSettings, HouseSettings, resolve
 from .model import Action, Automation, Known, Row
 from .origin import OwnContexts, by_hand, classify
 from .periods import Start, Sun
+from .block_book import BlockBook, blocks_in
 from .recipe_book import RecipeBook
 from .store import ConfigStore, HistoryStore, RuntimeStore
 
@@ -251,6 +252,8 @@ class RoomwiseCoordinator:
         self._gentle_watch: dict[str, frozenset[tuple[str, str]]] = {}  # curtain → (automation, row) moving it
         self._cover_unsub: Callable[[], None] | None = None
         self.book = RecipeBook(hass, config)  # My recipes (loaded by the entry's setup, before any import)
+        self.block_book = BlockBook(hass, config)  # My blocks (loaded before My recipes, which use them)
+        self.block_book.on_change = self._blocks_changed
         self.helpers = HelperHub(hass, self)  # the entities automations make (sensor/binary_sensor platforms)
         self.electricity = Electricity(hass, self)  # the electricity tariff (a house setting)
         self.health = Health(self)  # binary_sensor.roomwise_problems
@@ -369,7 +372,10 @@ class RoomwiseCoordinator:
     async def async_start(self) -> None:
         # the recipes the automations use are in My recipes (all of them at the first start of 0.2)
         await self.book.async_first_start()
-        # an edit made while Home Assistant was down is taken as a live edit is (or waits)
+        await self._ensure_blocks()
+        # an edit made while Home Assistant was down is taken as a live edit is (or waits): blocks
+        # first, then the recipes that use them
+        await self._take_incoming_blocks()
         await self._take_incoming()
         await self._async_fill_top_distance()
         await self._async_upgrade_links()
@@ -602,15 +608,70 @@ class RoomwiseCoordinator:
         await self.async_check_recipes()
 
     async def async_check_recipes(self) -> bool:
-        """My recipes files read again where they changed; the automations made from a changed
-        one follow it from now on (`_take_incoming`). True when anything changed."""
+        """My blocks and then My recipes files read again where they changed; the automations made
+        from a changed one follow it from now on (`_take_incoming_blocks`, `_take_incoming`). True
+        when anything changed."""
         if self._stopped:
             return False
-        changed = await self.book.async_check()
+        changed = await self.block_book.async_check()  # a change is taken in `_blocks_changed`
+        changed |= await self.book.async_check()
         changed |= await self._take_incoming()
         if changed:
+            await self._ensure_blocks()
             self.recipes_changed()
         return changed
+
+    async def async_blocks_changed(self) -> None:
+        """My blocks changed from the page (a block added or made): as a check that found it."""
+        await self._blocks_changed()
+
+    async def _blocks_changed(self) -> None:
+        """My blocks changed (`BlockBook.on_change`): a new version of a block taken, the recipes
+        that waited for a block read again, and every automation's rows built again."""
+        if self._stopped:
+            return
+        try:
+            await self._take_incoming_blocks()
+            await self.book.recheck_waiting()
+        except Exception:  # noqa: BLE001 - a block never stops the check: the last good versions run
+            _LOGGER.exception("Roomwise: a change in My blocks can't be taken")
+        self.recipes_changed()
+
+    async def _ensure_blocks(self) -> None:
+        """The Library blocks the recipes in use name, copied to My blocks (`BlockBook.async_ensure`)."""
+        try:
+            used = {bid for rd in recipes.RECIPES.values() if rd.file is not None
+                    for bid in blocks_in(rd.file.steps, self.block_book.files())}
+            if added := await self.block_book.async_ensure(used):
+                _LOGGER.info("Roomwise: added to My blocks: %s", ", ".join(added))
+        except Exception:  # noqa: BLE001 - a copy that can't be made never stops anything: the Library's runs
+            _LOGGER.exception("Roomwise: the Library blocks in use can't be copied to My blocks")
+
+    async def _take_incoming_blocks(self) -> bool:
+        """Each new version of a block that reads (`block_book.incoming`) taken, if every recipe that
+        uses it still builds with it; else it is the file's problem and the last good one runs."""
+        changed = False
+        for bid, new in list(self.block_book.incoming.items()):
+            try:
+                if (p := self.block_book.trial(new)) is not None:
+                    self.block_book.incoming.pop(bid, None)
+                    self.block_book.problems[bid] = [p]
+                else:
+                    await self._take_one_incoming_block(bid, new)
+                changed = True
+            except Exception as err:  # noqa: BLE001 - one file never stops the timer, the start or the others
+                _LOGGER.exception("Roomwise: %s.yaml (a block) can't be taken; the last good version keeps running", bid)
+                if self.block_book.incoming.get(bid) is new:
+                    self.block_book.incoming.pop(bid, None)
+                self.block_book.problems[bid] = [FileProblem(
+                    1, f"Roomwise can’t take this version ({type(err).__name__}: {err}). "
+                       "The last good version keeps running until the file is saved again.")]
+                changed = True
+        return changed
+
+    async def _take_one_incoming_block(self, bid: str, new) -> None:
+        self.block_book.adopt(bid)
+        await self.config.async_save()
 
     async def _take_incoming(self) -> bool:
         """Each new version of a recipe that reads and builds (`book.incoming`) taken, and its

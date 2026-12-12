@@ -172,7 +172,8 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
              broken: Mapping[str, str] | None = None,
              recipe_files: Mapping[str, tuple[str, list]] | None = None,
              extra: list[Problem] | tuple[Problem, ...] = (), paused: bool = False,
-             runaways: Mapping[str, tuple[datetime, str]] | None = None) -> list[Problem]:
+             runaways: Mapping[str, tuple[datetime, str]] | None = None,
+             block_files: Mapping[str, tuple[str, list]] | None = None) -> list[Problem]:
     """What is wrong now, critical first. `rows_of` gives an automation's rows as it runs them;
     `mqtt_ok` is `coordinator.buttons_heard is not False`; `failed` is `coordinator.failed`;
     `cover_ids` is the gentle covers' records in `ConfigStore.taken_ids` (automation id → `{own, old}`; a
@@ -181,7 +182,8 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
     `recipe_files` is {recipe id: (its name, the file's errors)} for My recipes files that can't be
     used now (`RecipeBook.broken`); `extra` are the house settings' own (`tariff_problems`); `paused`:
     Settings › Roomwise "Pause all" is on (an info line); `runaways`: `coordinator.runaway`
-    (automation id → (when, words): a state machine that stopped a loop)."""
+    (automation id → (when, words): a state machine that stopped a loop); `block_files`: as
+    `recipe_files`, for My blocks (`BlockBook.broken`)."""
     house = house or HouseSettings()
     out: list[Problem] = []
     owned: list[tuple[Automation, tuple[Row, ...]]] = []
@@ -201,6 +203,8 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
             out.append(runaway(a, runaways[a.id][1], runaways[a.id][0]))
         owned.append((a, rows))
         buttons = buttons or (a.enabled and _has_buttons(rows))
+    for bid, (name, found, *keeps) in (block_files or {}).items():
+        out.append(block_file_problem(bid, name, found, *keeps))
     for rid, (name, found, *keeps) in (recipe_files or {}).items():
         out.append(recipe_file_problem(rid, name, found, *keeps))
     out += list(extra)
@@ -275,6 +279,29 @@ def recipe_file_problem(recipe_id: str, name: str, found: list, keeps: bool = Tr
     if len(found) > 1:
         detail += f" ({len(found) - 1} more on the recipe’s File tab.)"
     return Problem(f"recipe_file:{recipe_id}", "warning", f"The {name} recipe file has a problem", detail, None, None)
+
+
+def block_file_problem(block_id: str, name: str, found: list, keeps: bool = True) -> Problem:
+    """A My blocks file that can't be used: which file, which line, and that nothing stopped
+    (`keeps`: a last good version runs for the recipes that use it)."""
+    if not block_id:  # the folder itself
+        return Problem("block_folder", "warning", "My blocks can’t be read",
+                       f"/config/roomwise/blocks/: {found[0].text} Roomwise keeps running the blocks as they last were.",
+                       None, None)
+    if block_id.startswith("file:"):  # a file whose name isn't a block id
+        name = block_id.removeprefix("file:")
+        return Problem(f"block_name:{name}", "warning", "A file in My blocks has a name Roomwise can’t use",
+                       f"{name}: a block file is named after its block: small letters, digits and _ only, "
+                       "starting with a letter, like my_block.yaml. Roomwise passes it over until it is renamed "
+                       "or moved out of /config/roomwise/blocks/.", None, None)
+    first = found[0]
+    gone = first.text.startswith("The file is gone")
+    detail = f"{block_id}.yaml: {first.text}" if gone else f"{block_id}.yaml, line {first.line}: {first.text}"
+    if not gone and keeps and "last good" not in first.text and not getattr(first, "words_only", False):
+        detail += " The recipes that use it keep running the last good version until the file is fixed."
+    if len(found) > 1:
+        detail += f" ({len(found) - 1} more on the block’s File tab.)"
+    return Problem(f"block_file:{block_id}", "warning", f"The {name} block file has a problem", detail, None, None)
 
 
 def runaway(a: Automation, words: str, since: datetime | None) -> Problem:

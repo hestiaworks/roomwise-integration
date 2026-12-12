@@ -18,7 +18,8 @@ from custom_components.roomwise.blocks.base import Command, Result
 from custom_components.roomwise.const import DOMAIN
 from custom_components.roomwise.engine import EngineInput
 from custom_components.roomwise.model import Action, Automation, Row, Trigger, automation_to_dict
-from custom_components.roomwise.recipes import RECIPES, ensure_block_library, ensure_library, new_from_recipe
+from custom_components.roomwise.recipes import (
+    FILE_BLOCKS, RECIPES, ensure_block_library, ensure_library, new_from_recipe, use_blocks)
 
 from .blocktest import T0
 from .test_engine import Echo
@@ -40,10 +41,11 @@ def auto_enable_custom_integrations(request, tmp_path):
         request.getfixturevalue("recorder_mock")
     request.getfixturevalue("enable_custom_integrations")
     request.getfixturevalue("hass").config.config_dir = str(tmp_path)
-    saved = dict(RECIPES)
+    saved, saved_blocks = dict(RECIPES), dict(FILE_BLOCKS)
     yield
     RECIPES.clear()
     RECIPES.update(saved)
+    use_blocks(saved_blocks)
 
 
 @pytest.fixture(autouse=True, scope="session")

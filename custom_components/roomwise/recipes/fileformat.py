@@ -454,6 +454,12 @@ class _Check:
         for i in fb.inputs:
             if i.default is None and not i.optional and i.key not in with_ and i.key not in meant:
                 self.add((*path, "block"), f"{fb.name} needs “{i.key}” (in with:).")
+            # a block built from steps is expanded before it is built: lights by time of day written
+            # in would reach `light_on` as a plain value, its day, evening and night lost
+            if (getattr(fb, "kind", None) == "steps" and i.kind == "lights by time of day"
+                    and with_.get(i.key) is not None and not _is_ref(with_[i.key])):
+                self.add((*path, "with", i.key), f"“{i.key}” needs a setting of this recipe here, like ${i.key}: "
+                         "lights by time of day written into with: lose their day, evening and night.", key=True)
         branches = step.get("branches") or {}
         if not isinstance(branches, Mapping):
             self.add((*path, "branches"), "branches: is outcome: a list of steps.")

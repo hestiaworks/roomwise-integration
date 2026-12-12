@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 from dataclasses import replace
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 
@@ -403,9 +404,17 @@ def _seed(hass_storage, a: Automation, memory: dict, timers: dict) -> None:
         "holds": {}, "lights": {}, "last_seen": None, "clean_stop": True}}
 
 
+def _in_my_blocks(hass, text: str) -> None:
+    """The block file in My blocks, as Roomwise reads it at its start (the blocks in use are its)."""
+    folder = Path(hass.config.path("roomwise", "blocks"))
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "cycle_states.yaml").write_text(text, encoding="utf-8")
+
+
 @pytest.fixture
 async def rw_machine(hass, hass_storage, freezer):
     a = _washer(CYCLE_STATES)
+    _in_my_blocks(hass, CYCLE_STATES)
     _seed(hass_storage, a, mem("finished", since=T0 - minutes(5)), {"washer.cycle:after": T0 + minutes(55)})
     hass.states.async_set(POWER, "0", {"friendly_name": "Washer plug power"})
     freezer.move_to(T0)
@@ -416,6 +425,7 @@ async def rw_machine(hass, hass_storage, freezer):
 @pytest.fixture
 async def rw_machine_with_off_after(hass, hass_storage, freezer):
     a = _washer(OFF_AFTER, "{power: $power, lights: $lights}")
+    _in_my_blocks(hass, OFF_AFTER)
     _seed(hass_storage, a, mem("finished", since=T0 - minutes(5)), {"washer.cycle:after": T0 + minutes(55)})
     hass.states.async_set(POWER, "0", {"friendly_name": "Washer plug power"})
     freezer.move_to(T0)

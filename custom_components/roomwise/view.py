@@ -449,6 +449,22 @@ def _recipe_files(co) -> dict[str, tuple[str, list]]:
     return out
 
 
+def _block_files(co) -> dict[str, tuple[str, list]]:
+    """My blocks files that can't be used now: {id: (name, errors, a last good version runs)}."""
+    book = getattr(co, "block_book", None)
+    if book is None:
+        return {}
+    used = book.in_use()
+    out = {bid: (book.mine[bid].name if bid in book.mine else bid, found, bid in book.mine and bid in used)
+           for bid, found in book.broken().items()}
+    for name in getattr(book, "bad_names", ()):
+        out[f"file:{name}"] = (name, [], False)
+    if getattr(book, "folder_error", None):
+        from .recipes.fileformat import FileProblem
+        out[""] = ("My blocks", [FileProblem(1, f"{book.folder_error}.")], True)
+    return out
+
+
 def _covers(taken: Mapping[str, Mapping]) -> dict[str, Mapping]:
     """The gentle covers' records in `taken_ids`: automation id → {"own", "old"}."""
     return {aid: held["cover"] for aid, held in taken.items() if "cover" in held}
@@ -464,7 +480,8 @@ def problem_list(co, now: datetime, ctx=None, autos=None) -> list[problems.Probl
         co.known(), house=co.config.house, failed=co.failed, cover_ids=_covers(co.config.taken_ids),
         broken=getattr(co, "broken", None), recipe_files=_recipe_files(co),
         extra=el.problems() if (el := getattr(co, "electricity", None)) is not None else (),
-        paused=bool(getattr(engine, "paused", False)), runaways=getattr(co, "runaway", None))
+        paused=bool(getattr(engine, "paused", False)), runaways=getattr(co, "runaway", None),
+        block_files=_block_files(co))
 
 
 def _problems(co, now: datetime, ctx, autos) -> list[dict]:

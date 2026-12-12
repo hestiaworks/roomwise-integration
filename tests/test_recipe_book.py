@@ -285,63 +285,19 @@ async def test_text_problem_waits_for_a_change(hass, rw_book):
     assert reads() == 0
 
 
-class _StubBlock:
-    outcomes = ("done",)
-
-    def __init__(self, kind: str) -> None:
-        self.kind = kind
-
-    def watches(self, settings):
-        return frozenset()
-
-    def step(self, settings, memory, inp, ctx):
-        from custom_components.roomwise.blocks.base import Result
-        return Result(memory=memory)
-
-    def live(self, settings, memory, ctx):
-        return {"live": "", "live_sub": ""}
-
-
-class StubBlockBook:
-    """A stand-in for My blocks (Task 12 brings the real one): a file in the blocks folder is a
-    block of that id; a check registers the new ones and tells whoever listens."""
-
-    def __init__(self, folder: Path) -> None:
-        self.folder = folder
-        self.changed: list = []  # async callables, awaited after a check that changed something
-        self.kinds: set[str] = set()
-
-    def path(self, block_id: str) -> Path:
-        self.folder.mkdir(parents=True, exist_ok=True)
-        return self.folder / f"{block_id}.yaml"
-
-    async def async_check(self) -> bool:
-        from custom_components.roomwise import blocks
-        found = {p.stem for p in self.folder.glob("*.yaml")} if self.folder.is_dir() else set()
-        new = found - self.kinds
-        for kind in new:
-            blocks.register(_StubBlock(kind))
-        self.kinds |= new
-        if new:
-            for cb in self.changed:
-                await cb()
-        return bool(new)
-
-
 @pytest.fixture
 async def rw_books(hass, rw_book):
-    from custom_components.roomwise import blocks
-    stub = StubBlockBook(Path(hass.config.path("roomwise", "blocks")))
-    stub.changed.append(rw_book.recheck_waiting)
-    yield SimpleNamespace(recipes=rw_book, blocks=stub)
-    for kind in stub.kinds:
-        blocks.REGISTRY.pop(kind, None)
+    """My recipes and My blocks of the running Roomwise: a block check that changes what is in use
+    reads the recipes that waited for a block again (`BlockBook.on_change`)."""
+    Path(hass.config.path("roomwise", "blocks")).mkdir(parents=True, exist_ok=True)
+    yield SimpleNamespace(recipes=rw_book, blocks=runtime_of(hass).coordinator.block_book)
 
 
 USES_MY_BLOCK = ("recipe: hall\nname: Hall\ninputs:\n  sensor: {type: sensors, default: [], label: Sensor}\n"
                  "steps:\n  - {id: hall.when, when: [{sensor: $sensor, to: \"on\"}]}\n"
                  "  - {id: hall.block, block: my_block}\n")
-MY_BLOCK = "block: my_block\n"
+MY_BLOCK = ("block: my_block\nname: My block\nkind: steps\ninputs:\n  lights: {type: lights, default: [], label: Lights}\n"
+            "outputs: [done]\nsteps:\n  - {id: \"on\", then: {light_on: $lights}}\n")
 
 
 def test_an_unknown_block_is_a_problem_that_waits():

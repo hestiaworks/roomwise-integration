@@ -43,6 +43,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = Runtime(entry, config, runtime, history, coordinator)
     websocket.async_register(hass)
     try:
+        await coordinator.block_book.async_load()  # My blocks, read in the executor: recipes use them
         await coordinator.book.async_load()  # My recipes, read in the executor
         # at every start, if the owner asked for copies when adding Roomwise: new ones, switched off
         await coordinator.async_import_old()

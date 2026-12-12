@@ -1036,3 +1036,82 @@ def test_zones_sent_without_ids_keep_the_ids_they_had():
     renamed = _renamed_zones((a, b), after)
     assert renamed == {"Night": "Cheap"}
     assert [z.id for z in _zone_ids((a, b), after, renamed)] == ["z1", "z2", "z3"]
+
+
+# --- 0.3 Task 12: My blocks ------------------------------------------------------------------------
+
+from .blockbooks import GOOD_TEXT as BLOCK_GOOD_TEXT  # noqa: E402
+from .blockbooks import rw_books, rw_books_running_washer, ws_call, ws_error  # noqa: E402,F401 - fixtures
+
+GO_RUNING_TEXT = BLOCK_GOOD_TEXT.replace("go: running,\n", "go: runing,\n", 1)
+GO_RUNING_LINE = next(n for n, ln in enumerate(GO_RUNING_TEXT.splitlines(), 1) if "go: runing" in ln)
+
+
+async def test_blocks_ws_lists_mine_and_library(hass, hass_ws_client, rw_books):
+    r = await ws_call(hass, hass_ws_client, {"type": "roomwise/blocks"})
+    assert {x["id"]: x["kind"] for x in r["library"]} == {"cycle_states": "states", "light_for_a_while": "steps"}
+    assert r["mine"] == [] and not any(x["added"] for x in r["library"])
+    subs = {x["id"]: x["sub"] for x in r["library"]}
+    assert subs == {"cycle_states": "States idle, running and finished · gives started and finished",
+                    "light_for_a_while": "Built from steps · gives done"}
+    added = await ws_call(hass, hass_ws_client, {"type": "roomwise/block/add", "block_id": "light_for_a_while"})
+    assert added == {"id": "light_for_a_while"}
+    r = await ws_call(hass, hass_ws_client, {"type": "roomwise/blocks"})
+    assert r["mine"] == [{"id": "light_for_a_while", "name": "Lights for a while", "kind": "steps", "sub": "not used yet",
+                          "used_by": {"recipes": [], "blocks": [], "automations": []}, "update": False}]
+    lib = {x["id"]: x for x in r["library"]}["light_for_a_while"]
+    assert lib["added"] is True and lib["copy"] == "light_for_a_while"
+
+
+async def test_blocks_ws_says_who_uses_a_block(hass, hass_ws_client, rw_books_running_washer):
+    r = await ws_call(hass, hass_ws_client, {"type": "roomwise/blocks"})
+    mine = {x["id"]: x for x in r["mine"]}["cycle_states"]
+    assert mine["sub"] == "used by 1 recipe"
+    assert mine["used_by"] == {"recipes": ["Washer cycle"], "blocks": [], "automations": ["Washer"]}
+    assert {x["id"]: x["copy"] for x in r["library"]}["cycle_states"] is None
+
+
+async def test_block_check_gives_line_and_suggestion(hass, hass_ws_client, rw_books):
+    r = await ws_call(hass, hass_ws_client, {"type": "roomwise/block/check", "block_id": "cycle_states",
+                                             "text": GO_RUNING_TEXT})
+    assert r["problems"][0]["suggestion"] == "running" and r["problems"][0]["line"] == GO_RUNING_LINE
+    good = await ws_call(hass, hass_ws_client, {"type": "roomwise/block/check", "block_id": "cycle_states",
+                                                "text": BLOCK_GOOD_TEXT})
+    assert good["problems"] == [] and [s["name"] for s in good["states"]] == ["idle", "running", "finished"]
+
+
+async def test_block_get_gives_its_tabs(hass, hass_ws_client, rw_books_running_washer):
+    r = await ws_call(hass, hass_ws_client, {"type": "roomwise/block/get", "block_id": "cycle_states"})
+    assert r["file"] == "roomwise/blocks/cycle_states.yaml" and r["text"] == BLOCK_GOOD_TEXT and r["problems"] == []
+    assert r["kind"] == "states" and r["outputs"] == ["started", "finished"] and r["start"] == "idle"
+    assert r["remember"] == {"started_at": None, "finished_at": None}
+    states = {s["name"]: s for s in r["states"]}
+    lines = BLOCK_GOOD_TEXT.splitlines()
+    assert lines[states["finished"]["line"] - 1].strip() == "finished:" and states["idle"]["start"] is True
+    assert states["finished"]["after"]["go"] == "idle" and states["running"]["ways"][0]["give"] == "finished"
+    assert "go: finished" in lines[states["running"]["ways"][0]["line"] - 1]
+    assert [i["key"] for i in r["inputs"]][:2] == ["power", "start_w"] and r["template_steps"] == []
+    assert r["used_by"] == {"recipes": ["Washer cycle"], "blocks": [], "automations": ["Washer"]} and r["update"] is None
+    missing = await ws_error(hass, hass_ws_client, {"type": "roomwise/block/get", "block_id": "nope"})
+    assert missing["code"] == "not_found"
+
+
+async def test_block_get_of_a_steps_block_gives_its_steps(hass, hass_ws_client, rw_books):
+    await ws_call(hass, hass_ws_client, {"type": "roomwise/block/add", "block_id": "light_for_a_while"})
+    r = await ws_call(hass, hass_ws_client, {"type": "roomwise/block/get", "block_id": "light_for_a_while"})
+    assert r["kind"] == "steps" and r["states"] == [] and [s["id"] for s in r["template_steps"]] == ["on", "off"]
+
+
+async def test_block_new_and_complete(hass, hass_ws_client, rw_books):
+    r = await ws_call(hass, hass_ws_client, {"type": "roomwise/block/new", "name": "Door chime", "kind": "states"})
+    assert r == {"id": "door_chime"}
+    assert rw_books.blocks.mine["door_chime"].start == "idle"
+    empty = await ws_call(hass, hass_ws_client, {"type": "roomwise/block/new", "name": " ", "kind": "steps"})
+    assert empty == {"errors": {"name": "Give it a name."}}
+    text = BLOCK_GOOD_TEXT.replace("go: idle}", "go: ")
+    line = next(n for n, ln in enumerate(text.splitlines(), 1) if ln.rstrip().endswith("go:"))
+    col = len(text.splitlines()[line - 1])
+    sug = await ws_call(hass, hass_ws_client, {"type": "roomwise/block/complete", "text": text, "line": line, "col": col})
+    assert [s["text"] for s in sug["suggestions"]] == ["finished", "idle", "running"]
+    nope = await ws_error(hass, hass_ws_client, {"type": "roomwise/block/add", "block_id": "nope"})
+    assert nope["code"] == "not_found"
