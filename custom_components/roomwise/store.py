@@ -16,7 +16,7 @@ first trigger, and the new keys start at their defaults); the other two stay min
 
 from __future__ import annotations
 
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Mapping
 from copy import deepcopy
 from datetime import datetime, timedelta
 from typing import Any
@@ -125,8 +125,8 @@ class ConfigStore:
         self.automations: dict[str, Automation] = {}
         self.imported: set[str] = set()
         self.gentle_rooms: dict[str, str] = {}
-        # automation id → {key: {"own": Roomwise's entity's own id, "old": the id it took over}};
-        # key "cover": a gentle cover's switch-over (0.1's `cover_ids`)
+        # automation id → {key: {"own": Roomwise's entity's own id, "old": the id it took over}}
+        # (`takeover.py`); key "cover": a gentle cover's switch-over (0.1's `cover_ids`)
         self.taken_ids: dict[str, dict[str, dict[str, str]]] = {}
         self.engine: dict = {}  # engine settings (typed later)
         self.tariff: dict = {}  # the electricity tariff (typed later)
@@ -135,11 +135,6 @@ class ConfigStore:
         self.dismissed_updates: dict[str, int] = {}  # recipe id → the Library version "Keep mine" passed over
         self.helpers_seen: dict[str, dict] = {}
         self.appliance_entries: dict[str, str] = {}
-
-    @property
-    def cover_ids(self) -> MutableMapping[str, dict[str, str]]:
-        """0.1's view of the gentle covers' records: automation id → `taken_ids[id]["cover"]`."""
-        return _Covers(self.taken_ids)
 
     async def async_load(self) -> None:
         data = await self._store.async_load()
@@ -179,36 +174,6 @@ class ConfigStore:
 
     async def async_save(self) -> None:
         await self._store.async_save(self._data())
-
-
-class _Covers(MutableMapping):
-    """`taken_ids` seen as 0.1's `cover_ids` (what moving.py and the 0.1 tests read and write)."""
-
-    def __init__(self, taken: dict[str, dict[str, dict[str, str]]]) -> None:
-        self._taken = taken
-
-    def __getitem__(self, aid: str) -> dict[str, str]:
-        ids = self._taken.get(aid, {}).get("cover")
-        if ids is None:
-            raise KeyError(aid)
-        return ids
-
-    def __setitem__(self, aid: str, ids: dict[str, str]) -> None:
-        self._taken.setdefault(aid, {})["cover"] = ids
-
-    def __delitem__(self, aid: str) -> None:
-        held = self._taken.get(aid, {})
-        if "cover" not in held:
-            raise KeyError(aid)
-        del held["cover"]
-        if not held:
-            del self._taken[aid]
-
-    def __iter__(self):
-        return iter([aid for aid, held in self._taken.items() if "cover" in held])
-
-    def __len__(self) -> int:
-        return sum(1 for held in self._taken.values() if "cover" in held)
 
 
 class RuntimeStore:

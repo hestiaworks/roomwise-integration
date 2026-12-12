@@ -1,0 +1,288 @@
+"""Helpers in Home Assistant: the entities automations make (`makes:`), and the house's own.
+
+`HelperHub` keeps one entity per `HelperSpec` (`helper_specs.specs_of` over every automation's
+rows), each under one device per automation (identifiers `(roomwise, <automation id>)`, named after
+the automation, in its area). Renaming an automation renames its device, never an entity id: the id
+is asked for once, when the entity is first made, and changes only through `async_rename` (asked
+first on the page). An automation switched off leaves its helpers unavailable; deleting it (asked
+first, `moving.async_delete`) removes them from the entity registry, as does a MAKES row gone from
+its recipe or an optional helper switched off.
+
+House-level helpers (the electricity tariff's) are given by providers (`add_provider`): each says
+which specs it has now and what they show; they sit under the device "Roomwise".
+
+The sensor and binary_sensor platforms hand the hub their `async_add_entities` (`attach`); the hub
+syncs after every change of the coordinator (it is one of its listeners) and each entity writes its
+state then.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
+
+from . import engine, recipes
+from .blocks.base import HelperValue
+from .const import DOMAIN
+from .engine import RunState
+from .helper_specs import HOUSE_DEVICE, HelperSpec, specs_of
+
+if TYPE_CHECKING:
+    from .coordinator import RoomwiseCoordinator
+
+_LOGGER = logging.getLogger(__name__)
+
+HOUSE_NAME = "Roomwise"  # the house-level helpers' device
+_DOMAIN_WORDS = {"sensor": "sensor", "binary_sensor": "binary sensor"}
+
+
+@dataclass
+class Provider:
+    """House-level helpers: the specs it has now, and what one shows."""
+
+    specs: Callable[[], list[HelperSpec]]
+    value: Callable[[str], HelperValue | None]
+
+
+class HelperHub:
+    def __init__(self, hass: HomeAssistant, coordinator: RoomwiseCoordinator) -> None:
+        self.hass = hass
+        self.co = coordinator
+        self._adders: dict[str, AddEntitiesCallback] = {}
+        self._entities: dict[tuple[str, str], HelperEntity] = {}
+        self._providers: dict[str, Provider] = {}
+        self._unsub: Callable[[], None] | None = None
+        self._unsure: set[str] = set()  # automations whose rows couldn't be built at the last look
+        self._sig: tuple | None = None  # what `sync` last made the registries match
+
+    # ---- what there should be -----------------------------------------------------------
+
+    def add_provider(self, automation_id: str, provider: Provider) -> None:
+        self._providers[automation_id] = provider
+
+    def specs(self) -> dict[tuple[str, str], HelperSpec]:
+        """Every helper there should be now, switched-off optional ones included."""
+        out: dict[tuple[str, str], HelperSpec] = {}
+        self._unsure: set[str] = set()
+        for a in self.co.config.automations.values():
+            try:
+                rows = self.co.rows_of(a)
+            except Exception:  # noqa: BLE001 - one that can't be built keeps what it had
+                self._unsure.add(a.id)
+                continue
+            for spec in specs_of(a, rows):
+                out[(a.id, spec.key)] = spec
+        for aid, provider in self._providers.items():
+            for spec in provider.specs():
+                out[(aid, spec.key)] = spec
+        return out
+
+    def _settled(self, automation_id: str) -> bool:
+        """Whether the automation's rows say what it makes (a broken one keeps what it had)."""
+        if automation_id in self._providers:
+            return True
+        a = self.co.config.automations.get(automation_id)
+        if a is None:
+            return True
+        if automation_id in self.co.broken or automation_id in self._unsure:
+            return False
+        return a.recipe is None or a.recipe.id in recipes.RECIPES
+
+    def value(self, automation_id: str, key: str) -> HelperValue | None:
+        """What a helper shows now; None: nothing (the entity is unavailable)."""
+        if (provider := self._providers.get(automation_id)) is not None:
+            return provider.value(key)
+        a = self.co.config.automations.get(automation_id)
+        if a is None:
+            return None
+        now = dt_util.utcnow()
+        run = self.co.runtime.runs.get(a.id, RunState.empty())
+        try:
+            return engine.helper_values(a, self.co.rows_of(a), run, self.co.ctx(now, a)).get(key)
+        except Exception:  # noqa: BLE001 - a block that can't say leaves its helper unavailable
+            _LOGGER.debug("Roomwise: %s can't say what its helper %s shows", a.name, key, exc_info=True)
+            return None
+
+    def available(self, automation_id: str) -> bool:
+        if automation_id in self._providers:
+            return True
+        a = self.co.config.automations.get(automation_id)
+        return a is not None and a.enabled
+
+    def entity_id(self, automation_id: str, key: str) -> str | None:
+        spec = self.specs().get((automation_id, key))
+        if spec is None:
+            return None
+        return er.async_get(self.hass).async_get_entity_id(spec.domain, DOMAIN, spec.unique_id)
+
+    # ---- keeping Home Assistant in step -----------------------------------------------------
+
+    @callback
+    def attach(self, domain: str, add: AddEntitiesCallback) -> Callable[[], None]:
+        """A platform is ready: its entities are made now and whenever a spec appears."""
+        self._adders[domain] = add
+        if self._unsub is None:
+            self._unsub = self.co.async_add_listener(self.sync)
+        self.sync()
+
+        def detach() -> None:
+            self._sig = None
+            self._adders.pop(domain, None)
+            for k in [k for k, e in self._entities.items() if e.spec.domain == domain]:
+                self._entities.pop(k, None)
+            if not self._adders and self._unsub is not None:
+                self._unsub()
+                self._unsub = None
+        return detach
+
+    async def async_sync(self) -> None:
+        self.sync()
+
+    @callback
+    def sync(self) -> None:
+        """Entities and devices made, renamed or removed to match the specs; then each entity
+        writes its state."""
+        specs = self.specs()
+        autos = self.co.config.automations
+        sig = (tuple(specs.items()), tuple((a.id, a.name, a.area_id) for a in autos.values()),
+               frozenset(self._adders), frozenset(self._unsure | set(self.co.broken)))
+        if sig != self._sig:  # only a change of what there should be touches the registries
+            self._sig = sig
+            self._reconcile(specs)
+        for entity in self._entities.values():
+            if entity.hass is not None and entity.entity_id is not None and entity.platform is not None:
+                entity.async_write_ha_state()
+
+    def _reconcile(self, specs: dict[tuple[str, str], HelperSpec]) -> None:
+        reg = er.async_get(self.hass)
+        self._devices({k[0] for k, s in specs.items() if s.enabled})
+        new: dict[str, list[HelperEntity]] = {}
+        for k, spec in specs.items():
+            entity = self._entities.get(k)
+            if not spec.enabled:
+                if (eid := reg.async_get_entity_id(spec.domain, DOMAIN, spec.unique_id)) is not None:
+                    reg.async_remove(eid)  # an optional helper switched off
+                self._entities.pop(k, None)
+                continue
+            if entity is None and spec.domain in self._adders:
+                entity = make_entity(self, spec)
+                self._entities[k] = entity
+                new.setdefault(spec.domain, []).append(entity)
+            elif entity is not None:
+                entity.spec = spec
+        for k in [k for k in self._entities if k not in specs and self._settled(k[0])]:
+            entity = self._entities.pop(k)
+            if (eid := reg.async_get_entity_id(entity.spec.domain, DOMAIN, entity.spec.unique_id)) is not None:
+                reg.async_remove(eid)
+        for domain, entities in new.items():
+            self._adders[domain](entities)
+
+    def _devices(self, wanted: set[str]) -> None:
+        """One device per automation that makes something (named after it, in its area); the
+        house's "Roomwise" while a provider has helpers. Others of this entry are removed."""
+        devices = dr.async_get(self.hass)
+        areas = ar.async_get(self.hass)
+        entry_id = self.co.entry.entry_id
+        for aid in wanted:
+            a = self.co.config.automations.get(aid)
+            name = a.name if a is not None else HOUSE_NAME
+            area = a.area_id if a is not None and a.area_id and areas.async_get_area(a.area_id) else None
+            dev = devices.async_get_or_create(config_entry_id=entry_id, identifiers={(DOMAIN, aid)}, name=name,
+                                              manufacturer="Roomwise", entry_type=dr.DeviceEntryType.SERVICE)
+            if dev.name != name or (a is not None and dev.area_id != area):
+                devices.async_update_device(dev.id, name=name, area_id=area)
+        for dev in dr.async_entries_for_config_entry(devices, entry_id):
+            ids = {i for d, i in dev.identifiers if d == DOMAIN}
+            if ids and not ids & wanted and all(self._settled(i) for i in ids):
+                devices.async_remove_device(dev.id)
+
+    # ---- asked from the page ---------------------------------------------------------------
+
+    @callback
+    def async_remove(self, automation_id: str) -> None:
+        """A deleted automation's helpers, out of the entity registry (and its device)."""
+        self._sig = None
+        reg = er.async_get(self.hass)
+        for entry in er.async_entries_for_config_entry(reg, self.co.entry.entry_id):
+            if entry.unique_id.startswith(f"roomwise_{automation_id}_") and entry.domain in _DOMAIN_WORDS:
+                spec_keys = [k for k in self._entities if k[0] == automation_id]
+                for k in spec_keys:
+                    self._entities.pop(k, None)
+                reg.async_remove(entry.entity_id)
+        devices = dr.async_get(self.hass)
+        if (dev := devices.async_get_device({(DOMAIN, automation_id)})) is not None:
+            devices.async_remove_device(dev.id)
+
+    def made(self, automation_id: str | None = None) -> list[dict[str, Any]]:
+        """The helpers as the page lists them: all ("Made by Roomwise"), or one automation's."""
+        out: list[dict[str, Any]] = []
+        for (aid, key), spec in self.specs().items():
+            if automation_id is not None and aid != automation_id:
+                continue
+            eid = self.entity_id(aid, key)
+            state = self.hass.states.get(eid) if eid else None
+            shown = state.state if state is not None else ""
+            a = self.co.config.automations.get(aid)
+            if automation_id is not None:
+                out.append({"key": key, "name": spec.name, "id": eid or spec.entity_id, "state": shown,
+                            "sub": _DOMAIN_WORDS[spec.domain], "optional": spec.optional, "enabled": spec.enabled})
+                continue
+            if not spec.enabled:
+                continue
+            by = a.name if a is not None else HOUSE_NAME
+            room = self.co.area_name(a) if a is not None else "House"
+            out.append({"name": spec.name, "by": by, "id": eid or spec.entity_id, "state": shown,
+                        "sub": f"{_DOMAIN_WORDS[spec.domain]} · {room}", "automation_id": aid if a is not None else None})
+        return out
+
+
+def make_entity(hub: HelperHub, spec: HelperSpec) -> HelperEntity:
+    if spec.domain == "binary_sensor":
+        from .binary_sensor import RoomwiseHelperBinarySensor
+        return RoomwiseHelperBinarySensor(hub, spec)
+    from .sensor import RoomwiseHelperSensor
+    return RoomwiseHelperSensor(hub, spec)
+
+
+class HelperEntity(Entity):
+    """Shows what its block (or the house setting) works out; it does nothing itself."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = False
+
+    def __init__(self, hub: HelperHub, spec: HelperSpec) -> None:
+        self._hub = hub
+        self.spec = spec
+        self._attr_unique_id = spec.unique_id
+        self.entity_id = spec.entity_id  # asked for when it is first made; the registry keeps it after
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, spec.automation_id or HOUSE_DEVICE)})
+
+    @property
+    def name(self) -> str:
+        return self.spec.name
+
+    def _value(self) -> HelperValue | None:
+        return self._hub.value(self.spec.automation_id, self.spec.key)
+
+    @property
+    def available(self) -> bool:
+        if not self._hub.available(self.spec.automation_id):
+            return False
+        v = self._value()
+        return v is not None and v.available
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any] | None:
+        v = self._value()
+        return dict(v.attrs) if v is not None and v.attrs else None

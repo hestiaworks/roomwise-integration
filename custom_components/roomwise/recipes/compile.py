@@ -18,6 +18,7 @@ Direction's as 0.1's `did`/`say`, any other block's as `settings["words"][outcom
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Mapping
 from dataclasses import fields
 from typing import Any
@@ -264,14 +265,79 @@ class _Build:
         return out
 
 
+# --- makes: → MAKES rows ----------------------------------------------------------------------
+
+MAKES_PREFIX = "makes."  # a MAKES row's id: "makes.<key>"
+_HOLE = re.compile(r"\{([A-Za-z_]\w*)((?:\|[a-z_]+)*)\}")
+_TEXT_FILTERS = {"slug": lambda v: re.sub(r"[^a-z0-9]+", "_", v.lower()).strip("_"), "lower": str.lower}
+_MAKES_KEYS = ("device_class", "unit", "state_class")
+
+
+def _fill(text: Any, vals: Values) -> Any:
+    """"sensor.{name|slug}_count" with the values: `{name}` (and `{automation_name}`) is the
+    automation's name unless an input has that key; `|slug` and `|lower` shape the text."""
+    if not isinstance(text, str) or vals.template:
+        return text
+
+    def one(m: re.Match) -> str:
+        key, filters = m.group(1), [f for f in m.group(2).split("|") if f]
+        v = vals.name if key in ("name", *RESERVED) and key not in vals.inputs else vals.get(key)
+        out = "" if v is None else str(v)
+        for f in filters:
+            out = _TEXT_FILTERS.get(f, lambda x: x)(out)
+        return out
+    return _HOLE.sub(one, text)
+
+
+def makes_rows(r: RecipeFile, vals: Values) -> list[Row]:
+    """One MAKES row per `makes:` key: the helper as it will be in Home Assistant. `optional:` is
+    `true`/`false`, or `$key` (an on/off input: the helper is made only while it is on)."""
+    out: list[Row] = []
+    for key, spec in (r.makes or {}).items():
+        if not isinstance(spec, Mapping):
+            continue
+        optional = spec.get("optional", False)
+        if _key(optional) is not None:
+            enabled = True if vals.template else filled(vals.sub(optional))
+            optional = True
+        else:
+            optional, enabled = bool(optional), True
+        settings: dict[str, Any] = {
+            "key": str(key), "block": spec.get("block"), "value": spec.get("value", key),
+            "domain": spec.get("domain", "sensor"), "name": _fill(spec.get("name", key), vals),
+            "id": _fill(spec.get("id"), vals), "optional": optional, "enabled": enabled,
+        }
+        settings.update({k: spec[k] for k in _MAKES_KEYS if spec.get(k) is not None})
+        if spec.get("options"):
+            settings["options"] = [str(o) for o in spec["options"]]
+        out.append(Row(f"{MAKES_PREFIX}{key}", "makes", settings=settings))
+    return out
+
+
+def _with_makes(rows: list[Row], made: list[Row]) -> tuple[Row, ...]:
+    """Each MAKES row right under the block row that fills it (at the end when it names none)."""
+    out = list(rows)
+    for m in made:
+        at = next((i for i, x in enumerate(out) if x.kind == "block" and x.id == m.settings.get("block")), None)
+        if at is None:
+            out.append(m)
+            continue
+        while at + 1 < len(out) and out[at + 1].kind == "makes":
+            at += 1
+        out.insert(at + 1, m)
+    return tuple(out)
+
+
 def build_rows(r: RecipeFile, form: Mapping, house: HouseSettings, name: str = "") -> tuple[Row, ...]:
     """The rows an automation made from this recipe runs, for its form."""
-    return tuple(_Build(r, Values(r, form, house, name=name), house).steps(r.steps))
+    vals = Values(r, form, house, name=name)
+    return _with_makes(_Build(r, vals, house).steps(r.steps), makes_rows(r, vals))
 
 
 def template_rows(r: RecipeFile) -> tuple[Row, ...]:
     """The rows with every blank left as `"$key"` and nothing left out (the recipe's Steps tab)."""
-    return tuple(_Build(r, Values(r, {}, HouseSettings(), template=True), HouseSettings()).steps(r.steps))
+    vals = Values(r, {}, HouseSettings(), template=True)
+    return _with_makes(_Build(r, vals, HouseSettings()).steps(r.steps), makes_rows(r, vals))
 
 
 def _all_rows(rows):
@@ -407,6 +473,8 @@ def steps_of(rows) -> list[dict]:
     gives the same rows."""
     out: list[dict] = []
     for r in rows:
+        if r.kind == "makes":
+            continue  # `makes_of` gives them back as the file's `makes:`
         if r.kind == "when":
             out.append(_with_holds({"id": r.id, "when": [_trigger_step(t) for t in r.triggers]}, r.settings))
         elif r.kind == "if":
@@ -421,4 +489,19 @@ def steps_of(rows) -> list[dict]:
             if r.branches:
                 step["branches"] = {o: steps_of(sub) for o, sub in r.branches.items()}
             out.append(step)
+    return out
+
+
+def makes_of(rows) -> dict[str, dict]:
+    """The MAKES rows as a file's `makes:` (with every value written in)."""
+    out: dict[str, dict] = {}
+    for r in rows:
+        if r.kind != "makes":
+            continue
+        s = dict(r.settings)
+        spec = {k: s[k] for k in ("block", "value", "domain", "name", "id") if s.get(k) is not None}
+        if s.get("optional"):
+            spec["optional"] = True
+        spec.update({k: s[k] for k in (*_MAKES_KEYS, "options") if s.get(k)})
+        out[s.get("key") or r.id.removeprefix(MAKES_PREFIX)] = spec
     return out

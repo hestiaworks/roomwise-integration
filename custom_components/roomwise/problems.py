@@ -173,7 +173,8 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
              recipe_files: Mapping[str, tuple[str, list]] | None = None) -> list[Problem]:
     """What is wrong now, critical first. `rows_of` gives an automation's rows as it runs them;
     `mqtt_ok` is `coordinator.buttons_heard is not False`; `failed` is `coordinator.failed`;
-    `cover_ids` is `ConfigStore.cover_ids` (a record is rightly there only while its automation is on);
+    `cover_ids` is the gentle covers' records in `ConfigStore.taken_ids` (automation id → `{own, old}`; a
+    record is rightly there only while its automation is on);
     `broken` is `coordinator.broken` (automations skipped because they can't run as set up);
     `recipe_files` is {recipe id: (its name, the file's errors)} for My recipes files that can't be
     used now (`RecipeBook.broken`)."""

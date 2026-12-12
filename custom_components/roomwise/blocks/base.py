@@ -38,6 +38,25 @@ class Reading:
 
 
 @dataclass(frozen=True)
+class HelperValue:
+    """What a block publishes for one of its helpers (an entity in Home Assistant): its state, its
+    attributes, and whether it has a value at all (False: the entity shows unavailable)."""
+
+    state: Any
+    attrs: Mapping[str, Any] = field(default_factory=dict)
+    available: bool = True
+
+
+@dataclass(frozen=True)
+class TariffNow:
+    """The electricity tariff as it is now (the house setting, when it is switched on)."""
+
+    zone: str
+    price: float | None
+    currency: str
+
+
+@dataclass(frozen=True)
 class Ctx:
     now: datetime
     period: str
@@ -46,6 +65,7 @@ class Ctx:
     names: Mapping[str, str]
     area: str = ""                      # the room's name ("" = not known)
     tz: tzinfo = timezone.utc           # local time, for display only
+    tariff: TariffNow | None = None     # the electricity tariff now (None: switched off)
 
 
 @dataclass(frozen=True)
@@ -141,3 +161,5 @@ class Block(Protocol):
     # on (no `start` is sent then: other blocks' memory may be stale).
     # Optional: `matches(settings, memory, trigger, inp, ctx) -> bool` — whether a trigger
     # kind the engine doesn't match itself (`rise`, `level`) fires on this state change.
+    # Optional: `helpers(settings, memory, ctx) -> Mapping[str, HelperValue]` — what the block
+    # publishes; a recipe's `makes:` turns one of these keys into an entity in Home Assistant.

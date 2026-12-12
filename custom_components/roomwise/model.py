@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, fields
 from typing import Any
 
 SCHEMA = 1
-ROW_KINDS = ("when", "if", "then", "block")
+ROW_KINDS = ("when", "if", "then", "block", "makes")  # makes: a helper a block fills (Task 10)
 TRIGGER_KINDS = ("state", "rise", "level", "button", "time", "ha_start", "cover_asked")
 CONDITION_KINDS = ("period", "state", "numeric", "trigger")
 ACTION_KINDS = ("light_on", "light_off", "toggle", "turn_on", "turn_off", "select", "notify",
@@ -335,11 +335,24 @@ def _all_rows(rows):
             yield from _all_rows(sub)
 
 
+def _watching_block(r: Row) -> bool:
+    """A block row that watches something can come first: an automation may only make a helper."""
+    if r.kind != "block":
+        return False
+    from . import blocks  # the blocks import this module: looked up at call time
+
+    block = blocks.REGISTRY.get(r.block or "")
+    try:
+        return block is not None and bool(block.watches(r.settings))
+    except Exception:  # noqa: BLE001 - a block that can't say is not watching
+        return False
+
+
 def validate_rows(rows: tuple[Row, ...], known: Known) -> list[RowProblem]:
     """Problems with an automation's rows, in plain words, in row order. Callers pass
     `recipes.rows_of(a, house)` so recipe-linked automations are checked on their built rows."""
     problems: list[RowProblem] = []
-    if not rows or rows[0].kind != "when":
+    if not rows or (rows[0].kind != "when" and not _watching_block(rows[0])):
         problems.append(RowProblem(rows[0].id if rows else "", "Start with WHEN: something has to happen first."))
     for r in rows:
         _check_row(r, known, problems)

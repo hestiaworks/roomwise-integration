@@ -352,7 +352,7 @@ async def test_delete_gives_the_ids_back_and_removes_its_cover(hass, rw_gentle_i
     r = await ask(ws, {"type": "roomwise/automation/delete", "automation_id": GC})
     await hass.async_block_till_done()
     assert r["result"] == {"ok": True, "ids": []}
-    assert _ids(hass) == (None, OLD) and rw_gentle_import.config.cover_ids == {}
+    assert _ids(hass) == (None, OLD) and rw_gentle_import.config.taken_ids == {}
     assert hass.states.get(GENTLE) is None
     assert hass.config_entries.async_get_entry(ENTRY_ID).disabled_by is not None   # the old room untouched
 

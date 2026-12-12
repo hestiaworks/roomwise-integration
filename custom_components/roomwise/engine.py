@@ -17,7 +17,7 @@ from typing import Literal
 
 from . import blocks, timed
 from .blocks import basic
-from .blocks.base import Command, Ctx, Input, Link, LogLine, Pending, Reading
+from .blocks.base import Command, Ctx, HelperValue, Input, Link, LogLine, Pending, Reading
 from .model import Action, Automation, Condition, Row, Trigger, _flat_from, _flat_to, lanes
 from .timed import ACT
 
@@ -437,6 +437,38 @@ def switched_on(a: Automation, rows: tuple[Row, ...], run: RunState, ctx: Ctx) -
     """The automation was just switched on: only blocks with a `switched_on` hook act (the
     others' memory may be stale from before it was switched off, so they are not started)."""
     return _hook("switched_on", a, rows, run, ctx)
+
+
+# --- Helpers -----------------------------------------------------------------
+
+def _all(rows):
+    for r in rows:
+        yield r
+        for sub in r.branches.values():
+            yield from _all(sub)
+
+
+def helper_values(a: Automation, rows: tuple[Row, ...], run: RunState, ctx: Ctx) -> dict[str, HelperValue]:
+    """What each MAKES row shows now: its block's `helpers(settings, memory, ctx)[value]`. MAKES
+    rows are never walked (`handle` acts on WHEN, IF, THEN and block rows only); a key whose block
+    publishes nothing for it is left out."""
+    by_id = {r.id: r for r in _all(rows) if r.kind == "block"}
+    published: dict[str, Mapping] = {}
+    out: dict[str, HelperValue] = {}
+    for r in _all(rows):
+        if r.kind != "makes":
+            continue
+        row = by_id.get(str(r.settings.get("block")))
+        block = blocks.REGISTRY.get(row.block or "") if row is not None else None
+        helpers = getattr(block, "helpers", None)
+        if helpers is None:
+            continue
+        if row.id not in published:
+            published[row.id] = helpers(row.settings, run.memory.get(row.id, {}), ctx) or {}
+        value = published[row.id].get(str(r.settings.get("value") or r.settings.get("key")))
+        if value is not None:
+            out[str(r.settings.get("key") or r.id)] = value
+    return out
 
 
 # --- What to listen to and when to wake ---------------------------------------

@@ -49,6 +49,8 @@ TRIGGER_KEYS = ("to", "from", "for", "within", "distance", "by_hand", "by", "abo
 CONDITION_KINDS = ("period", "state", "numeric", "trigger")
 CONDITION_KEYS = ("is", "above", "below")
 WORDS_KEYS = ("does", "line", "tile", "outcomes")
+MAKES_KEYS = ("block", "value", "domain", "name", "id", "optional", "device_class", "unit", "state_class", "options")
+MAKES_DOMAINS = ("sensor", "binary_sensor")
 _DOLLAR = re.compile(r"\$([A-Za-z_]\w*)((?:\|[^|$\s]+)*)")
 RESERVED = ("automation_name",)  # `$automation_name`: the automation's own name (None when it has none)
 _HOLE = re.compile(r"\{([^{}]*)\}")
@@ -430,6 +432,28 @@ class _Check:
 
     # words
 
+    def makes(self, makes: Mapping, steps) -> None:
+        """Each helper: filled by a block step of this file, a sensor or a binary sensor, its id
+        in that domain."""
+        blocks_ = {str(st.get("id")) for st in steps if isinstance(st, Mapping) and "block" in st}
+        for key, spec in makes.items():
+            path = ("makes", key)
+            if not isinstance(spec, Mapping):
+                self.add(path, "A helper is {block, value, domain, name, id}.")
+                continue
+            for k in spec:
+                if k not in MAKES_KEYS:
+                    self.unknown((*path, k), str(k), "part of a helper", MAKES_KEYS)
+            if str(spec.get("block")) not in blocks_:
+                sug = _close(str(spec.get("block")), blocks_)
+                self.add((*path, "block"), f"block: names the block step that fills it.{_mean(sug)}", sug)
+            domain = spec.get("domain", "sensor")
+            if domain not in MAKES_DOMAINS:
+                self.add((*path, "domain"), "domain: is sensor or binary_sensor.")
+            eid = spec.get("id")
+            if not isinstance(eid, str) or not eid.startswith(f"{domain}."):
+                self.add((*path, "id"), f"id: is the entity id it gets, like {domain}.{{name|slug}}_{key}.")
+
     def words(self, raw: Any) -> Mapping:
         if raw is None:
             return {}
@@ -546,6 +570,7 @@ def parse(text: str, file_id: str | None = None) -> tuple[RecipeFile | None, lis
         c.add(("makes",), "makes: is key: {block, value, domain, name, id}.")
         makes = {}
     c.dollars(makes, ("makes",))
+    c.makes(makes, steps)
     words = c.words(data.get("words"))
     problems = sorted(c.problems, key=lambda p: p.line)
     if any(p.severity == "error" for p in problems):

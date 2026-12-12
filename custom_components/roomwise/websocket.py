@@ -5,7 +5,9 @@
 - One automation: `automation/get`, `save` (form or rows, name, overrides: `{ok}` or
   `{errors: {field | row id: words}}`), `quick` (one stepper of the expanded row, saved at once),
   `create` (from a recipe, or your own steps: `rows`), `enable` (error `old_on` with the old ones'
-  `names`), `disable`, `edit_steps`, `delete`; `steps/view` words rows being edited.
+  `names`), `disable`, `edit_steps`, `delete` (one that makes helpers asks first: `{confirm, used}`);
+  `steps/view` words rows being edited.
+- Helpers: `helper/rename` (a helper's entity id; asked first), `made` (every helper Roomwise makes).
 - Settings: `house/get`, `house/save`, `lights/save` (a dimmable light's own steps and start-low).
 - `recipes` (My recipes, the Library, and the New automation tiles with each recipe's fields for a
   draft), `activity`, `trips`.
@@ -23,6 +25,7 @@ sent while Roomwise is not loaded gets the error `not_loaded`.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, replace
 from datetime import date, datetime, time, timedelta
@@ -40,7 +43,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from . import activity, moving, recipes, trips, view, zigbee
+from . import activity, moving, recipes, trips, usage, view, zigbee
 from .const import DOMAIN
 from .house import HouseSettings, validate_house
 from .model import Automation, Replaced, row_from_dict, row_to_dict, validate_rows
@@ -450,12 +453,20 @@ async def ws_edit_steps(hass, connection, msg, co) -> None:
 
 
 @_command({"type": "automation/delete", vol.Required("automation_id"): str,
-           vol.Optional("import_again", default=False): bool})
+           vol.Optional("import_again", default=False): bool, vol.Optional("confirm", default=False): bool})
 async def ws_delete(hass, connection, msg, co) -> None:
-    """Turns nothing off; the old automations it replaces are left as they are. With
-    `import_again`, the old ones it was imported from are imported again at once (switched off):
-    `{ok, ids}`, the new automations' ids."""
+    """Turns nothing off; the old automations it replaces are left as they are. One that makes
+    helpers asks first: `{confirm, used}` (the words, and where its helpers are used); `confirm:
+    true` deletes, its helpers removed from Home Assistant. With `import_again`, the old ones it
+    was imported from are imported again at once (switched off): `{ok, ids}`, the new automations' ids."""
     if (a := _automation(connection, msg, co)) is None:
+        return
+    made = [h for h in co.helpers.made(a.id) if er.async_get(hass).async_get(h["id"]) is not None]
+    if made and not msg["confirm"]:
+        used: list[str] = []
+        for h in made:
+            used += await usage.async_where_used(hass, co, h["id"])
+        connection.send_result(msg["id"], {"confirm": _delete_words(a, made), "used": list(dict.fromkeys(used))})
         return
     try:
         await moving.async_delete(hass, co, msg["automation_id"])
@@ -466,6 +477,62 @@ async def ws_delete(hass, connection, msg, co) -> None:
     if msg["import_again"]:
         ids = await co.async_import_again(a)
     connection.send_result(msg["id"], {"ok": True, "ids": ids})
+
+
+def _delete_words(a: Automation, made: list[dict]) -> str:
+    kinds = {h["sub"] for h in made}
+    kind = kinds.pop() if len(kinds) == 1 else "helper"
+    items = [f"{h['name']} ({h['id']})" for h in made]
+    listed = items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+    if len(made) == 1:
+        return f"Delete {a.name}? Its {kind} {listed} is removed from Home Assistant."
+    return f"Delete {a.name}? Its {kind}s {listed} are removed from Home Assistant."
+
+
+# --- Helpers -------------------------------------------------------------------------------
+
+_OBJECT_ID = re.compile(r"[a-z0-9_]+")
+
+
+@_command({"type": "helper/rename", vol.Required("automation_id"): str, vol.Required("key"): str,
+           vol.Required("object_id"): str, vol.Optional("confirm", default=False): bool})
+async def ws_helper_rename(hass, connection, msg, co) -> None:
+    """A helper's entity id changed (its history is kept): `{errors: {object_id}}`, `{confirm,
+    used}` first, then with `confirm: true` `{ok}`."""
+    aid, key = msg["automation_id"], msg["key"]
+    eid = co.helpers.entity_id(aid, key)
+    if eid is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, f"There is no helper {key} of {aid}")
+        return
+    object_id = msg["object_id"].strip()
+    new = f"{eid.split('.')[0]}.{object_id}"
+    reg = er.async_get(hass)
+    error = None
+    if not _OBJECT_ID.fullmatch(object_id):
+        error = "An entity id is small letters, digits and _ only."
+    elif new != eid and (hass.states.get(new) is not None or reg.async_get(new) is not None):
+        error = f"{new} is already in Home Assistant."
+    elif key in co.config.taken_ids.get(aid, {}):
+        error = f"{eid} is the old one’s id, kept for its history: it can’t change while it is taken over."
+    if error:
+        connection.send_result(msg["id"], {"errors": {"object_id": error}})
+        return
+    if new == eid:
+        connection.send_result(msg["id"], {"ok": True})
+        return
+    if not msg["confirm"]:
+        connection.send_result(msg["id"], {"confirm": f"Rename {eid} to {new}? Its history is kept.",
+                                           "used": await usage.async_where_used(hass, co, eid)})
+        return
+    reg.async_update_entity(eid, new_entity_id=new)
+    co._notify()
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@_command({"type": "made"}, is_async=False)
+def ws_made(hass, connection, msg, co) -> None:
+    """Settings' "Made by Roomwise": every helper, `[{name, by, id, state, sub, automation_id}]`."""
+    connection.send_result(msg["id"], co.helpers.made())
 
 
 # --- Settings ------------------------------------------------------------------------------
@@ -843,7 +910,7 @@ def ws_listen(hass, connection, msg, co) -> None:
 COMMANDS = (ws_subscribe, ws_get, ws_save, ws_quick, ws_create, ws_enable, ws_disable, ws_steps_view, ws_edit_steps,
             ws_delete, ws_house_get, ws_house_save, ws_light_save, ws_recipes, ws_activity, ws_trips, ws_candidates,
             ws_buttons, ws_listen, ws_recipe_get, ws_recipe_check, ws_recipe_complete, ws_recipe_add, ws_recipe_new,
-            ws_recipe_save, ws_recipe_update, ws_make_setting)
+            ws_recipe_save, ws_recipe_update, ws_make_setting, ws_helper_rename, ws_made)
 
 
 @callback

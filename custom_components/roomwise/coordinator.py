@@ -85,6 +85,7 @@ from .engine import EngineInput, RunState
 from .gentle import block as gentle
 from .gentle import mover
 from .gentle.room_moves import RoomMoves
+from .helpers import HelperHub
 from .holds import HoldBook
 from .importer import Imported
 from .house import HouseSettings, resolve
@@ -240,6 +241,7 @@ class RoomwiseCoordinator:
         self._gentle_watch: dict[str, frozenset[tuple[str, str]]] = {}  # curtain → (automation, row) moving it
         self._cover_unsub: Callable[[], None] | None = None
         self.book = RecipeBook(hass, config)  # My recipes (loaded by the entry's setup, before any import)
+        self.helpers = HelperHub(hass, self)  # the entities automations make (sensor/binary_sensor platforms)
         self._recipes_unsub: Callable[[], None] | None = None
 
     @property

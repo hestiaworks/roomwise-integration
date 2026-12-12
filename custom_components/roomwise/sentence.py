@@ -487,10 +487,19 @@ def _row_step(r: Row, names: Mapping[str, str], house_steps) -> tuple[list[Part]
         return _then_parts(r, names, r.id, house_steps), ""
     if r.kind == "block":
         return _block(r, names)
+    if r.kind == "makes":
+        return _makes_parts(r), ""
     return [W(_words(r.kind))], ""
 
 
-_KW = {"when": ("WHEN", "when"), "if": ("IF", "if"), "then": ("THEN", "then"), "block": ("BLOCK", "blk")}
+def _makes_parts(r: Row) -> list[Part]:
+    """A helper the block above fills: its name, then the entity id Home Assistant knows it by."""
+    s = r.settings
+    return [C(str(s.get("name") or s.get("key") or "")), W(f"as {s.get('id') or ''}")]
+
+
+_KW = {"when": ("WHEN", "when"), "if": ("IF", "if"), "then": ("THEN", "then"), "block": ("BLOCK", "blk"),
+       "makes": ("MAKES", "mk")}
 
 
 def _step(kw: str, cls: str, parts: list[Part], ids: list[str], at: str, note: str = "", ind: bool = False) -> dict:

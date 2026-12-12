@@ -649,7 +649,7 @@ async def test_switch_over_takes_the_old_entity_id(hass, rw_gentle_import, gentl
     await hass.async_block_till_done()
     assert _ids(hass) == (OLD, PARKED)
     assert hass.states.get(OLD).attributes["automation_id"] == GC
-    assert rw_gentle_import.config.cover_ids == {GC: {"own": GENTLE, "old": OLD}}
+    assert rw_gentle_import.config.taken_ids == {GC: {"cover": {"own": GENTLE, "old": OLD}}}
     await hass.services.async_call("cover", "open_cover", {"entity_id": OLD}, blocking=True)
     assert len(positions(hass)) == 1                                  # the old id moves gently, via Roomwise
 
@@ -657,7 +657,7 @@ async def test_switch_over_takes_the_old_entity_id(hass, rw_gentle_import, gentl
 async def test_takeover_survives_a_reload(hass, rw_gentle_import, gentle_cover_entry):
     await async_enable(hass, rw_gentle_import.coordinator, GC, turn_old_off=True)
     rt = await reload(hass)
-    assert _ids(hass) == (OLD, PARKED) and rt.config.cover_ids == {GC: {"own": GENTLE, "old": OLD}}
+    assert _ids(hass) == (OLD, PARKED) and rt.config.taken_ids == {GC: {"cover": {"own": GENTLE, "old": OLD}}}
     assert hass.states.get(OLD).state == "closed"
 
 
@@ -665,7 +665,7 @@ async def test_switch_off_turning_the_room_on_gives_the_ids_back(hass, rw_gentle
     await async_enable(hass, rw_gentle_import.coordinator, GC, turn_old_off=True)
     await async_disable(hass, rw_gentle_import.coordinator, GC, turn_old_on=True)
     await hass.async_block_till_done()
-    assert _ids(hass) == (GENTLE, OLD) and rw_gentle_import.config.cover_ids == {}
+    assert _ids(hass) == (GENTLE, OLD) and rw_gentle_import.config.taken_ids == {}
 
 
 async def test_switch_off_leaving_the_room_off_keeps_the_ids(hass, rw_gentle_import, gentle_cover_entry):
@@ -683,7 +683,7 @@ async def test_pause_gives_the_ids_back(hass, rw_gentle_import, gentle_cover_ent
     await hass.config_entries.async_set_disabled_by(ENTRY_ID, None)
     await hass.async_block_till_done()
     assert rw_gentle_import.config.automations[GC].paused_reason == "old_on"
-    assert _ids(hass) == (GENTLE, OLD) and rw_gentle_import.config.cover_ids == {}
+    assert _ids(hass) == (GENTLE, OLD) and rw_gentle_import.config.taken_ids == {}
 
 
 async def test_rollback_gives_the_ids_back(hass, rw_gentle_import, gentle_cover_entry):
@@ -700,7 +700,7 @@ async def test_rollback_gives_the_ids_back(hass, rw_gentle_import, gentle_cover_
     with pytest.raises(HomeAssistantError):
         await async_enable(hass, rt.coordinator, GC, turn_old_off=True)
     await hass.async_block_till_done()
-    assert _ids(hass) == (GENTLE, OLD) and rt.config.cover_ids == {}
+    assert _ids(hass) == (GENTLE, OLD) and rt.config.taken_ids == {}
     assert hass.config_entries.async_get_entry(ENTRY_ID).disabled_by is None
 
 
@@ -708,7 +708,7 @@ async def test_a_new_automation_keeps_its_own_id(hass, rw_gentle):
     await async_disable(hass, rw_gentle.coordinator, GC, turn_old_on=True)
     await async_enable(hass, rw_gentle.coordinator, GC, turn_old_off=True)
     await hass.async_block_till_done()
-    assert hass.states.get(GENTLE) is not None and rw_gentle.config.cover_ids == {}
+    assert hass.states.get(GENTLE) is not None and rw_gentle.config.taken_ids == {}
 
 
 def _failing_rename(monkeypatch, when):
@@ -730,7 +730,7 @@ async def test_takeover_failing_at_the_first_rename_leaves_the_room_on(hass, rw_
     await hass.async_block_till_done()
     assert hass.config_entries.async_get_entry(ENTRY_ID).disabled_by is None
     assert not rw_gentle_import.config.automations[GC].enabled
-    assert _ids(hass) == (GENTLE, OLD) and rw_gentle_import.config.cover_ids == {}
+    assert _ids(hass) == (GENTLE, OLD) and rw_gentle_import.config.taken_ids == {}
 
 
 async def test_takeover_failing_at_the_second_rename_leaves_the_room_on(hass, rw_gentle_import, gentle_cover_entry,
@@ -741,16 +741,16 @@ async def test_takeover_failing_at_the_second_rename_leaves_the_room_on(hass, rw
     await hass.async_block_till_done()
     assert hass.config_entries.async_get_entry(ENTRY_ID).disabled_by is None
     assert not rw_gentle_import.config.automations[GC].enabled
-    assert _ids(hass) == (GENTLE, OLD) and rw_gentle_import.config.cover_ids == {}   # not left parked
+    assert _ids(hass) == (GENTLE, OLD) and rw_gentle_import.config.taken_ids == {}   # not left parked
 
 
 async def test_a_stale_record_does_not_block_the_takeover(hass, rw_gentle_import, gentle_cover_entry):
     """Saved before a restart that lost the registry's renames: the takeover finishes them."""
-    rw_gentle_import.config.cover_ids[GC] = {"own": GENTLE, "old": OLD}
+    rw_gentle_import.config.taken_ids[GC] = {"cover": {"own": GENTLE, "old": OLD}}
     await async_enable(hass, rw_gentle_import.coordinator, GC, turn_old_off=True)
     await hass.async_block_till_done()
     assert _ids(hass) == (OLD, PARKED)
-    assert rw_gentle_import.config.cover_ids == {GC: {"own": GENTLE, "old": OLD}}
+    assert rw_gentle_import.config.taken_ids == {GC: {"cover": {"own": GENTLE, "old": OLD}}}
 
 
 async def test_a_failed_give_back_keeps_the_record_to_try_again(hass, rw_gentle_import, gentle_cover_entry,
@@ -763,8 +763,9 @@ async def test_a_failed_give_back_keeps_the_record_to_try_again(hass, rw_gentle_
     await async_disable(hass, rt.coordinator, GC, turn_old_on=True)
     await hass.async_block_till_done()
     assert _ids(hass) == (GENTLE, PARKED)
-    assert rt.config.cover_ids == {GC: {"own": GENTLE, "old": OLD}}          # kept: nothing is lost
+    # kept, marked as giving back (a restart finishes it): nothing is lost
+    assert rt.config.taken_ids == {GC: {"cover": {"own": GENTLE, "old": OLD, "back": True}}}
     monkeypatch.undo()
     a = rt.config.automations[GC]
     await _give_back_ids(hass, rt.coordinator, a, a.replaces[0])
-    assert _ids(hass) == (GENTLE, OLD) and rt.config.cover_ids == {}
+    assert _ids(hass) == (GENTLE, OLD) and rt.config.taken_ids == {}

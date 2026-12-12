@@ -71,8 +71,6 @@ async def test_0_1_fixture_keeps_what_the_upgrade_must_carry(hass, hass_storage,
     assert landing.recipe is None and landing.made_from == "staircase"
     # 0.2 keeps the distance limit on the first trigger (it was the WHEN row's in 0.1)
     assert landing.rows[0].settings == {} and landing.rows[0].triggers[0].within_m == 2.2
-    assert rw.config.cover_ids == {"fixture_curtains": {"own": "cover.bedroom_curtains_gentle",
-                                                        "old": "cover.bedroom_sunrise"}}
     assert rw.config.taken_ids == {"fixture_curtains": {"cover": {"own": "cover.bedroom_curtains_gentle",
                                                                   "old": "cover.bedroom_sunrise"}}}
     assert "act:light.fixture_kitchen_led" in rw.runtime.runs["fixture_stairs"].pending

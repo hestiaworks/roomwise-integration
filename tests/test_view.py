@@ -113,7 +113,7 @@ def trip(t, d, s=None, m=None, ignored=False):
 
 
 def make(autos, run_map, entries=(), trips_=None, house=HOUSE, failed=None):
-    config = SimpleNamespace(house=house, automations={a.id: a for a in autos}, cover_ids={})
+    config = SimpleNamespace(house=house, automations={a.id: a for a in autos}, taken_ids={})
     rooms = {a.id: (a.area_id or "house").replace("_", " ").title() if a.area_id else "House" for a in autos}
 
     def ctx(now, a=None):

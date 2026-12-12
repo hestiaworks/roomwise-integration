@@ -4,7 +4,7 @@
 change; `automation_detail` is one automation's screens; `day_line_view` is Settings' timeline.
 
 The coordinator is used through a small surface (a test passes a stand-in): `config` (`house`,
-`automations`, `cover_ids`), `runtime.runs`, `history` (`entries`, `trips`), `failed`, `buttons_heard`,
+`automations`, `taken_ids`), `runtime.runs`, `history` (`entries`, `trips`), `failed`, `buttons_heard`,
 `rows_of(a)`, `ctx(now, a=None)` (period, readings, names, tz, house), `area_name(a)`, `entity_area(id)`,
 `sun_for(day)`, `known()`.
 
@@ -399,10 +399,15 @@ def _recipe_files(co) -> dict[str, tuple[str, list]]:
     return {rid: (book.mine[rid].name if rid in book.mine else rid, found) for rid, found in book.broken().items()}
 
 
+def _covers(taken: Mapping[str, Mapping]) -> dict[str, Mapping]:
+    """The gentle covers' records in `taken_ids`: automation id → {"own", "old"}."""
+    return {aid: held["cover"] for aid, held in taken.items() if "cover" in held}
+
+
 def _problems(co, now: datetime, ctx, autos) -> list[dict]:
     found = problems.evaluate(
         autos, co.rows_of, co.runtime.runs, ctx.states, now, ctx.names, co.buttons_heard is not False,
-        co.known(), house=co.config.house, failed=co.failed, cover_ids=co.config.cover_ids,
+        co.known(), house=co.config.house, failed=co.failed, cover_ids=_covers(co.config.taken_ids),
         broken=getattr(co, "broken", None), recipe_files=_recipe_files(co))
     by_id = {a.id: a.name for a in autos}
     return [{"key": p.key, "severity": p.severity, "title": p.title, "detail": p.detail,
@@ -560,7 +565,15 @@ def build_data(co, now: datetime) -> dict:
         "running_count": sum(c["running"] for g in areas for c in g["cards"]),
         "relations": relations,
         "day_line": day_line_view(co.config.house, co.sun_for, now, tz),
+        "made": _made(co),
     }
+
+
+def _made(co, automation_id: str | None = None) -> list[dict]:
+    """The helpers Roomwise makes ("Made by Roomwise"), or one automation's ("Made for Home
+    Assistant"); a stand-in coordinator without helpers has none."""
+    hub = getattr(co, "helpers", None)
+    return hub.made(automation_id) if hub is not None else []
 
 
 def _today(co, now: datetime, tz, day_start: datetime):
@@ -747,6 +760,7 @@ def automation_detail(co, automation_id: str, now: datetime) -> dict:
         "does": does, "hero": live["hero"], "hero_sub": live["hero_sub"], "hero_cls": live["hero_cls"],
         "facts": facts, "log": _log(co, a, now, ctx.tz), "chart": chart, "trip": trip, "cdown": cdown,
         "steps": steps_view(rows, names, h), "rows": [row_to_dict(r) for r in rows], "recipe_note": note, "form": form, "fields": fields,
+        "made_for_ha": _made(co, a.id),
         "house_from": [f.key for f in recipes.RECIPES[a.recipe.id].fields if _follows_house(a, f)]
         if a.recipe is not None and a.recipe.id in recipes.RECIPES else [],
     }

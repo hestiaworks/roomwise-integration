@@ -35,7 +35,7 @@ from homeassistant.core import HomeAssistant
 
 from . import recipes
 from .model import Row
-from .recipes.compile import steps_of
+from .recipes.compile import makes_of, steps_of
 from .recipes.fileformat import FileProblem, Input, RecipeFile, dump, parse
 from .store import ConfigStore
 
@@ -324,7 +324,7 @@ class RecipeBook:
         name = name.strip() or "New recipe"
         rid = self._free_id(_slug(name))
         if rows:
-            r = RecipeFile(rid, name, 1, (), (), tuple(steps_of(rows)))
+            r = RecipeFile(rid, name, 1, (), (), tuple(steps_of(rows)), makes=makes_of(rows))
             text = dump(r)
         else:
             text = (f"recipe: {rid}\nname: {_quoted(name)}\nversion: 1\nnext_id: 2\n"
