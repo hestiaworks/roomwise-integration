@@ -43,7 +43,9 @@ from .base import Command, Ctx, HelperValue, Input, Link, LogLine, Outcome, Read
 
 MAX_TRANSITIONS = 10
 AFTER = "after"
+LEFT = "left_after"  # memory: the `since` whose `after:` catch-up left as it was
 FOR = "for."
+_GONE = ("unavailable", "unknown")
 
 
 def _iso(t: datetime) -> str:
@@ -107,6 +109,9 @@ class _Run:
             self.mem.setdefault("since", _iso(self.now))
             self.mem["vars"] = dict(self.mem.get("vars") or {})
             self.mem["held"] = dict(self.mem.get("held") or {})
+            burst = self.mem.get("burst")
+            if isinstance(burst, Mapping) and burst.get("at") == _iso(self.now) and isinstance(burst.get("n"), int):
+                self.count = burst["n"]
         else:
             self.mem = _fresh(self.f, self.now, (memory or {}).get("vars") if isinstance(memory, Mapping) else None)
             self.new = True
@@ -120,6 +125,12 @@ class _Run:
     # what it gives back
 
     def result(self) -> Result:
+        # a timer armed for this very instant runs at once: the changes so far count against the
+        # next run's limit, so two zero-time `after:` ways can't ping-pong for ever
+        if self.count and any(at <= self.now for at in self.timers.values()):
+            self.mem["burst"] = {"at": _iso(self.now), "n": self.count}
+        else:
+            self.mem.pop("burst", None)
         return Result(self.mem, tuple(self.outcomes), tuple(self.commands),
                       tuple(Timer(n, at) for n, at in self.timers.items()), tuple(self.cancel), tuple(self.log),
                       runaway=self.stopped)
@@ -170,12 +181,14 @@ class _Run:
         return (above is None or n > above) and (below is None or n < below)
 
     def holds_now(self, w: Mapping, r: Reading | None, held: bool) -> bool | None:
-        """Whether the event holds by the reading as it is (None: a number that can't be read).
+        """Whether the event holds by the reading as it is (None: it can't be read — a number, or a sensor that is missing or unavailable).
         A `from:` is only seen as it changes: it holds afterwards only while already held."""
         if self._numeric(w):
             n = r.number() if r is not None else None
             return None if n is None else self._within(n, w)
         to, frm = _word(w.get("to")), _word(w.get("from"))
+        if (r is None or r.state in _GONE) and to not in _GONE:
+            return None  # can't be read now (not back yet, unavailable): a hold stays as it is
         if r is None:
             return False
         if frm is not None and not held:
@@ -245,7 +258,7 @@ class _Run:
             self.enter()
             return
         s = self.state
-        if s.after is not None:
+        if s.after is not None and self.mem.get(LEFT) != self.mem["since"]:  # LEFT: catch-up passed it over
             self.arm(AFTER, _when(self.mem["since"]) + timedelta(seconds=self.dur(s.after.for_)))
         for n, t in enumerate(s.on):
             if t.for_ is None:
@@ -258,6 +271,8 @@ class _Run:
                 self.drop(FOR + key)
             elif began is not None and now:
                 self.arm(FOR + key, max(began + timedelta(seconds=self.dur(t.for_)), self.ready_at(t) or began))
+            elif began is not None and now is None:  # can't be read yet: the hold counts on from when it began
+                self.arm(FOR + key, began + timedelta(seconds=self.dur(t.for_)))
             elif began is None and now:
                 self.mem["held"][key] = _iso(self.now)
                 self.arm(FOR + key, self.now + timedelta(seconds=self.dur(t.for_)))
@@ -491,6 +506,19 @@ class MachineBlock:
         if inp.kind in ("state", "trigger") and inp.entity is not None and not run.stopped:
             run.change(inp)
         return run.result()
+
+    def left(self, memory: Mapping, name: str) -> dict:
+        """Catch-up left this timer as it was (older than the limit): the memory forgets it, so no
+        start, and no end of Pause all, arms it again. `after`: the state's `since` is marked;
+        a `for.<state>.<n>` hold: forgotten."""
+        mem = copy.deepcopy(dict(memory))
+        if name == AFTER:
+            mem[LEFT] = mem.get("since")
+        elif name.startswith(FOR):
+            held = dict(mem.get("held") or {})
+            held.pop(name.removeprefix(FOR), None)
+            mem["held"] = held
+        return mem
 
     def switched_on(self, settings: Mapping, memory: Mapping, ctx: Ctx) -> Result:
         """Switched on again (its timers were dropped when it was switched off): armed as at start."""

@@ -18,7 +18,8 @@ def text_with_id(bid: str) -> str:
     return LIGHT_FOR_A_WHILE.replace("block: light_for_a_while", f"block: {bid}")
 
 
-ADD_STUCK = edit(CYCLE_STATES, "  finished:\n", "  stuck:\n    after: {in: 5 min, go: idle}\n  finished:\n", "  stuck:")
+ADD_STUCK = edit(CYCLE_STATES.replace("options: [idle, running, finished]", "options: [idle, running, finished, stuck]"),
+                 "  finished:\n", "  stuck:\n    after: {in: 5 min, go: idle}\n  finished:\n", "  stuck:")
 GO_RUNING = edit(CYCLE_STATES, "go: running", "go: runing", "go: runing")
 AFTER_WITHOUT_GO = edit(CYCLE_STATES, "after: {in: $finished_min, go: idle}", "after: {in: $finished_min}", "after:")
 IDLE_RUNNING_NO_FOR = edit(

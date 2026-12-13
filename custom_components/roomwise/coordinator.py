@@ -370,6 +370,9 @@ class RoomwiseCoordinator:
     # ---- life cycle -------------------------------------------------------------------
 
     async def async_start(self) -> None:
+        # no timer is armed until catch-up is done, not even by a block taken from an edit made
+        # while Home Assistant was down (`_apply_block` arms): set before anything can await
+        self._catching_up = True
         # the recipes the automations use are in My recipes (all of them at the first start of 0.2)
         await self.book.async_first_start()
         await self._ensure_blocks()
@@ -616,6 +619,8 @@ class RoomwiseCoordinator:
         changed = await self.block_book.async_check()  # a change is taken in `_blocks_changed`
         changed |= await self.book.async_check()
         changed |= await self._take_incoming()
+        if self.block_book.incoming:  # an edit that waited (a power-cycle was running) is tried again
+            changed |= bool(await self._take_incoming_blocks())
         if changed:
             await self._ensure_blocks()
             self.recipes_changed()
@@ -1436,9 +1441,23 @@ class RoomwiseCoordinator:
                 return
             what = catch_up.thing(a.name, run, key, self._name)
             self._let_go(aid, run, key)
+            self._block_left(a, aid, key)
             if not self._quiet_timer(a, key):
                 self._say_lines(a, [catch_up.left_line(what, due, now, dt_util.get_default_time_zone(), a.name)])
             self.runtime.save_soon()
+
+    def _block_left(self, a: Automation, aid: str, key: str) -> None:
+        """A block's timer left as it was: its block is told, so the next start (or the end of a
+        pause) doesn't arm it again from its memory and fire it late after all."""
+        row_id, _, name = key.partition(":")
+        if row_id == "act":
+            return
+        row = next((r for r in _walk(self.rows_of(a)) if r.id == row_id), None)
+        block = blocks.REGISTRY.get(row.block or "") if row is not None and row.kind == "block" else None
+        run = self.runtime.runs.get(aid)
+        if block is None or run is None or not hasattr(block, "left") or row_id not in run.memory:
+            return
+        run.memory[row_id] = block.left(run.memory[row_id], name)
 
     def _quiet_timer(self, a: Automation, key: str) -> bool:
         row_id, _, name = key.partition(":")

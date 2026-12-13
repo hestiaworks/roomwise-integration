@@ -217,7 +217,8 @@ class BlockBook(FileBook):
         users_r = [rid for rid, rd in recipes.RECIPES.items()
                    if rd.file is not None and b.id in blocks_in(rd.file.steps, files)]
         users_b = [bid for bid, f in files.items() if bid != b.id and b.id in blocks_in(f.steps, files)]
-        if not users_r and not users_b:
+        users_a = [a for a in self.config.automations.values() if a.recipe is None and b.id in row_blocks(a.rows)]
+        if not users_r and not users_b and not users_a:
             return None
         from .recipes.fileformat import parse
 
@@ -235,10 +236,30 @@ class BlockBook(FileBook):
                     return self._cant(f"The recipe {r.name}", found)
                 if (p := apply.trial(got, None, self.config.automations, self.config.house, self.config.engine)) is not None:
                     return self._cant(f"The recipe {r.name}", [p])
+            for a in users_a:
+                if (found := self._own_steps_problem(b, a.rows)) is not None:
+                    return self._cant(f"The automation {a.name}", [found])
         except Exception as err:  # noqa: BLE001 - whatever fails, this version is the problem
             return FileProblem(1, f"{CANT_READ}: {type(err).__name__}: {err}.", retry=True)
         finally:
             recipes.use_blocks(before)
+        return None
+
+    @staticmethod
+    def _own_steps_problem(b: BlockFile, rows) -> FileProblem | None:
+        """An automation's own steps that run the block: a setting this version needs that the row
+        doesn't give, or an outcome the row branches on that this version no longer has."""
+        for row in rows:
+            if row.kind == "block" and row.block == b.id:
+                for i in b.inputs:
+                    if i.default is None and not i.optional and row.settings.get(i.key) is None:
+                        return FileProblem(1, f"needs “{i.key}” (in with:).")
+                for outcome in row.branches:
+                    if outcome not in b.outputs:
+                        return FileProblem(1, f"“{outcome}” isn’t one of this block’s outputs: {', '.join(b.outputs)}.")
+            for sub in row.branches.values():
+                if (found := BlockBook._own_steps_problem(b, sub)) is not None:
+                    return found
         return None
 
     @staticmethod

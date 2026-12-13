@@ -430,7 +430,7 @@ class _BlockCheck(_Check):
         nxt = trail[1] if len(trail) > 1 else trail[0]
         return next(t for to, t in edges[trail[0]] if to == nxt)
 
-    def block_makes(self, makes: Mapping, kind: str, steps) -> None:
+    def block_makes(self, makes: Mapping, kind: str, steps, states: Mapping | None = None) -> None:
         inner = {str(st.get("id")) for st in _all_steps(steps) if isinstance(st, Mapping) and "block" in st}
         for key, spec in makes.items():
             path = ("makes", str(key))
@@ -448,6 +448,12 @@ class _BlockCheck(_Check):
                 value = spec.get("value", key)
                 if value != "state" and value not in self.remember:
                     self.add((*path, "value"), f"value: is state or a remembered key, not “{value}”.")
+                options = spec.get("options")
+                if value == "state" and isinstance(options, list) and states:
+                    said = {str(o) for o in options}
+                    for name in states:
+                        if name not in said:
+                            self.add((*path, "options"), f"“{name}” isn’t in options:. Add it, or the helper can’t show it.")
             elif str(spec.get("block")) not in inner:
                 sug = _close(str(spec.get("block")), inner)
                 self.add((*path, "block"), f"block: names the block step that fills it.{_mean(sug)}", sug)
@@ -603,7 +609,7 @@ def _parse(text: str, file_id: str | None, known: Mapping[str, BlockFile],
         makes = {}
     if kind in BLOCK_KINDS:
         c.remember = remember
-        c.block_makes(makes, kind, steps)
+        c.block_makes(makes, kind, steps, states)
     words = c.words(data.get("words")) if read_words else {}
     problems = sorted(c.problems, key=lambda p: p.line)
     if any(p.severity == "error" for p in problems):

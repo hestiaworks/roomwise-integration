@@ -68,6 +68,7 @@ class HelperHub:
         self.co = coordinator
         self._adders: dict[str, AddEntitiesCallback] = {}
         self._entities: dict[tuple[str, str], HelperEntity] = {}
+        self._unwritable: set[tuple[str, str]] = set()
         self._providers: dict[str, list[Provider]] = {}  # several may share the house device
         self._unsub: Callable[[], None] | None = None
         self._unsure: set[str] = set()  # automations whose rows couldn't be built at the last look
@@ -181,9 +182,21 @@ class HelperHub:
         if sig != self._sig:  # only a change of what there should be touches the registries
             self._sig = sig
             self._reconcile(specs)
-        for entity in self._entities.values():
+        self._write_states()
+
+    def _write_states(self) -> None:
+        """Each entity writes its state; one that can't (a machine state its helper's options: leave
+        out) is logged once and the rest go on."""
+        for key, entity in self._entities.items():
             if entity.hass is not None and entity.entity_id is not None and entity.platform is not None:
-                entity.async_write_ha_state()
+                try:
+                    entity.async_write_ha_state()
+                except Exception as err:  # noqa: BLE001 - one helper never stops the others
+                    if key not in self._unwritable:
+                        self._unwritable.add(key)
+                        _LOGGER.warning("Roomwise: %s can't show its state: %s", entity.entity_id, err)
+                else:
+                    self._unwritable.discard(key)
 
     def _reconcile(self, specs: dict[tuple[str, str], HelperSpec]) -> None:
         """Entities made for new specs and told of changed ones. A spec switched off or gone leaves
