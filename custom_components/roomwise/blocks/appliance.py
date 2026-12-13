@@ -133,6 +133,17 @@ def _reading(ctx: Ctx, entity: Any) -> float | None:
     return r.number() if r is not None else None
 
 
+_WATTS = {"kw": 1000.0, "mw": 0.001, "w": 1.0}
+
+
+def _watts(r) -> float | None:
+    """A power reading in watts: a plug that reports kW (or mW) is converted; no unit means W."""
+    v = r.number() if r is not None else None
+    if v is None:
+        return None
+    return v * _WATTS.get(str(r.attrs.get("unit_of_measurement") or "").lower(), 1.0)
+
+
 def _price(settings: Mapping, ctx: Ctx) -> float | None:
     if settings.get("price"):
         return _reading(ctx, settings["price"])
@@ -152,7 +163,7 @@ def detector(settings: Mapping, memory: Mapping, ctx: Ctx) -> CycleDetector:
     time, and the snapshot has no power reading in it)."""
     snapshot = memory.get("cycle")
     d = CycleDetector(_settings(settings, ctx), dict(snapshot) if isinstance(snapshot, Mapping) else None)
-    d._power = _reading(ctx, settings.get("power"))  # noqa: SLF001 - the reading the detector last had
+    d._power = _watts(ctx.states.get(settings["power"])) if settings.get("power") else None  # noqa: SLF001 - the reading the detector last had
     return d
 
 
@@ -225,12 +236,12 @@ class Appliance:
         monthly = {k: dict(v) for k, v in (memory.get("monthly") or {}).items() if k == _month(ctx)}
         before = d.state
         if inp.kind == "start":
-            d.power(_reading(ctx, settings["power"]), _local(ctx))
+            d.power(_watts(ctx.states.get(settings["power"])), _local(ctx))
             if settings.get("energy"):
                 self._energy(settings, d, _reading(ctx, settings["energy"]), monthly, ctx)
         elif inp.kind in ("trigger", "state") and inp.new is not None:
             if inp.entity == settings["power"]:
-                watts = inp.new.number()
+                watts = _watts(inp.new)
                 went = _local(ctx) if watts is not None or inp.new.changed is None else \
                     min(inp.new.changed, ctx.now).astimezone(ctx.tz)  # out since it went, not since it was told
                 d.power(watts, went)
@@ -349,7 +360,7 @@ class Appliance:
                  ("Last cycle", _minutes(int((ended - began) / timedelta(minutes=1))) if began and ended else "—")]
         chart = {"state": "paused" if d.paused else d.state, "power": [list(x) for x in memory.get("power") or ()],
                  "idle_w": _setting(settings, "idle_w")}
-        watts = _reading(ctx, settings.get("power"))
+        watts = _watts(ctx.states.get(settings["power"])) if settings.get("power") else None
         drawing = f"drawing {watts:,.0f} W" if watts is not None else ""
         if d.paused and d.started_at is not None:
             hero = f"Paused · plug offline since {hhmm(ctx, d.offline_since)}"
@@ -385,9 +396,9 @@ def _chart_memory(memory: Mapping, before: str, d: CycleDetector, inp: Input, se
         last = {"started": d.started_at.isoformat(), "finished": d.finished_at.isoformat()}
     reading = None
     if inp.kind in ("trigger", "state") and inp.new is not None and inp.entity == settings.get("power"):
-        reading = inp.new.number()
+        reading = _watts(inp.new)
     elif inp.kind == "start":
-        reading = _reading(ctx, settings.get("power"))
+        reading = _watts(ctx.states.get(settings["power"])) if settings.get("power") else None
     busy_now = d.state == RUNNING or d.snapshot().get("busy_since") is not None
     if reading is not None and busy_now:
         when = _moment(samples[-1][0], ctx.tz) if samples else None

@@ -8,7 +8,7 @@ from custom_components.roomwise.blocks.base import Reading
 from custom_components.roomwise.blocks.cycle import FINISHED, IDLE, RUNNING, CycleDetector, Settings, next_check
 from custom_components.roomwise.recipes import LIBRARY
 
-from .blocktest import T0, TZ, cmds, configured, helper, live, log, m, memory, outcomes, run, start, timer, timers
+from .blocktest import T0, TZ, cmds, configured, helper, live, log, m, memory, outcomes, run, start, state, timer, timers
 from .test_cycle_detector import ENERGY, OWN, POWER, energy, power
 
 # no "finish_min" of its own: the default counts
@@ -173,3 +173,9 @@ def test_the_detector_alone_pauses_and_counts_the_gap():
     assert d.paused and d.state == RUNNING and next_check(d, T0 + m(10)) == T0 + m(40)
     d.power(80, T0 + m(15))
     assert not d.paused and d.paused_s == 300 and d.attributes()["paused_min"] == 5.0
+
+
+def test_a_plug_that_reports_kw_is_read_in_watts():
+    """F17: 0.4 kW is 400 W, above the 10 W start power."""
+    r = run(APP, [state(POWER, Reading("0.4", {"unit_of_measurement": "kW"}, changed=T0), T0), timer("check", T0 + m(2))])
+    assert outcomes(r) == ["started"]
