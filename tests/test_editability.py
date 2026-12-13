@@ -187,7 +187,7 @@ async def run_cycle(hass, freezer) -> None:
     freezer.tick(timedelta(minutes=2, seconds=1))
     await fire_time(hass)
     await set_state(hass, POWER, "0")
-    freezer.tick(timedelta(minutes=3, seconds=1))
+    freezer.tick(timedelta(minutes=10, seconds=1))
     await fire_time(hass)
 
 
