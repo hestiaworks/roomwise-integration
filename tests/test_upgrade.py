@@ -23,13 +23,15 @@ from custom_components.roomwise.house import HouseSettings
 from .conftest import start
 
 FIXTURES = Path(__file__).parent / "fixtures"
-FIXTURE_RELEASES = ("0_1", "0_2")
+FIXTURE_RELEASES = ("0_1", "0_2", "0_3")
 _IDS_0_1 = {"fixture_stairs", "fixture_kitchen_motion", "fixture_bath_fan", "fixture_hall_switch", "fixture_curtains",
             "fixture_washer", "fixture_boiler_recovery", "fixture_watchdog", "fixture_ha_start", "fixture_tariff",
             "fixture_landing_copy"}
 FIXTURE_AUTOMATION_IDS = {
     "0_1": _IDS_0_1,
     "0_2": _IDS_0_1 | {"fixture_dryer"},   # Appliance Cycle's dryer, imported and switched on
+    # 0.3: a Hall lamp that uses the Library's `light_for_a_while`, and two automations that use `cycle_states`
+    "0_3": _IDS_0_1 | {"fixture_dryer", "fixture_hall_lamp", "fixture_cycle_running", "fixture_cycle_finished"},
 }
 # the recipes the 0.1 fixture's automations link to: copied to My recipes at the first start of 0.2
 USED_IN_FIXTURE = ("staircase", "motion_light", "fan", "wall_switch", "gentle_curtains", "appliance", "recovery",
@@ -57,11 +59,14 @@ async def test_store_of_every_release_loads(hass, hass_storage, freezer, release
     freezer.move_to(saved_at(release) + timedelta(minutes=1))   # Home Assistant back a minute later
     rw = await start(hass)
     assert set(rw.config.automations) == FIXTURE_AUTOMATION_IDS[release]
-    assert rw.runtime.holds.holders("light.fixture_kitchen_led") == ("fixture_stairs", "fixture_kitchen_motion")
+    # 0.3's fixture took the staircase's update: its rows were rebuilt, and it let go of the kitchen light
+    holders = ("fixture_kitchen_motion",) if release == "0_3" else ("fixture_stairs", "fixture_kitchen_motion")
+    assert rw.runtime.holds.holders("light.fixture_kitchen_led") == holders
     assert hass_storage["roomwise"]["minor_version"] == 3
     assert rw.config.recipes_added is True
-    assert rw.runtime.runs["fixture_boiler_recovery"].memory["recovery.block"]["in_progress"] is True
-    if release == "0_2":
+    # the 0.3 fixture was made a minute into 0.3: the boiler's power cycle had gone on to its settling
+    assert rw.runtime.runs["fixture_boiler_recovery"].memory["recovery.block"]["in_progress"] is (release != "0_3")
+    if release in ("0_2", "0_3"):
         _carries_0_2(rw)
 
 
@@ -248,3 +253,95 @@ def test_migrate_1_2_adds_the_block_keys_and_loses_nothing():
     assert out["blocks_cache"] == {} and out["dismissed_block_updates"] == {} and out["recipes_cache"] == {"x": "text"}
     assert [z["id"] for z in out["tariff"]["zones"]] == ["z4", "z5"] and "id" not in data["tariff"]["zones"][1]
     assert migrate_1_2({})["blocks_cache"] == {}
+
+
+# --- 0.2 → 0.3: the 0.2 store loads, and every automation's rows are as they were ------------------
+
+WORDS_0_2_COPIES = ("fan", "wall_switch", "gentle_curtains", "appliance", "ha_start")
+
+
+def rows_by_automation_0_2() -> dict[str, list[dict]]:
+    """Every 0.2 fixture automation's rows, built from the files 0.2 itself left in its store
+    (`recipes_cache`: the last good text of each My recipe), not from 0.3's Library. The words of five
+    of them name 0.2's own filters, which 0.3 doesn't have, so they are read without their words: their
+    rows don't carry any."""
+    from custom_components.roomwise.recipes.compile import build_rows
+    from custom_components.roomwise.recipes.fileformat import parse
+
+    data = _read("0_2", CONFIG_KEY)["data"]
+    house = HouseSettings.from_dict(data["house"])
+    engine = _engine_of(data)
+    files = {rid: parse(text, rid)[0] or parse(text, rid, words=False)[0] for rid, text in data["recipes_cache"].items()}
+    out: dict[str, list[dict]] = {}
+    for aid, raw in data["automations"].items():
+        a = automation_from_dict(raw)
+        if a.recipe is None:
+            out[aid] = _rows_dicts(rows_of(a, house))
+            continue
+        out[aid] = _rows_dicts(build_rows(files[a.recipe.id], a.recipe.form, house, a.name, engine))
+    return out
+
+
+def _engine_of(data):
+    from custom_components.roomwise.house import EngineSettings
+    return EngineSettings.from_dict(data.get("engine") or {})
+
+
+async def test_0_2_store_loads_into_0_3(hass, hass_storage, freezer):
+    load_fixture(hass_storage, "0_2")
+    freezer.move_to(saved_at("0_2") + timedelta(minutes=1))
+    rw = await start(hass)
+    assert hass_storage["roomwise"]["minor_version"] == 3 and rw.config.blocks_cache == {}
+    assert [z.id for z in rw.config.tariff.zones] == ["z1", "z2"]
+    # every automation's rows are the ones 0.2 built: the staircase stays on its 0.2 copy (version 2)
+    # until the update is taken, so no row of the house moves because 0.3 started
+    assert {aid: _rows_dicts(rows_of(a, rw.config.house)) for aid, a in rw.config.automations.items()} == rows_by_automation_0_2()
+    assert rw.config.automations["fixture_stairs"].recipe.version == 2
+    update = rw.coordinator.book.updates()["staircase"]
+    assert update.library == 3 and update.mine == 2   # offered, not taken
+    assert rw.config.dismissed_block_updates == {} and rw.coordinator.block_book.mine == {}
+
+
+async def test_0_2_copies_get_the_librarys_words_and_no_update_for_it(hass, hass_storage, freezer):
+    """The five copies whose words were recipe-only filters in 0.2 read in 0.3, with the Library's words."""
+    from custom_components.roomwise.recipes import LIBRARY
+
+    load_fixture(hass_storage, "0_2")
+    freezer.move_to(saved_at("0_2") + timedelta(minutes=1))
+    rw = await start(hass)
+    mine = rw.coordinator.book.mine
+    for rid in WORDS_0_2_COPIES:
+        assert dict(mine[rid].words) == dict(LIBRARY[rid].words), rid
+    assert set(rw.coordinator.book.updates()) == {"staircase"}
+    # (the files aren't on this test's disk, so each runs from the store's last good text: nothing else is wrong)
+    assert {p.text.split(".")[0] for ps in rw.coordinator.book.problems.values() for p in ps} <= {"The file is gone"}
+
+
+def machine_state(rw, aid: str) -> str:
+    return rw.runtime.runs[aid].memory["cycle.states"]["state"]
+
+
+async def test_0_3_fixture_keeps_machines_mid_state(hass, hass_storage, freezer):
+    load_fixture(hass_storage, "0_3")
+    freezer.move_to(saved_at("0_3") + timedelta(minutes=1))
+    rw = await start(hass)
+    runs = rw.runtime.runs
+    assert machine_state(rw, "fixture_cycle_running") == "running"
+    assert any(k.endswith(":for.running.0") for k in runs["fixture_cycle_running"].timers)
+    assert runs["fixture_cycle_running"].memory["cycle.states"]["held"]
+    assert machine_state(rw, "fixture_cycle_finished") == "finished"
+    assert any(k.endswith(":after") for k in runs["fixture_cycle_finished"].timers)
+
+
+async def test_0_3_fixture_blocks_and_staircase(hass, hass_storage, freezer):
+    load_fixture(hass_storage, "0_3")
+    freezer.move_to(saved_at("0_3") + timedelta(minutes=1))
+    rw = await start(hass)
+    assert sorted(rw.config.blocks_cache) == ["cycle_states", "light_for_a_while"]
+    assert sorted(rw.coordinator.block_book.mine) == ["cycle_states", "light_for_a_while"]
+    stairs = rw.config.automations["fixture_stairs"]
+    assert stairs.recipe.version == 3
+    lights = stairs.recipe.form["lights"]
+    assert lights["day"]["dimmable"] and lights["evening"]["levels"] == {"light.fixture_handrail_led": 15}
+    assert "evening_pct" not in stairs.recipe.form
+    assert [z.id for z in rw.config.tariff.zones] == ["z1", "z2"]

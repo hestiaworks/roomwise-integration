@@ -1,0 +1,208 @@
+{
+  "version": 1,
+  "minor_version": 1,
+  "key": "roomwise.runtime",
+  "data": {
+    "runs": {
+      "fixture_stairs": {
+        "memory": {
+          "stairs.direction": {
+            "last": {
+              "at": "2026-12-11T17:31:53.500000+00:00",
+              "dir": "near",
+              "s": null,
+              "m": null,
+              "ignored": false,
+              "did": "One end only · stairs lit 20 s"
+            }
+          }
+        },
+        "timers": {},
+        "pending": {}
+      },
+      "fixture_kitchen_motion": {
+        "memory": {
+          "motion.presence": {
+            "lit": [
+              "light.fixture_kitchen_led"
+            ],
+            "clear_since": null,
+            "paused": null,
+            "seen_off": {
+              "binary_sensor.fixture_kitchen_motion": false
+            },
+            "pct": 30,
+            "stuck": {}
+          }
+        },
+        "timers": {
+          "motion.presence:guard": "2026-12-11T17:54:13.500000+00:00"
+        },
+        "pending": {}
+      },
+      "fixture_bath_fan": {
+        "memory": {
+          "fan.rule": {
+            "rule": "clear_air",
+            "baseline": null,
+            "started": null,
+            "samples": [],
+            "level_wait": false,
+            "why": null,
+            "clear": {
+              "fan_on": "2026-12-11T17:28:52.500000+00:00",
+              "light_seen": false,
+              "ends": "2026-12-11T17:43:52.500000+00:00",
+              "from": "fan",
+              "by_hand": null
+            }
+          }
+        },
+        "timers": {
+          "fan.rule:end": "2026-12-11T17:43:52.500000+00:00",
+          "fan.rule:max": "2026-12-11T18:28:52.500000+00:00"
+        },
+        "pending": {}
+      },
+      "fixture_hall_switch": {
+        "memory": {
+          "switch.1.button": {}
+        },
+        "timers": {},
+        "pending": {}
+      },
+      "fixture_curtains": {
+        "memory": {
+          "gentle.move": {}
+        },
+        "timers": {},
+        "pending": {}
+      },
+      "fixture_washer": {
+        "memory": {
+          "appliance.cycle": {
+            "since": null
+          }
+        },
+        "timers": {},
+        "pending": {}
+      },
+      "fixture_boiler_recovery": {
+        "memory": {
+          "recovery.block": {
+            "attempts": 2,
+            "in_progress": false,
+            "stuck_since": null,
+            "healthy_since": null,
+            "reported": false,
+            "phase": "settle",
+            "tries": 0
+          }
+        },
+        "timers": {
+          "recovery.block:settle": "2026-12-11T17:42:35.500000+00:00"
+        },
+        "pending": {}
+      },
+      "fixture_watchdog": {
+        "memory": {
+          "watchdog.block": {}
+        },
+        "timers": {},
+        "pending": {}
+      },
+      "fixture_ha_start": {
+        "memory": {},
+        "timers": {},
+        "pending": {}
+      },
+      "fixture_tariff": {
+        "memory": {},
+        "timers": {},
+        "pending": {}
+      },
+      "fixture_landing_copy": {
+        "memory": {},
+        "timers": {},
+        "pending": {}
+      },
+      "fixture_dryer": {
+        "memory": {
+          "appliance.cycle": {
+            "cycle": {
+              "state": "running",
+              "started_at": "2026-12-11T16:54:53.500000+00:00",
+              "finished_at": null,
+              "energy_kwh": 0.61,
+              "cost": 2.64,
+              "busy_since": "2026-12-11T16:54:53.500000+00:00",
+              "quiet_since": null,
+              "last_energy": 31.25
+            },
+            "monthly": {},
+            "power": [
+              [
+                "2026-12-11T17:32:53.500000+00:00",
+                1840
+              ]
+            ]
+          }
+        },
+        "timers": {},
+        "pending": {}
+      },
+      "fixture_cycle_running": {
+        "memory": {
+          "cycle.states": {
+            "state": "running",
+            "since": "2026-12-11T17:36:14.500000+00:00",
+            "vars": {
+              "started_at": "2026-12-11T17:36:14.500000+00:00",
+              "finished_at": null
+            },
+            "held": {
+              "running.0": "2026-12-11T17:39:15.500000+00:00"
+            }
+          }
+        },
+        "timers": {
+          "cycle.states:for.running.0": "2026-12-11T17:42:15.500000+00:00"
+        },
+        "pending": {}
+      },
+      "fixture_cycle_finished": {
+        "memory": {
+          "cycle.states": {
+            "state": "finished",
+            "since": "2026-12-11T17:39:15.500000+00:00",
+            "vars": {
+              "started_at": "2026-12-11T17:36:14.500000+00:00",
+              "finished_at": "2026-12-11T17:39:15.500000+00:00"
+            },
+            "held": {}
+          }
+        },
+        "timers": {
+          "cycle.states:after": "2026-12-11T18:39:15.500000+00:00"
+        },
+        "pending": {}
+      }
+    },
+    "holds": {
+      "light.fixture_kitchen_led": {
+        "fixture_kitchen_motion": "2026-12-11T17:31:29+00:00"
+      }
+    },
+    "lights": {
+      "light.fixture_hall_led": {
+        "step": 40,
+        "up": true
+      }
+    },
+    "last_seen": "2026-12-11T17:39:35.500000+00:00",
+    "clean_stop": true,
+    "gone": {
+      "held": {}
+    }
+  }
+}

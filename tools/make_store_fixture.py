@@ -4,6 +4,7 @@ Run once at each release, from the repository root, with the test environment's 
 
     python tools/make_store_fixture.py --release 0_1    # at 0.1 (`15e48a7`); 0.2's code can't run it
     python tools/make_store_fixture.py --release 0_2    # at 0.2.0
+    python tools/make_store_fixture.py --release 0_3    # at 0.3.0 (needs `tests/fixtures/store_0_2`)
 
 It runs itself as one pytest-homeassistant test: 0.1's own Roomwise is set up on a made-up house
 (every id here is made up), driven through an evening with real states and the frozen clock, and
@@ -32,6 +33,15 @@ recipes in use copied to My recipes), and then, all through 0.2's own code:
   "Home Assistant" and a phone;
 - Appliance Cycle's dryer (a stand-in entry, mid-cycle) is imported and switched on: Roomwise takes
   its cycle sensor's entity id over (a takeover record) and runs the cycle itself from there.
+
+0.3 (`--release 0_3`): the 0.2 fixture, upgraded by 0.3's own code (the staircase moves to version 3,
+the tariff's zones get ids), and then:
+- the staircase lights the Day too, the handrail at its own level in the evening;
+- My blocks has `light_for_a_while`, copied from the Library, and a Hall recipe uses it;
+- two automations use `cycle_states`: one is `running` with its `for:` hold armed (the power has
+  just dropped, `held` set), one is `finished` with its `after:` timer pending;
+- `blocks_cache` is filled by the above. The made-up house, its clock and every id are fixed, so two
+  runs write the same bytes (checked by running it twice and diffing).
 """
 
 from __future__ import annotations
@@ -336,6 +346,118 @@ async def test_make_fixture_0_2(hass, hass_storage, freezer, enable_custom_integ
     print("taken_ids:", config["taken_ids"])
     print("tariff:", [z["name"] for z in config["tariff"]["zones"]], "on" if config["tariff"]["enabled"] else "off")
     print("engine:", config["engine"])
+
+
+# --- 0.3 ------------------------------------------------------------------------------------------
+
+HALL_USES_LFAW = """\
+recipe: fixture_hall_light
+name: Fixture hall light
+version: 1
+inputs:
+  sensor: {type: sensor, label: Sensor}
+  lights: {type: lights, default: [], label: Lights}
+steps:
+  - {id: hall.when, when: [{sensor: $sensor, to: "on"}]}
+  - {id: hall.lit, block: light_for_a_while, with: {lights: $lights, for_s: 90}}
+"""
+MACHINE_RECIPE = """\
+recipe: fixture_cycle
+name: Fixture cycle
+version: 1
+inputs:
+  power: {type: sensor, label: Power}
+steps:
+  - {id: cycle.states, block: cycle_states, with: {power: $power}}
+"""
+HALL_SENSOR, HALL_LIGHT = "binary_sensor.fixture_hall_motion", "light.fixture_hall_lamp"
+RUNNING_POWER, FINISHED_POWER = "sensor.fixture_cycle_running_power", "sensor.fixture_cycle_finished_power"
+
+
+async def test_make_fixture_0_3(hass, hass_storage, freezer, enable_custom_integrations, tmp_path):
+    from tests.conftest import fire_time, mock_services, set_state, start
+    from tests.test_upgrade import load_fixture, saved_at
+
+    hass.config.config_dir = str(tmp_path)  # My recipes and My blocks are written under it
+    load_fixture(hass_storage, "0_2")
+    back = saved_at("0_2") + timedelta(minutes=1)  # Home Assistant back a minute later, now with 0.3
+    freezer.move_to(back)
+    for eid, name in NAMES.items():
+        hass.states.async_set(eid, "on" if eid == KITCHEN else "off",
+                              {"friendly_name": name, "supported_color_modes": ["brightness"]})
+    for eid, st in ((BOTTOM, "off"), (TOP, "on"), (BOTTOM_M, "2.4"), (KITCHEN_MOTION, "on"), (BATH_FAN, "on"),
+                    (BATH_HUMIDITY, "55"), (CURTAINS, "closed"), (WASHER, "finished"), (PLUG, "off"), (POWER, "0"),
+                    (VOLTAGE, "230"), (WATCHED, "12.5"), ("binary_sensor.fixture_night_tariff", "off"),
+                    (HALL_SENSOR, "off"), (RUNNING_POWER, "0"), (FINISHED_POWER, "0")):
+        hass.states.async_set(eid, st)
+    hass.states.async_set(HALL_LIGHT, "off", {"friendly_name": "Fixture Hall Lamp"})
+    mock_services(hass)
+
+    async def switch(call):
+        hass.states.async_set(PLUG, "on" if call.service == "turn_on" else "off", context=call.context)
+
+    for service in ("turn_on", "turn_off"):
+        hass.services.async_register("switch", service, switch)
+    rw = await start(hass)  # 0.3 reads the 0.2 stores: the zones numbered, the staircase's update offered
+    co = rw.coordinator
+    assert [z.id for z in rw.config.tariff.zones] == ["z1", "z2"] and "staircase" in co.book.updates()
+    # "Take it" on the Library's Staircase: version 3, its `upgrade:` carries the evening and night levels over
+    problems, _changed = await co.async_save_recipe("staircase", co.book.update_text("staircase"))
+    assert problems == [], problems
+    await co.book.async_take_update_done("staircase")
+    stairs = rw.config.automations["fixture_stairs"]
+    assert stairs.recipe.version == 3
+
+    # the staircase lights the Day too, the handrail at its own level in the evening
+    lights = {p: dict(v) for p, v in stairs.recipe.form["lights"].items()}
+    lights["day"] = {"regular": [], "dimmable": [STAIRS[0]]}
+    lights["evening"] = {**lights["evening"], "levels": {**lights["evening"].get("levels", {}), STAIRS[1]: 15}}
+    new = replace(stairs, recipe=replace(stairs.recipe, form={**stairs.recipe.form, "lights": lights}))
+    assert co.check(new) == {}
+    await co.async_put_automation(new, keep_switch=True)
+
+    # My blocks: `light_for_a_while` (a Hall recipe uses it) and `cycle_states` (two automations use it)
+    for bid in ("light_for_a_while", "cycle_states"):
+        assert await co.block_book.async_add(bid) == bid
+    for rid, text in (("fixture_hall_light", HALL_USES_LFAW), ("fixture_cycle", MACHINE_RECIPE)):
+        path = Path(co.book.path(rid))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    await co.book.async_check()
+    assert not {k: v for k, v in co.book.problems.items() if k.startswith('fixture_')}  # (the 0.2 recipes' files aren't on this disk: kept from the cache)
+    await co.async_put_automation(replace(
+        new_from_recipe("fixture_hall_light", None, {"sensor": HALL_SENSOR, "lights": [HALL_LIGHT]}, "Fixture hall lamp"),
+        id="fixture_hall_lamp", enabled=True))
+    for aid, power in (("fixture_cycle_running", RUNNING_POWER), ("fixture_cycle_finished", FINISHED_POWER)):
+        await co.async_put_automation(replace(
+            new_from_recipe("fixture_cycle", None, {"power": power}, aid.replace("_", " ")), id=aid, enabled=True))
+    await hass.async_block_till_done()
+    assert "cycle_states" in rw.config.blocks_cache
+
+    # both washes start (800 W for 2 min); one finishes (0 W for 3 min), the other has just dropped
+    for power in (RUNNING_POWER, FINISHED_POWER):
+        await set_state(hass, power, "800")
+    freezer.tick(timedelta(minutes=2, seconds=1)); await fire_time(hass)
+    await set_state(hass, FINISHED_POWER, "0")
+    freezer.tick(timedelta(minutes=3, seconds=1)); await fire_time(hass)
+    await set_state(hass, RUNNING_POWER, "0")  # the `for:` hold of "running" begins and is armed
+    freezer.tick(20); await fire_time(hass)
+    now = datetime.now(TZ)
+    runs = rw.runtime.runs
+    assert runs["fixture_cycle_running"].memory["cycle.states"]["state"] == "running"
+    assert runs["fixture_cycle_running"].memory["cycle.states"]["held"]
+    assert runs["fixture_cycle_finished"].memory["cycle.states"]["state"] == "finished"
+    assert any(k.endswith(":after") for k in runs["fixture_cycle_finished"].timers)
+
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(rw.entry.entry_id)
+    await hass.async_block_till_done()
+
+    write("0_3", hass_storage)
+    report(hass_storage, now)
+    print("blocks_cache:", sorted(hass_storage[CONFIG_KEY]["data"]["blocks_cache"]))
+    print("zones:", [z["id"] for z in hass_storage[CONFIG_KEY]["data"]["tariff"]["zones"]])
 
 
 def report(hass_storage, now) -> None:
