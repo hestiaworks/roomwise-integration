@@ -83,7 +83,7 @@ def test_a_new_arrival_restarts_the_wait():
 # --- fix wave B1: an out sensor counts as nobody after 30 minutes -----------------------------------------------
 
 def test_a_sensor_out_for_181_minutes_ends_the_doubt_and_the_light_goes_off():
-    """Real: the pantry presence sensor was out on its own for 181 min."""
+    """A presence sensor out on its own for 181 min (a real outage length)."""
     r = run(PRESENCE, [sensor_on(T0), sensor_unavailable(T0 + s(5))])
     assert "clear" not in timers(r) and timers(r)["doubt"] == T0 + s(5) + m(30)
     r = run(PRESENCE, [sensor_on(T0), sensor_unavailable(T0 + s(5)), timer("doubt", T0 + s(5) + m(30))])
