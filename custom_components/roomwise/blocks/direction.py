@@ -127,13 +127,14 @@ class Direction:
                                      settings.get("a_distance") if settings.get("a_max_m") else None,
                                      settings.get("b_distance") if settings.get("b_max_m") else None) if e)
 
-    def _end(self, settings: Mapping, inp: Input, ctx: Ctx) -> str | None:
+    def _end(self, settings: Mapping, memory: Mapping, inp: Input, ctx: Ctx) -> str | None:
         """Which end someone arrived at with this input: its sensor turning on, or its distance
         coming within the limit while the sensor stays on (`basic.comes_near`); None: neither."""
         for end in ("a", "b"):
             if inp.entity == settings.get(end) and inp.entity is not None and self._arrived(inp):
-                if self._unseen(settings, end, ctx):
+                if self._unseen(settings, end, ctx) and not (end == "a" and self._completes(settings, memory, end, ctx)):
                     continue    # its distance still reads 0: the first near reading is the arrival
+                    # (the bottom completing an open passage is never filtered; the top keeps its rule)
                 return end
         for end in ("a", "b"):
             if comes_near(settings.get(f"{end}_distance"), settings.get(f"{end}_max_m"), settings.get(end), "on", inp, ctx):
@@ -149,7 +150,7 @@ class Direction:
     def admits(self, settings: Mapping, memory: Mapping, inp: Input, ctx: Ctx) -> bool:
         """False for a bottom reading farther than the limit that would start a passage, and for
         any top reading farther than its limit."""
-        end = self._end(settings, inp, ctx)
+        end = self._end(settings, memory, inp, ctx)
         if end is None:
             return True
         if end == "b":
@@ -178,7 +179,7 @@ class Direction:
             timers.append(Timer(WINDOW, datetime.fromisoformat(mem["at"]) + window))
         elif inp.kind == "timer" and inp.timer == WINDOW and mem.get("first"):
             self._one_end(settings, mem, ctx, out, trips, lines)
-        elif inp.kind in ("trigger", "state") and (end := self._end(settings, inp, ctx)) is not None:
+        elif inp.kind in ("trigger", "state") and (end := self._end(settings, mem, inp, ctx)) is not None:
             live = inp.kind == "trigger"
             if mem.get("first") and ctx.now - datetime.fromisoformat(mem["at"]) > window:
                 self._one_end(settings, mem, ctx, out, trips, lines)  # its window passed while nobody could say so

@@ -245,3 +245,28 @@ def test_the_settings_line_says_nobody_for_a_distance_of_zero():
     js = (Path(__file__).parents[1] / "custom_components/roomwise/frontend/roomwise-page.js").read_text()
     assert 'Number(st.state) === 0 && LENGTH_UNITS.includes(unit) ? "now nobody"' in js
     assert 'const LENGTH_UNITS = ["mm", "cm", "m", "km", "in", "ft", "yd", "mi"];' in js
+
+
+# --- F2: an end that completes an open passage is never distance-filtered ---------------------------------
+
+DIR17 = configured(Direction(), {**SETTINGS, "a_max_m": 1.7})
+
+
+def test_the_bottom_turning_on_at_zero_completes_a_down_passage():
+    """Real trace: top on, the bottom on at 0 within the window, then 2.3 -> 2.1 m (never within 1.7 m)."""
+    r = run(DIR17, [b_on(T0), a_on(T0 + s(8), 0),
+                  Feed_state(BOTTOM_M, T0 + s(9), 2.3, 0), Feed_state(BOTTOM_M, T0 + s(11), 2.1, 2.3)])
+    assert outcomes(r) == ["down"]
+    (trip,) = [t for t in trips(r) if t["dir"] == "down"]
+    assert trip["s"] == 8.0 and trip["m"] is None           # completed at the presence-on, no reading yet
+    assert r.memory.get("first") is None
+
+
+def test_the_bottom_at_zero_still_starts_nothing_when_no_passage_is_open():
+    r = run(DIR17, [a_on(T0, 0), Feed_state(BOTTOM_M, T0 + s(1), 2.3, 0)])
+    assert outcomes(r) == [] and trips(r) == []
+
+
+def test_the_bottom_at_zero_after_the_window_does_not_complete():
+    r = run(DIR17, [b_on(T0), a_on(T0 + s(40), 0)])
+    assert "down" not in outcomes(r)
