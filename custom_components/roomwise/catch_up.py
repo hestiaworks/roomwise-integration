@@ -9,6 +9,10 @@ fire, late, as in 0.1. Older ones:
 - everything else — and everything, with the switch off — is dropped, its holds let go without
   an off, and says so: "Left as it was: Hall LED off was due at 01:12, 3 h ago" (a key line).
 
+A thing that reads `unavailable` or `unknown` (a light Zigbee hasn't reported yet) is not decided: its
+off waits, hold and all, until it reports (up to 5 min), then runs as above; after 5 min with no
+state it is dropped with a line (`silent_line`).
+
 After `start` (`after_start`): a timer a block re-armed from memory that catch-up had left as it
 was is left again, silently; a timer a block armed in the past for the first time (a sensor that
 went out while nothing heard it) fires, late. The coordinator and the random-sequence simulation
@@ -99,6 +103,16 @@ def left_line(what: str, due: datetime, now: datetime, tz, automation_name: str)
     words = f"Left as it was: {what} was due at {at}, {ago} ago"
     return LogLine(now, words, "Catch up after a restart · older ones are dropped",
                    f"{words}; it is older than Settings › Roomwise lets Roomwise catch up on.",
+                   (Link("blk", automation_name, "left"),), key=True)
+
+
+def silent_line(what: str, names: str, due: datetime, now: datetime, tz, automation_name: str) -> LogLine:
+    """The key Activity line for an overdue off that waited for a light which never reported."""
+    ago = duration(now - due + timedelta(seconds=30))
+    at = due.astimezone(tz).strftime("%H:%M")
+    words = f"Left as it was: {what} was due at {at}, {ago} ago"
+    return LogLine(now, words, "Catch up after a restart · the light never reported",
+                   f"{words}; {names} never reported after the restart, so nobody could say whether it was on.",
                    (Link("blk", automation_name, "left"),), key=True)
 
 

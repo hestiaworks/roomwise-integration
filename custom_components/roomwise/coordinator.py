@@ -111,6 +111,7 @@ _ON = ("light_on", "turn_on")
 _OFF = ("light_off", "turn_off")
 MQTT_WAIT_S = 60   # no MQTT by then: "Wall switches can't be heard" until it comes
 PAGE_DELAY = 0.5   # s: runs coming faster than this reach the page together
+ANSWER_WAIT = timedelta(minutes=5)  # an overdue off waits this long for a light that reads unavailable or unknown
 ANSWER_S = 10      # a light that hasn't answered by then no longer holds up the presses after it
 RECIPES_CHECK = timedelta(seconds=30)  # My recipes files are looked at this often (mtime)
 STAIRCASE = "staircase"  # the recipe whose top sensor got a distance limit in 0.2
@@ -242,6 +243,10 @@ class RoomwiseCoordinator:
         self._sun: dict[date, Sun] = {}
         self._stopped = False
         self._catching_up = False  # restart catch-up running: no timer is armed
+        # overdue offs waiting for a light that hasn't reported yet: (automation id, key) → (due, late, targets, give up at)
+        self._awaiting: dict[tuple[str, str], tuple[datetime, str, frozenset[str], datetime]] = {}
+        self._await_watch: Callable[[], None] | None = None
+        self._await_unsub: Callable[[], None] | None = None
         self.intake = zigbee.ButtonIntake(hass, self.press)
         self.buttons_heard: bool | None = None  # None: waiting for MQTT; False: none in time
         self._pressed_by: dict[str, frozenset[str]] = {}  # device id → automations with a button lane on it
@@ -428,7 +433,7 @@ class RoomwiseCoordinator:
 
     def _unsubscribe(self) -> None:
         for name in ("_watch_unsub", "_timer_unsub", "_period_unsub", "_stop_unsub", "_old_unsub",
-                     "_ha_start_unsub", "_time_unsub", "_cover_unsub", "_page_unsub", "_recipes_unsub", "_gone_unsub"):
+                     "_ha_start_unsub", "_time_unsub", "_cover_unsub", "_page_unsub", "_recipes_unsub", "_gone_unsub", "_await_watch", "_await_unsub"):
             unsub = getattr(self, name)
             if unsub is not None:
                 unsub()
@@ -1373,6 +1378,7 @@ class RoomwiseCoordinator:
         now = dt_util.utcnow()
         runs = {aid: self.runtime.runs.get(aid, RunState.empty()) for aid in self.config.automations
                 if (only is None or aid in only) and self.hears(aid)}
+        runs = {aid: self._not_awaiting(aid, run) for aid, run in runs.items()}
         fire, drop = catch_up.split(catch_up.overdue(runs, now),  now,
                                     timedelta(minutes=self.config.engine.catch_up_min))
         for _due, aid, key in fire:
@@ -1393,6 +1399,7 @@ class RoomwiseCoordinator:
             a = self.config.automations.get(aid)
             run = self.runtime.runs.get(aid)
             if a is None or run is None or (key not in run.timers and key not in run.pending):
+                self._awaiting.pop((aid, key), None)
                 return True  # gone meanwhile: nothing to leave
             area = self.area_name(a)
             try:
@@ -1404,6 +1411,11 @@ class RoomwiseCoordinator:
             if not catch_up.only_turns_off(run, eff.commands, eff.run,
                                            empty=catch_up.empty_counts(self.rows_of(a), key)):
                 return False
+            silent = frozenset(t for cmd in eff.commands for t in cmd.action.targets if self._undecided(t))
+            if silent:  # a light that hasn't reported is not off: wait for it, hold and off both kept
+                self._await(aid, key, due, late, silent, now)
+                return True
+            self._awaiting.pop((aid, key), None)
             self._ran_away(aid, eff, now)
             self.runtime.runs[aid] = eff.run
             self._follow_moves(a, run, eff.run)
@@ -1432,6 +1444,86 @@ class RoomwiseCoordinator:
                 self.history.add_trip(aid, trip)
             self.runtime.save_soon()
         return True
+
+    def _undecided(self, entity_id: str) -> bool:
+        """A target that doesn't say whether it is on: unavailable, unknown, or not there yet."""
+        s = self.hass.states.get(entity_id)
+        return s is None or s.state in ("unavailable", "unknown")
+
+    def _not_awaiting(self, aid: str, run: RunState) -> RunState:
+        """The run without the overdue offs that wait for a light: they are not due for anything else."""
+        keys = {k for (a, k) in self._awaiting if a == aid}
+        if not keys:
+            return run
+        return RunState(run.memory, {k: v for k, v in run.timers.items() if k not in keys},
+                        {k: v for k, v in run.pending.items() if k not in keys})
+
+    def _await(self, aid: str, key: str, due: datetime, late: str, targets: frozenset[str], now: datetime) -> None:
+        """An overdue off that waits until `targets` report (at most `ANSWER_WAIT`); its timer, hold and
+        memory stay as they were."""
+        first = self._awaiting.get((aid, key))
+        until = first[3] if first is not None else now + ANSWER_WAIT
+        self._awaiting[(aid, key)] = (due, late, targets, until)
+        self._await_rearm()
+
+    def _await_rearm(self) -> None:
+        """Listen to the waited-for lights, and for the end of the longest wait."""
+        for name in ("_await_watch", "_await_unsub"):
+            unsub = getattr(self, name)
+            if unsub is not None:
+                unsub()
+                setattr(self, name, None)
+        if not self._awaiting or self._stopped:
+            return
+        targets = sorted(frozenset().union(*(v[2] for v in self._awaiting.values())))
+        self._await_watch = async_track_state_change_event(self.hass, targets, self._awaited)
+        until = min(v[3] for v in self._awaiting.values())
+        self._await_unsub = async_track_point_in_utc_time(self.hass, self._await_over, until)
+
+    @callback
+    def _awaited(self, event: Event) -> None:
+        new = event.data.get("new_state")
+        if new is None or new.state in ("unavailable", "unknown"):
+            return
+        eid = event.data["entity_id"]
+        self._spawn(self._await_retry({k for k, v in self._awaiting.items() if eid in v[2]}))
+
+    async def _await_retry(self, keys: set[tuple[str, str]]) -> None:
+        """A waited-for light reported: the off is judged again (it stays waiting if another target is silent)."""
+        for aid, key in sorted(keys):
+            entry = self._awaiting.get((aid, key))
+            if entry is None:
+                continue
+            if not await self._overdue_off(aid, key, entry[0], dt_util.utcnow(), entry[1]):
+                self._awaiting.pop((aid, key), None)
+                await self._leave(aid, key, entry[0], dt_util.utcnow())
+        self._await_rearm()
+
+    @callback
+    def _await_over(self, _now: datetime) -> None:
+        self._await_unsub = None
+        self._spawn(self._await_end())
+
+    async def _await_end(self) -> None:
+        """The waiting is over for those whose time is up: a light that never reported. Dropped, its hold
+        let go, and a key line says so."""
+        now = dt_util.utcnow()
+        for (aid, key), (due, _late, targets, until) in sorted(self._awaiting.items()):
+            if until > now:
+                continue
+            self._awaiting.pop((aid, key))
+            async with self._lock(aid):
+                a = self.config.automations.get(aid)
+                run = self.runtime.runs.get(aid)
+                if a is None or run is None:
+                    continue
+                what = catch_up.thing(a.name, run, key, self._name)
+                self._let_go(aid, run, key)
+                self._block_left(a, aid, key)
+                self._say_lines(a, [catch_up.silent_line(what, _and([self._name(t) for t in sorted(targets)]), due, now,
+                                                        dt_util.get_default_time_zone(), a.name)])
+                self.runtime.save_soon()
+        self._await_rearm()
 
     async def _leave(self, aid: str, key: str, due: datetime, now: datetime) -> None:
         """A timer or timed action too old to catch up on: dropped, its holds let go without an
@@ -1484,7 +1576,7 @@ class RoomwiseCoordinator:
         block armed in the past for the first time (the Watchdog's, for a sensor that went out while
         nothing heard it) fires now, late: dropping it would lose it for good."""
         now = dt_util.utcnow()
-        runs = {aid: run for aid, run in self.runtime.runs.items()
+        runs = {aid: self._not_awaiting(aid, run) for aid, run in self.runtime.runs.items()
                 if aid in self.config.automations and (only is None or aid in only) and self.hears(aid)}
         again, fresh = catch_up.after_start(runs, now, timedelta(minutes=self.config.engine.catch_up_min), left)
         for _due, aid, key in again:
@@ -1686,7 +1778,7 @@ class RoomwiseCoordinator:
     def _arm_timer(self) -> None:
         if self._stopped or self._catching_up:
             return
-        dues = [engine.next_due(run) for aid, run in self.runtime.runs.items()
+        dues = [engine.next_due(self._not_awaiting(aid, run)) for aid, run in self.runtime.runs.items()
                 if (a := self.config.automations.get(aid)) is not None and a.enabled and self.hears(aid)]
         at = min((d for d in dues if d is not None), default=None)
         if at == self._timer_at:
@@ -1743,7 +1835,7 @@ class RoomwiseCoordinator:
         for aid in list(self.runtime.runs):
             if not self.hears(aid):
                 continue  # paused: due when Pause all ends (`async_set_engine`)
-            for key in _due_keys(self.runtime.runs.get(aid, RunState.empty()), now):
+            for key in _due_keys(self._not_awaiting(aid, self.runtime.runs.get(aid, RunState.empty())), now):
                 await self.async_run(aid, EngineInput("timer", key=key))
         self._arm_timer()
 

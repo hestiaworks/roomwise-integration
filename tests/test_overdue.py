@@ -169,3 +169,64 @@ async def test_a_sensor_gone_silent_during_a_pause_is_still_told(hass, hass_stor
     await hass.async_block_till_done()
     assert calls(hass, "persistent_notification", "create"), _lines(rw)
     assert runtime_of(hass).runtime.runs[watch.id].timers == {}
+
+
+# --- 0.3.2 (F7): a light that reads unavailable or unknown is not decided yet ---------------------------------
+# Real: after a restart the stairs LED reads unavailable/unknown for a median 38 s (p90 80 s) while Roomwise's
+# catch-up runs. It used to log "Already off", drop the hold and send nothing; the light then reported `on`.
+
+from custom_components.roomwise.house import EngineSettings as _ES  # noqa: E402,F401
+
+
+async def _restart_with(hass, hass_storage, freezer, light_state):
+    runtime_pending(hass_storage, {"hall": {"act:light.hall_led": T0 - h(3)}})
+    hass_storage["roomwise.runtime"]["data"]["holds"] = {"light.hall_led": {"hall": (T0 - h(4)).isoformat()}}
+    hass.states.async_set("light.hall_led", light_state, {"friendly_name": "Hall LED"})
+    freezer.move_to(T0)
+    return await start(hass)
+
+
+@pytest.mark.parametrize("gone", ["unavailable", "unknown"])
+async def test_an_unavailable_light_waits_and_is_turned_off_when_it_reports_on(hass, hass_storage, freezer, gone):
+    rw = await _restart_with(hass, hass_storage, freezer, gone)
+    assert calls(hass, "light", "turn_off") == []
+    assert not any(x.startswith("Already off") for x in _lines(rw))            # never says it was off
+    assert rw.coordinator.holds.holders("light.hall_led") == ("hall",)           # the hold is kept
+    assert "act:light.hall_led" in rw.runtime.runs["hall"].pending               # and so is the off
+    await set_state(hass, "light.hall_led", "on", {"friendly_name": "Hall LED"})
+    assert calls(hass, "light", "turn_off") == [{"entity_id": ["light.hall_led"]}]
+    assert "Turned off late after a restart: Hall LED" in _lines(rw)
+    assert rw.runtime.runs["hall"].pending == {} and rw.coordinator.holds.holders("light.hall_led") == ()
+
+
+async def test_an_unavailable_light_that_reports_off_is_then_already_off(hass, hass_storage, freezer):
+    rw = await _restart_with(hass, hass_storage, freezer, "unavailable")
+    await set_state(hass, "light.hall_led", "off", {"friendly_name": "Hall LED"})
+    assert calls(hass, "light", "turn_off") == []
+    assert _lines(rw)[-1] == "Already off: Hall LED"
+    assert rw.coordinator.holds.holders("light.hall_led") == ()
+
+
+async def test_the_waiting_off_never_fires_as_an_ordinary_timer(hass, hass_storage, freezer):
+    rw = await _restart_with(hass, hass_storage, freezer, "unavailable")
+    freezer.tick(60)
+    await fire_time(hass)
+    assert calls(hass, "light", "turn_off") == [] and "act:light.hall_led" in rw.runtime.runs["hall"].pending
+
+
+async def test_a_light_that_never_reports_is_dropped_after_5_minutes_with_a_line(hass, hass_storage, freezer):
+    rw = await _restart_with(hass, hass_storage, freezer, "unavailable")
+    freezer.tick(5 * 60 + 1)
+    await fire_time(hass)
+    assert calls(hass, "light", "turn_off") == []
+    assert _lines(rw)[-1].startswith("Left as it was: Hall LED off")
+    assert "never reported" in rw.history.entries(T0 - DAY, T0 + DAY)[-1].sentence
+    assert rw.runtime.runs["hall"].pending == {} and rw.coordinator.holds.holders("light.hall_led") == ()
+
+
+async def test_a_light_that_reports_after_the_5_minutes_is_left_alone(hass, hass_storage, freezer):
+    rw = await _restart_with(hass, hass_storage, freezer, "unavailable")
+    freezer.tick(5 * 60 + 1)
+    await fire_time(hass)
+    await set_state(hass, "light.hall_led", "on", {"friendly_name": "Hall LED"})
+    assert calls(hass, "light", "turn_off") == []
