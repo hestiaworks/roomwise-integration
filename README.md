@@ -11,7 +11,26 @@ to see why it happened.
 
 Every automation is made from a recipe, and every recipe is a YAML file in your
 Home Assistant config folder: change it on the page or in any editor, and the
-automations made from it follow.
+automations made from it follow. Recipes can in turn use **blocks**, small
+reusable pieces that are also files you can change.
+
+### Recipes, automations and blocks
+
+These three words come up all over the page, so here they are side by side:
+
+- A **recipe** is a template: a form and the steps behind it. A recipe does
+  nothing by itself.
+- An **automation** is made from a recipe by filling in its form (which
+  sensors, which lights). Automations are what run. Many automations can be
+  made from one recipe.
+- A **block** is a piece of a recipe or of another block, such as "turn these
+  lights on, and off again after a while". A block does nothing by itself
+  either; it runs inside the automations that use it.
+
+So **Add to My recipes** copies a recipe to your recipe files; it does not
+create an automation. To get an automation, use **New automation**, or
+**Make an automation from it** after adding. Blocks work the same way: **Add**
+copies a Library block to **My blocks**, and recipes use it from there.
 
 It can take over from the automations you already have, one at a time, so the
 old and the new never both act.
@@ -122,7 +141,7 @@ come with Roomwise:
 | Recipe | What it does |
 | --- | --- |
 | Motion light | While a sensor sees someone, lights come on at a brightness for the time of day; off after nobody is seen for a while (60 s). A light turned off by hand stays off until the room is empty. |
-| Staircase | Evening and night: the bottom or the top sensor turns the stair lights on; going down also lights a light below for a while (3 min). With distance sensors, each end counts someone only when they are close (the top within 1.5 m). |
+| Staircase | Day, evening and night, each with its own lights and its own level for every light (or off): the bottom or the top sensor turns the stair lights on; going down also lights a light below for a while (3 min). With distance sensors, each end counts someone only when they are close (the top within 1.5 m). |
 | Fan | By hand, or when the humidity rises (8 % within 10 min), the fan comes on; it goes off when the humidity is back near where it was (+5 %), or a while (15 min) after the light goes off — and at most after 60 min, whatever the rule. |
 | Gentle curtains | Curtains open over 20 min in short moves, slow at first, and close over 10 min. |
 | Wall switch | Each button of a switch toggles, turns on or off, or steps the brightness of lights. MQTT switches only (Zigbee2MQTT-style action topics). |
@@ -196,14 +215,82 @@ seconds. A file with a mistake, a missing file, or one that is half saved never
 stops or changes a running automation: the last good version keeps running,
 and **Problems** names the file and the line until it is fixed.
 
-## Steps and blocks
+## Blocks
+
+A block is a piece of automation with its own settings, that a recipe (or
+another block) uses as one of its steps. **Automations → Blocks** has two
+lists, like Recipes:
+
+- **Library** — the blocks that come with Roomwise. **Add to My blocks** copies
+  one.
+- **My blocks** — your copies, one file each, in `<config>/roomwise/blocks/`
+  (for example `/config/roomwise/blocks/light_for_a_while.yaml`). **+ New
+  block** starts one from scratch. **Remove** deletes a block's file after
+  asking; a block a recipe or another block uses can't be removed until
+  those are changed.
+
+A block is built one of two ways:
+
+- **From steps** — a short list of things to do, in order: *if*, *then*,
+  *use another block*, and *give* an outcome (a name the recipe can branch on,
+  such as `done`). **Lights for a while** is one: it turns its lights on and
+  off again after the time you set, and gives `done`.
+- **As states** — a small state machine for something that goes through
+  stages, remembering where it is and what it noted along the way, even across
+  a restart of Home Assistant. **Appliance cycle (states)** is one: it moves
+  between idle, running and finished as a plug's power rises and falls, gives
+  `started` and `finished`, and keeps when each happened. A state can change
+  when a sensor changes or crosses a value (optionally for some time), or
+  after it has lasted a while.
+
+A block file, in brief:
+
+```yaml
+block: light_for_a_while
+name: Lights for a while
+kind: steps               # steps | states
+inputs:                   # the block's own settings
+  lights: {type: lights, label: Lights}
+  for_s:  {type: seconds, default: 60, label: Off after}
+outputs: [done]           # what it can give back
+steps:
+  - {id: "on",  then: {light_on: $lights}, holds: true}
+  - {id: "off", then: {light_off: $lights, after: $for_s}, holds: true}
+  - {id: done, give: done}
+```
+
+A recipe uses it as a step: `{id: hall, block: light_for_a_while, with:
+{lights: $lights}, branches: {done: [...]}}`. A states block has `remember:`,
+`start:` and `states:` in place of `steps:`; open **Appliance cycle (states)**
+in the Library to see one in full.
+
+The File tab of a block checks it as you type, the same way as a recipe's.
+Everything about a recipe's or a block's words lives in its own file, under
+`words:`.
+
+**Changing a block changes what uses it.** Save, and Roomwise says which
+recipes and automations use the block and what will happen to them (for
+example, an automation whose state machine loses its current state starts
+again at its first state, and that is said before you confirm). Their steps,
+sentences and running timers follow the new file.
+
+**A broken block file.** If a block file has a mistake, is half saved, or has
+been deleted while recipes use it, the last good version keeps running, the
+recipes and automations using it don't change, and **Problems** names the file
+and the line. Save stays off on the page until the text is right. A recipe
+that was read before its block existed loads as soon as the block does.
+
+When a newer version of a Library block comes with an update of Roomwise, your
+copy shows **Update available**, with what changed, and you decide.
+
+## Steps and built-in blocks
 
 Every automation, recipe or not, is a list of steps on its **Steps** tab:
 **WHEN** something happens, **IF** only while something is true, **THEN** do
 something. Changing a step of a recipe automation makes it your own copy; the
 recipe and the other automations made from it do not change.
 
-Blocks are ready-made steps that remember things between runs:
+Roomwise also has some built-in blocks, ready-made steps that remember things between runs. They are chosen on the Steps tab and aren't files:
 
 - **Direction** — two sensors: which saw someone first, and how soon.
 - **Humidity baseline** — remembers the humidity before a rise; done when it is
@@ -325,6 +412,22 @@ a used helper is never offered for deletion.
 
 The page works at phone width.
 
+## What's new in 0.3.0
+
+- **Blocks.** Reusable pieces, built from steps or as states, in **My blocks**
+  (`<config>/roomwise/blocks/`) and a **Library** with two to start from: Lights
+  for a while and Appliance cycle (states). Recipes use them as steps; editing a
+  block updates everything that uses it, after asking.
+- **Staircase lights by time of day.** Each light has its own setting for Day,
+  Evening and Night: off, on, or a brightness for each dimmable light. Day is
+  new: the stairs can light in the daytime too.
+- **Recipe words live in the files.** The sentences of every recipe, including
+  the ten that come with Roomwise, are in each recipe's `words:` and can be
+  changed there.
+- Making an automation from a recipe works again after a reload of the page,
+  tariff zones keep their identity when renamed or reordered, and a recipe or
+  block file that failed to read is read again once it is fixed.
+
 ## What's new in 0.2.1
 
 - **Remove** on each row of My recipes (asked first; never a recipe in use).
@@ -338,6 +441,19 @@ The page works at phone width.
   to be taken.
 - A recipe file Roomwise can't take is listed under Problems once, instead of
   failing every 30 s.
+
+## Upgrading from 0.2
+
+- Your automations don't change. Stored data gains two small lists (cached
+  blocks and dismissed block updates) and each tariff zone gets an id; going
+  back to 0.2 after upgrading is not supported.
+- **My staircase** shows **Update available**. Taking it keeps every light and
+  level you had and sets Day to off ("—"), so the stairs behave as before until
+  you choose a Day setting. Until you take it, the 0.2 copy keeps running.
+- Your copies of the recipes that come with Roomwise take the sentences from the
+  Library's files, once. Sentences that can't be read never stop an
+  automation's steps; they show under Problems with their line.
+- A new folder, `<config>/roomwise/blocks/`, appears when you add a block.
 
 ## Upgrading from 0.1
 
