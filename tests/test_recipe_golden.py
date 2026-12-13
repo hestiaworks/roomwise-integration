@@ -63,7 +63,7 @@ ALLOWED_NEW_FIELDS: dict[str, dict[str, dict]] = {
     "appliance": {f["key"]: f for f in (
         _new("power", "entity"), _new("energy", "entity"), _new("price", "entity"), _new("own_cycle", "bool", True),
         _new("start_w", "number", 10), _new("start_min", "number", 2), _new("idle_w", "number", 5),
-        _new("finish_min", "number", 3), _new("finished_min", "number", 60), _new("lockout_min", "number", 5),
+        _new("finish_min", "number", 10), _new("finished_min", "number", 60), _new("lockout_min", "number", 5),
         _new("monthly", "bool", False))},
     "watchdog": {"sensors_silent": _new("sensors_silent", "bool", False)},
     "staircase": {

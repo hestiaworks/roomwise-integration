@@ -86,7 +86,7 @@ def test_snapshot_round_trip_and_bad_snapshot_ignored():
 
 
 def test_unavailable_power_freezes():
-    d = running(S); d.power(None, T0); d.tick(T0 + m(30)); assert d.state == RUNNING
+    d = running(S); d.power(None, T0); d.tick(T0 + m(29)); assert d.state == RUNNING and d.paused
 
 
 # --- next_check -----------------------------------------------------------------------------------
@@ -172,7 +172,8 @@ def test_cycle_times_are_written_in_local_time_as_appliance_cycle_wrote_them():
 
 def test_restart_keeps_the_cycle():
     mem = memory(run(APP_OWN, [power(T0, 1800), timer("check", T0 + m(2))]))
-    assert live(run(APP_OWN, [start(T0 + m(40))], memory=mem))["hero"] == "Running · 38 min"
+    assert live(run(APP_OWN, [start(T0 + m(40))], memory=mem,
+                    states={POWER: Reading("1800", {"unit_of_measurement": "W"})}))["hero"] == "Running · 38 min"
 
 
 def test_live_says_what_it_draws():

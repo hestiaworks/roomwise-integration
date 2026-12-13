@@ -19,8 +19,8 @@ inputs:
                    help: "Standby on most plugs is a few watts."}
   start_min:      {type: minutes, default: 2, section: cycle}
   idle_w:         {type: watts, default: 5, label: Finished below · for, pair: finish_min, section: cycle,
-                   help: "Long enough that a pause mid-wash doesn’t count."}
-  finish_min:     {type: minutes, default: 3, section: cycle}
+                   help: "Long enough that a pause mid-wash doesn’t count (washers pause 6–7 min)."}
+  finish_min:     {type: minutes, default: 10, section: cycle}
   finished_min:   {type: minutes, default: 60, label: Shows “finished” for, help: Then back to idle., section: cycle}
   lockout_min:    {type: minutes, default: 5, label: Ignore a restart within, section: cycle,
                    help: "Opening the door after finishing doesn’t start a new cycle."}
@@ -50,7 +50,7 @@ steps:
            then: {notify: $notify_targets, title: "{title}", message: "{message}"}}
 makes:
   cycle:   {block: appliance.cycle, value: cycle, domain: sensor, name: "{appliance_name} cycle",
-            id: "sensor.{appliance_name|slug}_cycle", options: [idle, running, finished], optional: $power}
+            id: "sensor.{appliance_name|slug}_cycle", options: [idle, running, paused, finished], optional: $power}
   monthly: {block: appliance.cycle, value: monthly, domain: sensor, each: zone, optional: $monthly,
             name: "{appliance_name} monthly {zone|lower}", id: "sensor.{appliance_name|slug}_monthly_{zone|slug}",
             unit: kWh, device_class: energy, state_class: total}

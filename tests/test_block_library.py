@@ -97,8 +97,8 @@ def power_trace(rng: random.Random, hours: float) -> list[tuple[datetime, float 
             read(rng.choice([0, 1, 2]), rng.uniform(5, 300))
         elif what < 0.9:  # a limit exactly
             read(rng.choice([5, 10, 5.0, 10.0]), rng.uniform(5, 300))
-        else:  # unavailable a while
-            read(None, rng.uniform(10, 2400))
+        else:  # a long quiet (the plug going unavailable is the detector's own: 0.3.2 pauses the cycle, see test_cycle_032)
+            read(rng.choice([0, 1, 2]), rng.uniform(10, 2400))
     return out
 
 

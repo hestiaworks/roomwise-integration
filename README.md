@@ -146,7 +146,7 @@ come with Roomwise:
 | Fan | By hand, or when the humidity rises (8 % within 10 min), the fan comes on; it goes off when the humidity is back near where it was (+5 %), or a while (15 min) after the light goes off — and at most after 60 min, whatever the rule. |
 | Gentle curtains | Curtains open over 20 min in short moves, slow at first, and close over 10 min. |
 | Wall switch | Each button of a switch toggles, turns on or off, or steps the brightness of lights. MQTT switches only (Zigbee2MQTT-style action topics). |
-| Appliance finished | Watches an appliance's plug: running above a power for a while (10 W for 2 min), finished below one (5 W for 3 min). Tells someone when it starts and finishes, with the time, energy and cost. |
+| Appliance finished | Watches an appliance's plug: running above a power for a while (10 W for 2 min), finished below one (5 W for 10 min). Tells someone when it starts and finishes, with the time, energy and cost. |
 | Power-cycle recovery | A device looks stuck: power-cycle its plug, at most 3 attempts. |
 | Sensor watchdog | A sensor unavailable for 2 h: tell someone. |
 | After Home Assistant starts | Home Assistant starts, wait 5 min, then do something. |
@@ -321,7 +321,7 @@ under **Settings → Made by Roomwise**:
 
 | Recipe | Makes |
 | --- | --- |
-| Appliance finished | `sensor.<name>_cycle`: idle, running or finished, with when it started and finished, its energy and cost. Optionally one monthly energy sensor (kWh) per tariff zone. |
+| Appliance finished | `sensor.<name>_cycle`: idle, running, paused or finished, with when it started and finished, its energy and cost. Optionally one monthly energy sensor (kWh) per tariff zone. |
 | Power-cycle recovery | `sensor.<device>_recovery`: watching, cycling or gave up. |
 | Sensor watchdog | Optionally `binary_sensor.sensors_silent`: on while a watched sensor is unavailable. |
 
@@ -334,9 +334,13 @@ automation removes them, after Roomwise asks and shows where they are used.
 ### Appliances, and moving from Appliance Cycle
 
 An Appliance finished automation detects the cycle itself from the plug's
-power: running above 10 W for 2 min, finished below 5 W for 3 min, "finished"
-shown for 60 min, and a restart within 5 min of finishing ignored (opening the
-door doesn't start a new cycle). All of these are settings. With an energy
+power: running above 10 W for 2 min, finished below 5 W for 10 min (washers and
+dryers pause 6–7 min mid-cycle), "finished" shown for 60 min, and a restart
+within 5 min of finishing ignored (opening the door doesn't start a new cycle).
+All of these are settings. If the plug goes unavailable or unknown mid-cycle,
+the cycle is paused (its sensor says `paused`) and the gap is not in its
+duration; back within 30 min it carries on, gone longer it ends without a
+"finished" notice and Activity says when the plug went offline. With an energy
 counter it adds up kWh and cost per cycle, at the price of the moment each kWh
 was used.
 

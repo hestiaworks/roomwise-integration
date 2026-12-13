@@ -157,6 +157,22 @@ def test_every_library_recipe_has_a_0_2_record():
     assert all(len(g["cases"]) >= 10 for g in GOLDEN_0_2.values())
 
 
+def _as_0_3_2(rid: str, case: Mapping) -> list:
+    """0.3.2 on purpose, Appliance only: a form with no "finished after" of its own takes the new default,
+    10 min (washers pause 6-7 min mid-cycle), where 0.2's rows said 3; its cycle sensor may also read
+    "paused" (the plug is out). Every sentence is the same."""
+    if rid != "appliance":
+        return case["rows"]
+    out = json.loads(json.dumps(case["rows"]))
+    for row in out:
+        settings = row.get("settings", {})
+        if case["form"].get("finish_min") is None and settings.get("finish_min") == 3:
+            settings["finish_min"] = 10
+        if row.get("id") == "makes.cycle":
+            settings["options"] = ["idle", "running", "paused", "finished"]
+    return out
+
+
 @pytest.mark.parametrize("rid", sorted(GOLDEN_0_2))
 def test_recipe_matches_0_2(rid):
     r, g = LIBRARY[rid], GOLDEN_0_2[rid]
@@ -167,7 +183,7 @@ def test_recipe_matches_0_2(rid):
         if rid == "staircase" and not case["form"].get("lights"):
             assert no_stair_lights(case, outputs(r, form)), case["form"]
             continue
-        assert rows_dicts(build_rows(r, form, HouseSettings())) == case["rows"], case["form"]
+        assert rows_dicts(build_rows(r, form, HouseSettings())) == _as_0_3_2(rid, case), case["form"]
         assert (line(r, form, NAMES), parts(does(r, form, NAMES))) == (case["line"], case["describe"]), case["form"]
         assert outcomes_of(r, form) == case["outcomes"], case["form"]
     assert parts(tile(r)) == g["tile"]

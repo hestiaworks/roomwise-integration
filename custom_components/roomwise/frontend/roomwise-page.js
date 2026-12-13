@@ -4467,7 +4467,7 @@ class RoomwisePage extends HTMLElement {
 
   _cycleHtml(d) {
     const c = d.cycle;
-    const states = [["idle", "Idle"], ["running", "Running"], ["finished", "Finished"]];
+    const states = [["idle", "Idle"], ["running", "Running"], ...(c.state === "paused" ? [["paused", "Paused"]] : []), ["finished", "Finished"]];
     const cyc = `<div class="cyc" aria-label="Cycle: ${states.map(([k]) => (k === c.state ? `${k} (now)` : k)).join(", ")}">${states.map(([k, w]) => (k === c.state ? `<span class="on">${w}</span>` : `<span>${w}</span>`)).join("")}</div>`;
     const chart = c.points ? `<div class="pwc" role="img" aria-label="${esc(c.aria)}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="0" x2="100" y1="${Number(c.idle_y)}" y2="${Number(c.idle_y)}" stroke="var(--muted)" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"></line><polyline points="${esc(c.points)}" fill="none" stroke="var(--c-fan)" stroke-width="2" vector-effect="non-scaling-stroke"></polyline></svg><div class="pwx"><span>${esc(c.start)}</span><span>${esc(c.idle)}</span><span>${esc(c.now)}</span></div></div>` : "";
     const pw = (d.pw || []).length ? `<div class="pw">${d.pw.map((f) => `<div><span class="k">${esc(f.k)}</span><span class="v">${esc(f.v)}</span></div>`).join("")}</div>` : "";

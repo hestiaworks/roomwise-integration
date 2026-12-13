@@ -5,11 +5,14 @@ Two ways to know the cycle:
 - **Its own** (`own_cycle` on and a `power` sensor set; 0.2): the cycle detector that came from the
   Appliance Cycle module (`blocks/cycle.py`) is fed the plug's power and energy counter, and its timer
   `check` wakes it at `cycle.next_check`. Running above `start_w` W for `start_min` min, finished below
-  `idle_w` W for `finish_min` min, "finished" shown for `finished_min` min, a restart ignored within
+  `idle_w` W for `finish_min` min (10), "finished" shown for `finished_min` min, a restart ignored within
   `lockout_min` min. The price of each kWh is the `price` sensor's, else the electricity tariff's
   (`Ctx.tariff`). With `monthly` on, the energy counter's steps add up per month and tariff zone.
   The block publishes the cycle (`helpers()["cycle"]`: idle, running, finished, with Appliance Cycle's
-  attributes) and the month's kWh per zone (`monthly_<zone slug>`).
+  attributes) and the month's kWh per zone (`monthly_<zone slug>`). While the plug is unavailable or
+  unknown mid-cycle the cycle is `paused` (not running, not finished, the gap not in its duration);
+  gone more than 30 min it ends with an Activity line and no "finished". A restart soon after
+  "finished" is the same cycle going on: it is never told finished twice.
 - **A cycle sensor** (0.1, and an imported automation until it takes the old sensor over): watches
   `sensor` (the Appliance Cycle sensor: states `idle`, `running`, `finished`; attributes `started_at`,
   `finished_at`, `energy_kwh`, `cost`). Only real transitions count, as in the old `appliance_notify`
@@ -23,7 +26,7 @@ The blueprint's wording is kept: "🧺 Washing machine started · 19:20" and "�
 to `finished_at`, else to now; without `started_at` there is none).
 
 Settings: `{sensor, name, emoji: "🧺", currency: "UAH", targets: [notify...], notify_start: true,
-notify_finish: true, power, energy, price, start_w: 10, start_min: 2, idle_w: 5, finish_min: 3,
+notify_finish: true, power, energy, price, start_w: 10, start_min: 2, idle_w: 5, finish_min: 10,
 finished_min: 60, lockout_min: 5, own_cycle, monthly}`. Memory: `{"since": iso|null}` (a cycle
 sensor's running cycle, for the card); its own: `{"cycle": the detector's snapshot, "monthly":
 {"YYYY-MM": {zone: kWh}}}` (this month only). Timer: `check`.
@@ -40,15 +43,16 @@ from typing import Any, Literal
 from ..model import Action
 from . import register
 from .base import Command, Ctx, HelperValue, Input, Link, LogLine, Outcome, Result, Timer
-from .cycle import FINISHED, IDLE, MAX_ENERGY_STEP, RUNNING, STATES, CycleDetector, Settings, next_check
+from .cycle import FINISHED, IDLE, MAX_ENERGY_STEP, OFFLINE_LIMIT, RUNNING, STATES, CycleDetector, Settings, next_check
 from .pause import hhmm, name_of
 
 STARTED_FROM = ("idle", "finished")
 EMOJI, CURRENCY = "🧺", "UAH"
 CHECK = "check"
-# The cycle's defaults (the Appliance Cycle module's): running above 10 W for 2 min, finished below
-# 5 W for 3 min, "finished" shown for 60 min, a restart ignored within 5 min.
-DEFAULTS: Mapping[str, float] = {"start_w": 10, "start_min": 2, "idle_w": 5, "finish_min": 3,
+# The cycle's defaults (the Appliance Cycle module's, but finished after 10 min: real washers and dryers
+# pause 6-7 min mid-cycle): running above 10 W for 2 min, finished below 5 W for 10 min, "finished"
+# shown for 60 min, a restart ignored within 5 min.
+DEFAULTS: Mapping[str, float] = {"start_w": 10, "start_min": 2, "idle_w": 5, "finish_min": 10,
                                  "finished_min": 60, "lockout_min": 5}
 
 
@@ -80,8 +84,8 @@ def _duration(attrs: Mapping, now: datetime, tz: tzinfo) -> str:
     if started is None:
         return ""
     end = _moment(attrs.get("finished_at"), tz) or now
-    minutes = max(0, round((end - started).total_seconds() / 60))
-    return _minutes(minutes)
+    out = (end - started).total_seconds() / 60 - (_number(attrs.get("paused_min")) or 0.0)  # the plug's gaps don't count
+    return _minutes(max(0, round(out)))
 
 
 def message(kind: Literal["started", "finished"], name: str, emoji: str, currency: str,
@@ -226,7 +230,10 @@ class Appliance:
                 self._energy(settings, d, _reading(ctx, settings["energy"]), monthly, ctx)
         elif inp.kind in ("trigger", "state") and inp.new is not None:
             if inp.entity == settings["power"]:
-                d.power(inp.new.number(), _local(ctx))
+                watts = inp.new.number()
+                went = _local(ctx) if watts is not None or inp.new.changed is None else \
+                    min(inp.new.changed, ctx.now).astimezone(ctx.tz)  # out since it went, not since it was told
+                d.power(watts, went)
             elif inp.entity == settings.get("energy"):
                 self._energy(settings, d, inp.new.number(), monthly, ctx)
             else:
@@ -238,20 +245,44 @@ class Appliance:
         due = next_check(d, ctx.now)
         timers = (Timer(CHECK, due),) if due is not None else ()
         cancel = (CHECK,) if due is None else ()
-        what: Literal["started", "finished"] | None = None
-        if before != RUNNING and d.state == RUNNING:
-            what = "started"
-        elif before == RUNNING and d.state == FINISHED:
-            what = "finished"
-        if what is None:
-            return Result(mem, timers=timers, cancel=cancel)
         name = str(settings.get("name") or name_of(ctx, settings["power"]))
-        if what == "started":
-            why = f"Above {_setting(settings, 'start_w'):g} W for {_setting(settings, 'start_min'):g} min"
-        else:
-            why = f"Below {_setting(settings, 'idle_w'):g} W for {_setting(settings, 'finish_min'):g} min"
-        told = self._tell(settings, mem, what, name, d.attributes(), why, ctx)
-        return Result(mem, outcomes=told.outcomes, commands=told.commands, timers=timers, cancel=cancel, log=told.log)
+        outcomes: list[Outcome] = []
+        commands: list[Command] = []
+        lines: list[LogLine] = []
+        for what in (e for e in d.events if e in ("started", "finished")):
+            if what == "started":
+                why = f"Above {_setting(settings, 'start_w'):g} W for {_setting(settings, 'start_min'):g} min"
+            else:
+                why = f"Below {_setting(settings, 'idle_w'):g} W for {_setting(settings, 'finish_min'):g} min"
+            told = self._tell(settings, mem, what, name, d.attributes(), why, ctx)
+            outcomes += told.outcomes
+            commands += told.commands
+            lines += told.log
+        lines += self._notes(d, name, ctx)
+        return Result(mem, outcomes=tuple(outcomes), commands=tuple(commands), timers=timers, cancel=cancel,
+                      log=tuple(lines))
+
+    @staticmethod
+    def _notes(d: CycleDetector, name: str, ctx: Ctx) -> list[LogLine]:
+        """Activity for what the cycle did without telling anyone: the plug lost mid-cycle, a cycle that
+        carried on after a long pause, and its second finish."""
+        chain = (Link("sensor", name, "cycle"),)
+        out: list[LogLine] = []
+        for event in d.events:
+            if event == "lost" and d.lost is not None:
+                since, gave_up = (hhmm(ctx, t) for t in d.lost)
+                out.append(LogLine(ctx.now, f"{name}: the plug went offline mid-cycle",
+                                   f"Offline since {since}, over {_minutes(int(OFFLINE_LIMIT / timedelta(minutes=1)))}",
+                                   f"The plug went offline at {since}, in the middle of a cycle, and was still gone at "
+                                   f"{gave_up}. The cycle ended there without a “finished” notice.", chain, key=True))
+            elif event == "resumed":
+                out.append(LogLine(ctx.now, f"{name} carried on", "Drawing power again after “finished”",
+                                   f"{name} drew power again soon after it was told finished: the same cycle, "
+                                   "not a new one.", chain))
+            elif event == "finished_again":
+                out.append(LogLine(ctx.now, f"{name} finished again", "Already told", 
+                                   f"{name} finished a second time: it was told once for this cycle.", chain))
+        return out
 
     @staticmethod
     def _energy(settings: Mapping, d: CycleDetector, kwh: float | None, monthly: dict, ctx: Ctx) -> None:
@@ -291,7 +322,7 @@ class Appliance:
         if not own_cycle(settings):
             return {"cycle": HelperValue(None, available=False)}
         d = detector(settings, memory, ctx)
-        out: dict[str, HelperValue] = {"cycle": HelperValue(d.state, d.attributes())}
+        out: dict[str, HelperValue] = {"cycle": HelperValue("paused" if d.paused else d.state, d.attributes())}
         if settings.get("monthly") and ctx.tariff is not None:
             month = (memory.get("monthly") or {}).get(_month(ctx)) or {}
             reset = {"last_reset": _first_of_month(ctx)}
@@ -316,12 +347,15 @@ class Appliance:
         facts = [("Energy so far", f"{d.energy_kwh:.2f} kWh" if d.energy_kwh is not None else "—"),
                  ("Cost so far", f"{d.cost:.2f} {currency}" if d.cost is not None else "—"),
                  ("Last cycle", _minutes(int((ended - began) / timedelta(minutes=1))) if began and ended else "—")]
-        chart = {"state": d.state, "power": [list(x) for x in memory.get("power") or ()],
+        chart = {"state": "paused" if d.paused else d.state, "power": [list(x) for x in memory.get("power") or ()],
                  "idle_w": _setting(settings, "idle_w")}
         watts = _reading(ctx, settings.get("power"))
         drawing = f"drawing {watts:,.0f} W" if watts is not None else ""
-        if d.state == RUNNING and d.started_at is not None:
-            minutes = max(0, int((ctx.now - d.started_at) / timedelta(minutes=1)))
+        if d.paused and d.started_at is not None:
+            hero = f"Paused · plug offline since {hhmm(ctx, d.offline_since)}"
+            sub = f"started {hhmm(ctx, d.started_at)} · the cycle carries on when it is back"
+        elif d.state == RUNNING and d.started_at is not None:
+            minutes = max(0, int((ctx.now - d.started_at).total_seconds() / 60 - d.paused_s / 60))
             hero = f"Running · {_minutes(minutes)}"
             sub = " · ".join(p for p in (f"started {hhmm(ctx, d.started_at)}", drawing) if p)
         elif d.state == FINISHED and d.finished_at is not None:
@@ -343,11 +377,11 @@ def _chart_memory(memory: Mapping, before: str, d: CycleDetector, inp: Input, se
     """`power`: [[iso, W], …] of the cycle on show; `last`: the last finished cycle's start and end."""
     samples = [list(x) for x in memory.get("power") or ()]
     last = dict(memory.get("last") or {})
-    if before != RUNNING and d.state == RUNNING:
+    if "started" in d.events:
         busy = _moment(d.snapshot().get("busy_since"), ctx.tz)
         first = [x for x in samples if busy and (t := _moment(x[0], ctx.tz)) is not None and t >= busy]
         samples = first[-1:] if first else []
-    if before == RUNNING and d.state == FINISHED and d.started_at is not None and d.finished_at is not None:
+    if {"finished", "finished_again"} & set(d.events) and d.started_at is not None and d.finished_at is not None:
         last = {"started": d.started_at.isoformat(), "finished": d.finished_at.isoformat()}
     reading = None
     if inp.kind in ("trigger", "state") and inp.new is not None and inp.entity == settings.get("power"):
