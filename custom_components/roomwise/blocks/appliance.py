@@ -195,6 +195,7 @@ def seed(state: str | None, attrs: Mapping, energy_now: float | None) -> dict[st
         "busy_since": started if st == RUNNING else None,
         "quiet_since": None,
         "last_energy": energy_now,
+        "finish_told": st == FINISHED,  # the old sensor already told it: a resume never tells it again
     }
 
 
@@ -333,7 +334,7 @@ class Appliance:
         if not own_cycle(settings):
             return {"cycle": HelperValue(None, available=False)}
         d = detector(settings, memory, ctx)
-        out: dict[str, HelperValue] = {"cycle": HelperValue("paused" if d.paused else d.state, d.attributes())}
+        out: dict[str, HelperValue] = {"cycle": HelperValue("paused" if d.paused_shown(_local(ctx)) else d.state, d.attributes())}
         if settings.get("monthly") and ctx.tariff is not None:
             month = (memory.get("monthly") or {}).get(_month(ctx)) or {}
             reset = {"last_reset": _first_of_month(ctx)}
@@ -358,11 +359,11 @@ class Appliance:
         facts = [("Energy so far", f"{d.energy_kwh:.2f} kWh" if d.energy_kwh is not None else "—"),
                  ("Cost so far", f"{d.cost:.2f} {currency}" if d.cost is not None else "—"),
                  ("Last cycle", _minutes(int((ended - began) / timedelta(minutes=1))) if began and ended else "—")]
-        chart = {"state": "paused" if d.paused else d.state, "power": [list(x) for x in memory.get("power") or ()],
+        chart = {"state": "paused" if d.paused_shown(_local(ctx)) else d.state, "power": [list(x) for x in memory.get("power") or ()],
                  "idle_w": _setting(settings, "idle_w")}
         watts = _watts(ctx.states.get(settings["power"])) if settings.get("power") else None
         drawing = f"drawing {watts:,.0f} W" if watts is not None else ""
-        if d.paused and d.started_at is not None:
+        if d.paused_shown(_local(ctx)) and d.started_at is not None:
             hero = f"Paused · plug offline since {hhmm(ctx, d.offline_since)}"
             sub = f"started {hhmm(ctx, d.started_at)} · the cycle carries on when it is back"
         elif d.state == RUNNING and d.started_at is not None:

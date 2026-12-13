@@ -34,6 +34,8 @@ MAX_ENERGY_STEP = 5.0
 # "finished" is the same cycle (never two "finished" for one).
 OFFLINE_LIMIT = timedelta(minutes=30)
 RESUME_MIN = 15
+# The cycle shows as paused only once the plug has been out this long (it reads unavailable for ~40 s after every restart).
+PAUSE_GRACE = timedelta(minutes=2)
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,10 @@ class CycleDetector:
     def paused(self) -> bool:
         """The plug is out in the middle of a cycle."""
         return self._offline_since is not None and self.state == RUNNING
+
+    def paused_shown(self, now: datetime) -> bool:
+        """Paused, and out past the grace: what the sensor and the card say."""
+        return self.paused and now - self._offline_since >= PAUSE_GRACE
 
     @property
     def offline_since(self) -> datetime | None:

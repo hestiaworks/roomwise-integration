@@ -105,7 +105,7 @@ def test_while_the_plug_is_out_the_cycle_is_paused_not_running_not_finished():
 
 
 def test_unknown_is_out_too():
-    r = run(APP, [power(T0, 100), timer("check", T0 + m(2)), _out(T0 + m(20), "unknown")])
+    r = run(APP, [power(T0, 100), timer("check", T0 + m(2)), _out(T0 + m(20), "unknown")], now=T0 + m(25))
     assert helper(r, "cycle").state == "paused"
 
 
@@ -157,7 +157,7 @@ def test_a_plug_out_when_nothing_runs_does_not_pause_anything():
 
 def test_start_with_the_plug_out_pauses_a_running_cycle():
     mem = memory(run(APP, [power(T0, 100), timer("check", T0 + m(2))]))
-    r = run(APP, [start(T0 + m(20))], memory=mem, states={POWER: Reading("unavailable")})
+    r = run(APP, [start(T0 + m(20))], memory=mem, states={POWER: Reading("unavailable")}, now=T0 + m(25))
     assert helper(r, "cycle").state == "paused"
 
 
@@ -179,3 +179,26 @@ def test_a_plug_that_reports_kw_is_read_in_watts():
     """F17: 0.4 kW is 400 W, above the 10 W start power."""
     r = run(APP, [state(POWER, Reading("0.4", {"unit_of_measurement": "kW"}, changed=T0), T0), timer("check", T0 + m(2))])
     assert outcomes(r) == ["started"]
+
+
+# --- fix wave N3 -------------------------------------------------------------------------------------------
+
+def test_a_cycle_taken_over_finished_never_tells_finished_again():
+    from custom_components.roomwise.blocks.appliance import seed
+    snap = seed("finished", {"started_at": (T0).isoformat(), "finished_at": (T0 + m(60)).isoformat(),
+                             "energy_kwh": 0.9, "cost": 4.0}, None)
+    d = CycleDetector(S10, snap)
+    d.power(100, T0 + m(70)); d.tick(T0 + m(72))
+    assert d.events == ["resumed"]
+    d.power(1, T0 + m(100)); d.tick(T0 + m(110))
+    assert d.events == ["resumed", "finished_again"]
+
+
+# --- fix wave N7: no "Paused" for the start-up grace -----------------------------------------------------------
+
+def test_a_plug_out_for_40_seconds_after_a_restart_is_not_shown_as_paused():
+    mem = memory(run(APP, [power(T0, 100), timer("check", T0 + m(2))]))
+    r = run(APP, [start(T0 + m(20))], memory=mem, states={POWER: Reading("unavailable")}, now=T0 + m(20) + m(0.7))
+    assert helper(r, "cycle").state == "running" and live(r)["hero"].startswith("Running")
+    r = run(APP, [start(T0 + m(20))], memory=mem, states={POWER: Reading("unavailable")}, now=T0 + m(23))
+    assert helper(r, "cycle").state == "paused" and live(r)["hero"].startswith("Paused")

@@ -57,7 +57,7 @@ def test_cycle_states_as_the_brief_gives_it():
     assert (b.kind, b.version, b.outputs, b.start) == ("states", 1, ("started", "finished"), "idle")
     assert [(i.key, i.kind, i.default) for i in b.inputs] == [
         ("power", "sensor", None), ("start_w", "watts", 10), ("start_min", "minutes", 2), ("idle_w", "watts", 5),
-        ("finish_min", "minutes", 3), ("finished_min", "minutes", 60), ("lockout_min", "minutes", 5)]
+        ("finish_min", "minutes", 10), ("finished_min", "minutes", 60), ("lockout_min", "minutes", 5)]
     assert {i.key: i.label for i in b.inputs} == {k: labels[k] for k in (i.key for i in b.inputs)}
     assert dict(b.remember) == {"started_at": None, "finished_at": None}
     assert dict(b.makes) == {"state": {"value": "state", "domain": "sensor", "name": "{automation_name} cycle",
