@@ -39,6 +39,7 @@ from .helper_specs import HOUSE_DEVICE, HelperSpec
 from .helpers import Provider
 from .model import Replaced
 from .moving import OLD_ON, OldStillOn
+from .recipes import is_tariff_sync
 from .tariff_zones import Tariff, Zone, bars, check, next_change, night_zone, price_of, zone_at, zone_words
 
 if TYPE_CHECKING:
@@ -248,7 +249,7 @@ class Electricity:
         out = list(self.tariff.replaces)
         meters = set(self.tariff.meters)
         for a in self.co.config.automations.values():
-            if a.enabled and a.recipe is not None and a.recipe.id == TARIFF_RECIPE \
+            if a.enabled and a.recipe is not None and is_tariff_sync(a.recipe.id) \
                     and meters & set(a.recipe.form.get("selects") or ()):
                 out.append(Replaced(ROOMWISE, a.id, a.name))
         return out

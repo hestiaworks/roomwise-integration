@@ -1144,10 +1144,10 @@ async def rw_sync(request, hass, hass_storage, freezer):
     from custom_components.roomwise.tariff_zones import Zone
 
     sync = Automation("tariff_sync", "Tariff sync", enabled=False,
-                      recipe=RecipeLink("tariff", 1, {"source": "binary_sensor.fixture_night", "selects": []}))
+                      recipe=RecipeLink("tariff", 1, {"source": "binary_sensor.fixture_night", "selects": ["select.fixture_meter"]}))
     config_storage(hass_storage, sync)
     zones = (Zone("Night", 4.32, every_day=(("23:00", "07:00"),), id="z1"), Zone("Day", 7.2, rest=True, id="z2"))
-    hass_storage["roomwise"]["data"]["tariff"] = replace(_zones_tariff(*zones), enabled=request.param, meters=()).to_dict()
+    hass_storage["roomwise"]["data"]["tariff"] = replace(_zones_tariff(*zones), enabled=request.param, meters=("select.fixture_meter",)).to_dict()
     freezer.move_to(T0)
     return await start(hass)
 

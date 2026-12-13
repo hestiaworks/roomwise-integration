@@ -1017,7 +1017,7 @@ const ADD_MENU = [
   ["BLOCK · Humidity baseline", "remembers humidity before a rise; done when it’s back near it", "humidity_baseline"],
   ["BLOCK · Clear the air", "a countdown that starts when a light goes off, or something else happens", "clear_air"],
   ["BLOCK · Presence light", "by period, off when nobody is seen, the turned-off-by-hand rule", "presence_light"],
-  ["BLOCK · more", "stuck sensor, button clicks, brightness steps, appliance finished, recovery", "more"],
+  ["BLOCK · more", "stuck sensor, button clicks, double-click steps, appliance finished, recovery", "more"],
 ];
 const ADD_MORE = [
   ["BLOCK · Stuck sensor", "a sensor unavailable or silent for a while: tell someone", "watchdog"],
@@ -1284,6 +1284,19 @@ const editorKind = async () => {
   await Promise.race([customElements.whenDefined("ha-code-editor"), new Promise((r) => setTimeout(r, 2000))]);
   return customElements.get("ha-code-editor") ? "ha" : "plain";
 };
+// The tariff's time pickers: Home Assistant's `ha-time-input` is loaded lazily (a row of an input_datetime
+// brings it in), so it is asked for the way the code editor is, through the card helpers, and waited for
+// at most 2 s. Not there: the browser's own time input. Asked once per page life.
+let timeInputLoad = null;
+const timeInputReady = () => timeInputLoad || (timeInputLoad = (async () => {
+  if (customElements.get("ha-time-input")) return true;
+  try {
+    const helpers = await window.loadCardHelpers?.();
+    helpers?.createRowElement?.({ entity: "input_datetime.roomwise_time_probe" });
+  } catch (_e) { return false; }
+  await Promise.race([customElements.whenDefined("ha-time-input"), new Promise((r) => setTimeout(r, 2000))]);
+  return !!customElements.get("ha-time-input");
+})());
 // Where completion is offered: after `type:`, `$`, `section:`, `block:`, and at a step's start.
 const COMPLETES = /\btype:\s*[^,{}]*$|\$\w*$|\bsection:\s*\w*$|\bblock:\s*\w*$|^\s*-\s*\{?\s*\w*$/;
 /** A problem's words with its suggestion bold, as drawn: "Did you mean <b>minutes</b>?". */
@@ -1616,7 +1629,11 @@ class RoomwisePage extends HTMLElement {
     const el = e.target;
     if (el?.dataset?.eng) { if (e.type === "change") this._engineNum(el.dataset.eng, el.value); return; }
     if (el?.dataset?.zt && this._zed && el.tagName === "INPUT") { if (e.type === "change") this._zoneTime(el.dataset.zt, el.value); return; }
-    if (el?.dataset?.zed && this._zed) { this._zed[el.dataset.zed] = el.value; if (e.type === "change") this._render(); return; }
+    if (el?.dataset?.zed && this._zed) {
+      this._zed[el.dataset.zed] = el.value;
+      if (e.type === "change") { this._render(); if (el.dataset.zed === "name") this._zoneOverlaps(); }
+      return;
+    }
     if (el?.dataset?.hname !== undefined) { if (e.type === "change") this._renameName(el.dataset.hname, el.value); return; }
     if (el?.dataset?.hid !== undefined) { if (e.type === "change") this._renameId(el.dataset.hid, el.value.trim()); return; }
     if (el?.dataset?.mk && this._mk) { this._mk[el.dataset.mk] = el.value; return; }
@@ -3015,11 +3032,11 @@ class RoomwisePage extends HTMLElement {
     return `<section><div class="sl">Buttons <span class="est">— ${esc(names || "No switch yet")} · ${buttons.length} button${buttons.length === 1 ? "" : "s"} · press one on the wall to find it here</span></div>
         <div class="band">${(f.devices || []).length ? `<div class="swgrid">${grid}</div>` : ""}${pickSwitch}</div></section>
       <section><div class="sl">Dimmable lights <span class="est">— where a light starts when this switch turns it on, and what a double click does</span></div><div class="band">
-        <div class="grp">Turned on by its wall switch</div>
-        ${low("evening", "Evening", "Start at the lowest step; a double click then goes up. Off: it comes on as it was.", "Start at the lowest step in the evening")}
-        ${low("night", "Night", "Start at the lowest step; a double click then goes up. Off: it comes on as it was.", "Start at the lowest step at night")}
-        <div class="row tall"><div class="grow"><div>Day</div><div class="sub">By day it always comes on as it was.</div></div></div>
-        <div class="grp">Double click on a wall switch<span class="gst">up through these steps, then back down</span></div>
+        <div class="grp">Toggled on by its wall switch</div>
+        ${low("evening", "Evening", "A toggle click starts at the lowest step. Off: it comes on as it was.", "Start at the lowest step in the evening")}
+        ${low("night", "Night", "A toggle click starts at the lowest step. Off: it comes on as it was.", "Start at the lowest step at night")}
+        <div class="row tall"><div class="grow"><div>Day</div><div class="sub">By day it comes on as it was.</div></div></div>
+        <div class="grp">Double click on a wall switch<span class="gst">one step per double click, up then back down; the light has to be on</span></div>
         <div class="row tall"><div class="grow"><div>Steps</div>${this._stepsChips("form/steps", h.steps)}<div class="sub">${stepsSub}</div></div></div>
         ${lights}
       </div>
@@ -3128,6 +3145,17 @@ class RoomwisePage extends HTMLElement {
       <section><div class="sl">Time of day <span class="est">— every automation uses these unless it has its own</span></div><div class="band">${timeline}
         <div class="form" style="grid-template-columns:repeat(3,minmax(0,1fr))">${this._startField("Day starts", "house/day")}${this._startField("Evening starts", "house/evening")}${this._startField("Night starts", "house/night")}</div>
       </div></section>
+      <section><div class="sl">Dimmable lights <span class="est">— how bright a light comes on, and how a double click dims it</span></div><div class="band">
+        <div class="grp">Turned on by an automation<span class="gst">a motion light, the staircase</span></div>
+        <div class="form" style="grid-template-columns:repeat(3,minmax(0,1fr))">${pct("day", "Day")}${pct("evening", "Evening")}${pct("night", "Night")}</div>
+        <div class="grp">Toggled on by its wall switch</div>
+        ${this._togRow("Evening", "A toggle click starts at the lowest step. Off: it comes on as it was.", h.start_low?.evening === true, lowFlip("evening"), "Start at the lowest step in the evening")}
+        ${this._togRow("Night", "A toggle click starts at the lowest step. Off: it comes on as it was.", h.start_low?.night === true, lowFlip("night"), "Start at the lowest step at night")}
+        <div class="row tall"><div class="grow"><div>Day</div><div class="sub">By day it comes on as it was.</div></div></div>
+        <div class="grp">Double click on a wall switch<span class="gst">one step per double click, up then back down; the light has to be on</span></div>
+        <div class="row tall"><div class="grow"><div>Steps</div>${this._stepsChips("house/steps", h.steps)}<div class="sub">2 to 6 steps. A switch or a light can have its own.</div></div></div>
+      </div>
+      <div class="small" style="margin-top:10px">Roomwise remembers each light’s step and direction itself — no helpers needed.</div></section>
       <section><div class="sl">When someone is seen</div><div class="band"><div class="form">
         ${this._numField("Turn on after they’ve been seen for", "house/on_after_s", "s", { aria: "Turn on after, seconds" })}
         ${this._numField("Turn off when nobody is seen for", "house/off_after_s", "s", { aria: "Turn off when nobody is seen for, seconds" })}
@@ -3141,17 +3169,6 @@ class RoomwisePage extends HTMLElement {
         <div class="${h.guard ? "form" : "form dim"}">${this._numField("Silent for", "house/guard_min", "min", { aria: "Silent for, minutes", min: 1 })}</div>
         <div class="form">${this._numField("A humidity sensor shows under Problems after", "house/silent_min", "min", { aria: "A humidity sensor shows under Problems after, minutes", min: 1, step: 10, fallback: 120 })}</div>
       </div></section>
-      <section><div class="sl">Dimmable lights <span class="est">— how bright a light comes on, and how a double click dims it</span></div><div class="band">
-        <div class="grp">Turned on by an automation<span class="gst">a motion light, the staircase</span></div>
-        <div class="form" style="grid-template-columns:repeat(3,minmax(0,1fr))">${pct("day", "Day")}${pct("evening", "Evening")}${pct("night", "Night")}</div>
-        <div class="grp">Turned on by its wall switch</div>
-        ${this._togRow("Evening", "Start at the lowest step; a double click then goes up. Off: it comes on as it was.", h.start_low?.evening === true, lowFlip("evening"), "Start at the lowest step in the evening")}
-        ${this._togRow("Night", "Start at the lowest step; a double click then goes up. Off: it comes on as it was.", h.start_low?.night === true, lowFlip("night"), "Start at the lowest step at night")}
-        <div class="row tall"><div class="grow"><div>Day</div><div class="sub">By day it always comes on as it was.</div></div></div>
-        <div class="grp">Double click on a wall switch<span class="gst">up through these steps, then back down</span></div>
-        <div class="row tall"><div class="grow"><div>Steps</div>${this._stepsChips("house/steps", h.steps)}<div class="sub">2 to 6 steps. A switch or a light can have its own.</div></div></div>
-      </div>
-      <div class="small" style="margin-top:10px">Roomwise remembers each light’s step and direction itself — no helpers needed.</div></section>
       ${this._houseMore()}
     </main>`;
   }
@@ -3254,23 +3271,26 @@ class RoomwisePage extends HTMLElement {
   /** Edit (or + Add a zone): its name, its price (a number or a sensor), its times, "the rest of the time". */
   _zoneOpen(i) {
     if (this._zed?.i === i) { this._zed = null; this._render(); return; }
-    const z = i >= 0 ? this._hs.tariff.tariff.zones[i] : { name: "", price: null, every_day: [], weekdays: [], weekends: [], rest: false };
+    // a new zone opens with one empty range in each list (an empty range is dropped when it is saved)
+    const z = i >= 0 ? this._hs.tariff.tariff.zones[i] : { name: "", price: null, every_day: [["", ""]], weekdays: [["", ""]], weekends: [["", ""]], rest: false };
     // the stored [from, to] spans become rows of two time pickers (a stored "7:00" reads as 07:00)
     const clock = (t) => /^\d{1,2}:\d\d/.test(String(t)) ? String(t).replace(/^(\d):/, "0$1:").slice(0, 5) : "";
     const ranges = (spans) => (spans || []).map((x) => [clock(x[0]), clock(x[1])]);
     this._zed = { i, name: z.name, from: typeof z.price === "string" ? "sensor" : "number", price: typeof z.price === "number" ? g(z.price) : "",
       sensor: typeof z.price === "string" ? z.price : null, split: !!((z.weekdays || []).length || (z.weekends || []).length),
       every_day: ranges(z.every_day), weekdays: ranges(z.weekdays), weekends: ranges(z.weekends), rest: !!z.rest, err: [], overlap: {} };
-    // Home Assistant loads its time input when something first needs it; draw again when it is there
-    customElements.whenDefined("ha-time-input").then(() => { if (this._zed) this._render(); });
+    // Home Assistant's time input is asked for here; draw again when it is there
+    timeInputReady().then((ok) => { if (ok && this._zed) this._render(); });
     this._zoneOverlaps();
     this._render();
   }
 
-  /** The time pickers: Home Assistant's `ha-time-input` when it is defined (its 24-hour setting, the iPhone
-   *  wheel), else the browser's own time input. */
+  /** The time pickers: Home Assistant's `ha-time-input` when it is defined (it follows your 24-hour setting),
+   *  else the browser's own time input (the device's own picker). A stored "24:00" end shows as 00:00; the
+   *  model keeps "24:00" until a picker changes it. */
   _timeInput(key, i, k, value, label) {
     const at = `${key}:${i}:${k}`;
+    if (value === "24:00") value = "00:00";
     if (customElements.get("ha-time-input")) return `<ha-time-input data-zt="${at}" value="${esc(value ? value + ":00" : "")}" aria-label="${esc(label)}"></ha-time-input>`;
     return `<input class="inp" type="time" data-zt="${at}" value="${esc(value)}" aria-label="${esc(label)}" style="width:128px">`;
   }
@@ -3280,8 +3300,9 @@ class RoomwisePage extends HTMLElement {
     const [key, i, k] = at.split(":");
     const row = this._zed?.[key]?.[Number(i)];
     const v = String(value || "").slice(0, 5);
-    if (!row || row[Number(k)] === v) return;
+    if (!row || row[Number(k)] === v || (row[Number(k)] === "24:00" && v === "00:00")) return;
     row[Number(k)] = v;
+    delete this._zed.overlap[`${key}:${i}`];   // its old answer is out of date; the next check says it again
     this._zed.err = [];
     this._render();
     this._zoneOverlaps();
@@ -3334,8 +3355,8 @@ class RoomwisePage extends HTMLElement {
       ? `${from}<button type="button" class="btn sm${z.sensor ? " quiet" : ""}" ${this._on(() => this._openPick("zed/price", "sensor", false, (x) => { z.sensor = x.id; }))}>${z.sensor ? esc(this._name(z.sensor)) : "Pick"}</button>`
       : `${from}<input class="inp" inputmode="decimal" data-zed="price" value="${esc(z.price)}" aria-label="Price" style="width:96px"><span class="small">${esc(cur)}/kWh</span>`;
     const days = this._ddHtml("zed-days", z.split ? "Weekdays and weekends" : "Every day", [
-      { label: "Every day", on: !z.split, pick: () => { z.split = false; } },
-      { label: "Weekdays and weekends", on: z.split, pick: () => { z.split = true; } }], "Days");
+      { label: "Every day", on: !z.split, pick: () => { z.split = false; this._zoneOverlaps(); } },
+      { label: "Weekdays and weekends", on: z.split, pick: () => { z.split = true; this._zoneOverlaps(); } }], "Days");
     const times = z.split ? `${this._timeRanges(z, "weekdays", "Weekdays")}${this._timeRanges(z, "weekends", "Weekends")}` : this._timeRanges(z, "every_day", "Times");
     const err = (z.err || []).map((w) => `<div class="errl"><span>${esc(w)}</span></div>`).join("");
     return `<div class="zed" style="border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="form">${text("Name", "name")}${this._field("Price", price)}${this._pickerFor("zed/price")}${this._field("Days", days)}${times}</div>
@@ -3359,6 +3380,7 @@ class RoomwisePage extends HTMLElement {
       const all = [...zone.every_day, ...zone.weekdays, ...zone.weekends];
       if (all.some((x) => !x[0] || !x[1])) err.push("Pick both times of each range.");
       if (all.some((x) => x[0] && x[0] === x[1])) err.push("From and To can’t be the same time.");
+      if (all.some((x) => x[0] === "00:00" && x[1] === "00:00")) err.push("To cover the whole day, use “The rest of the time”.");
       if (zone.price == null || (typeof zone.price === "number" && !Number.isFinite(zone.price))) err.push("Give it a price.");
       if (Object.keys(z.overlap || {}).length) err.push(...new Set(Object.values(z.overlap)));
       if (err.length) { z.err = err; this._render(); return; }
@@ -3404,6 +3426,7 @@ class RoomwisePage extends HTMLElement {
       if (err.code === "old_on") this._tAsk = { mode: "on", names: err.names || [] };
       else this._error = errText(err);
     }
+    this._recipes = null;   // New automation offers Tariff sync only while the tariff is off: read the tiles again
     await this._reloadTariff();
     this._render();
   }

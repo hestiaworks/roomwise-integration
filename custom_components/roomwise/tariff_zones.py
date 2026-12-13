@@ -237,16 +237,24 @@ def _both(names: list[str]) -> str:
 
 def check(zones) -> list[str]:
     """What is wrong with the zones, in the page's words ([]: every minute has one zone)."""
+    return [words for _kind, words in _findings(zones)]
+
+
+OVERLAP, GAP = "overlap", "gap"
+
+
+def _findings(zones) -> list[tuple[str, str]]:
+    """`check`'s words, each with what it is about: "overlap", "gap", or "" (names, rest, bad times)."""
     zones = tuple(zones)
-    out: list[str] = []
+    out: list[tuple[str, str]] = []
     names = [z.name.strip().casefold() for z in zones]
     if any(not n for n in names) or len(set(names)) != len(names):
-        out.append(NAMES)
+        out.append(("", NAMES))
     if sum(1 for z in zones if z.rest) > 1:
-        out.append(ONE_REST)
+        out.append(("", ONE_REST))
     for z in zones:
         if any(_minute(t) is None for spans in (z.every_day, z.weekdays, z.weekends) for s in spans for t in s):
-            out.append(f"{z.name}: a time is written as 23:00.")
+            out.append(("", f"{z.name}: a time is written as 23:00."))
     if out:
         return out
     split = any(z.weekdays or z.weekends for z in zones)
@@ -267,7 +275,7 @@ def check(zones) -> list[str]:
 
     # walk the week as a circle, from a minute where something changes
     first = next((m for m in range(WEEK) if key(m) != key(m - 1)), 0)
-    said: list[str] = []
+    said: list[tuple[str, str]] = []
     m = first
     while m < first + WEEK:
         k = key(m)
@@ -277,9 +285,9 @@ def check(zones) -> list[str]:
         who, kind = k
         when = f"{_clock(m)}–{_clock(n)} on {kind or 'every day'}"
         if len(who) > 1:
-            said.append(f"{_both([zones[i].name for i in who])} cover {when}. {ONE_ZONE}")
+            said.append((OVERLAP, f"{_both([zones[i].name for i in who])} cover {when}. {ONE_ZONE}"))
         elif not who and not rest:
-            said.append(f"Nothing covers {when}. {REST_FILLS}")
+            said.append((GAP, f"Nothing covers {when}. {REST_FILLS}"))
         m = n
     return list(dict.fromkeys(said))
 
@@ -287,7 +295,7 @@ def check(zones) -> list[str]:
 def overlaps(zones) -> list[str]:
     """The words of `check` that say two zones cover one minute (not gaps, names or bad times), so
     the zone editor can flag a time range on its row before anything is saved."""
-    return [w for w in check(zones) if w.endswith(ONE_ZONE) and " cover " in w and not w.startswith("Nothing")]
+    return [w for kind, w in _findings(zones) if kind == OVERLAP]
 
 
 def zone_words(zone: Zone) -> str:

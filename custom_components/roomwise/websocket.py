@@ -651,11 +651,18 @@ async def ws_tariff_save(hass, connection, msg, co) -> None:
     connection.send_result(msg["id"], {"ok": True})
 
 
+MOST_ZONES = MOST_SPANS = 20  # what `tariff/check` reads: more is not a tariff
+
+
 @_command({"type": "tariff/check", vol.Required("zones"): [dict]}, is_async=False)
 def ws_tariff_check(hass, connection, msg, co) -> None:
     """Which zones cover one minute, said as the page says it on save (`{overlaps: [words]}`); saves nothing."""
     try:
+        if len(msg["zones"]) > MOST_ZONES:
+            raise ValueError(f"more than {MOST_ZONES} zones")
         zones = tuple(Zone.from_dict(z) for z in msg["zones"])
+        if any(len(s) > MOST_SPANS for z in zones for s in (z.every_day, z.weekdays, z.weekends)):
+            raise ValueError(f"more than {MOST_SPANS} time ranges")
     except (KeyError, TypeError, ValueError, IndexError) as err:
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"Not zones: {err}")
         return

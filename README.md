@@ -303,7 +303,7 @@ Roomwise also has some built-in blocks, ready-made steps that remember things be
   turned-off-by-hand rule.
 - **Stuck sensor**, **Appliance finished**, **Recovery** and **Countdown**.
 
-**Brightness steps** is a THEN step: a light's next brightness step, up and
+**Dim one step** is a THEN step: a light's next double-click step, up and
 back down.
 
 Roomwise turning a light off never counts as "by hand" for another Roomwise
@@ -418,16 +418,18 @@ The page works at phone width.
 ## What's new in 0.3.1
 
 - **Tariff zone times are picked, not typed.** Each zone's times are a list of
-  ranges with a From and a To time picker (Home Assistant's own time input, so
-  your 24-hour setting applies). "next day" shows when To is earlier than From;
+  ranges with a From and a To time picker (Home Assistant's own time input when
+  the page can load it, so your 24-hour setting applies; if not, your browser's
+  own time picker). "next day" shows when To is earlier than From;
   From and To can't be the same; a range that overlaps another zone is flagged
   on its row. **+ another time range** adds one, ✕ removes one. Zones you
   already have open as they were.
 - **Tariff sync steps aside.** While the Electricity tariff setting is on,
   Tariff sync is not offered in the Library or in New automation. A Tariff
-  sync automation you already have stays, with "Replaced by Electricity tariff
-  — delete it when you like"; Roomwise deletes nothing. With the setting off,
-  everything is as before.
+  sync automation you already have stays; if every select it sets is one of the
+  tariff's meters it says "Replaced by Electricity tariff — delete it when you
+  like", otherwise it just keeps running. Roomwise deletes nothing. With the
+  setting off, everything is as before.
 
 ## What's new in 0.3.0
 

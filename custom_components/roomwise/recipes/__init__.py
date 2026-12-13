@@ -59,6 +59,18 @@ RECIPES: dict[str, RecipeDef] = {}
 FILE_BLOCKS: dict[str, Any] = {}
 
 
+TARIFF_SYNC = "tariff"  # 0.1's Tariff sync recipe: its automations drive the same selects as the Electricity tariff
+
+
+def is_tariff_sync(recipe_id: str | None) -> bool:
+    """The Tariff sync recipe, or a My recipes copy of it (the one test the page's note and the
+    Electricity tariff's switching share)."""
+    if recipe_id is None:
+        return False
+    file = getattr(RECIPES.get(recipe_id), "file", None)
+    return recipe_id == TARIFF_SYNC or (file is not None and file.from_ is not None and file.from_[0] == TARIFF_SYNC)
+
+
 def rows_of(a: Automation, house: HouseSettings, engine=None) -> tuple[Row, ...]:
     """The rows an automation runs: built from its form when linked to a recipe (`engine`: the
     engine settings, for a `house.notify_targets` default)."""

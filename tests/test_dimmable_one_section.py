@@ -15,7 +15,7 @@ LIB = ROOT / "recipes" / "library"
 
 TITLE = 'Dimmable lights <span class="est">— how bright a light comes on, and how a double click dims it</span>'
 AUTOMATION = "Turned on by an automation"
-SWITCH_ON = "Turned on by its wall switch"
+SWITCH_ON = "Toggled on by its wall switch"
 DOUBLE = "Double click on a wall switch"
 PARTS = (AUTOMATION, SWITCH_ON, DOUBLE)
 
@@ -86,8 +86,8 @@ def test_defaults_list_reads_brightness_as_automation_levels():
 def test_recipe_help_strings_use_the_parts():
     ws = yaml.safe_load((LIB / "wall_switch.yaml").read_text())
     assert ws["sections"]["steps"]["title"] == "Dimmable lights"
-    assert "By day it comes on as it was" in ws["inputs"]["start_low"]["help"]
-    assert "Turned on by its wall switch" in ws["inputs"]["start_low"]["help"]
+    assert "Off, or by day: it comes on as it was" in ws["inputs"]["start_low"]["help"]
+    assert "A toggle click" in ws["inputs"]["start_low"]["help"]
     assert ws["inputs"]["steps"]["default"] == "house.steps" and ws["inputs"]["start_low"]["default"] == "house.start_low"
     ml = yaml.safe_load((LIB / "motion_light.yaml").read_text())
     assert "automation" in ml["inputs"]["brightness"]["help"]

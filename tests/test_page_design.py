@@ -243,7 +243,7 @@ COPY_36 = [
     "press one on the wall to find it here",
     'Dimmable lights <span class="est">— where a light starts when this switch turns it on, and what a double click does</span>',
     "use its own for this switch", "Start at the lowest step in the evening",
-    "Start at the lowest step; a double click then goes up. Off: it comes on as it was.", "By day it always comes on as it was.",
+    "A toggle click starts at the lowest step. Off: it comes on as it was.", "By day it comes on as it was.",
     "Start at the lowest step at night",
     "Remembers each light’s step and direction itself — no helpers. Shared by every switch that controls the light, and kept through a restart.",
     "A light turned off here counts as turned off by hand, so a motion light leaves it off until the room is empty.",
@@ -256,7 +256,7 @@ COPY_36 = [
     "Turned off while someone is there, it stays off until nobody is seen for the time below. Roomwise turning a light off never counts.",
     "Empty for", "A sensor that stops talking", "Treat it as nobody there",
     "A sensor that says “someone is here” but sends nothing at all for this long is stuck: its lights go off and it shows under Problems.",
-    "Silent for", "Turned on by an automation", "Turned on by its wall switch", "Double click on a wall switch",
+    "Silent for", "Turned on by an automation", "Toggled on by its wall switch", "Double click on a wall switch",
     "2 to 6 steps. A switch or a light can have its own.",
     "Roomwise remembers each light’s step and direction itself — no helpers needed.",
 ]
@@ -315,7 +315,7 @@ COPY_37 = [
     '"BLOCK · Humidity baseline", "remembers humidity before a rise; done when it’s back near it"',
     '"BLOCK · Clear the air", "a countdown that starts when a light goes off, or something else happens"',
     '"BLOCK · Presence light", "by period, off when nobody is seen, the turned-off-by-hand rule"',
-    '"BLOCK · more", "stuck sensor, button clicks, brightness steps, appliance finished, recovery"',
+    '"BLOCK · more", "stuck sensor, button clicks, double-click steps, appliance finished, recovery"',
     'role="menu" aria-label="Add a step"', 'role="menuitem"', 'aria-label="${label}"', '"Move up", "↑"', '"Move down", "↓"',
     '"Remove", "✕"', '<span class="grip" aria-hidden="true"',
     # 0.2 Task 23: the banner says what a chip offers now ("Staircase · Steps · make it a setting")

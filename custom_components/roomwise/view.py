@@ -392,16 +392,7 @@ CANT_RUN = "can’t run as set up — open its Settings"
 
 
 REPLACED_BY_TARIFF = "Replaced by Electricity tariff — delete it when you like"
-TARIFF_SYNC = "tariff"  # 0.1's Tariff sync recipe (electricity.TARIFF_RECIPE)
-
-
-def is_tariff_sync(recipe_id: str | None) -> bool:
-    """The Tariff sync recipe, or a My recipes copy of it."""
-    if recipe_id is None:
-        return False
-    r = recipes.RECIPES.get(recipe_id)
-    file = getattr(r, "file", None)
-    return recipe_id == TARIFF_SYNC or (file is not None and file.from_ is not None and file.from_[0] == TARIFF_SYNC)
+is_tariff_sync = recipes.is_tariff_sync  # one test, shared with electricity.py
 
 
 def tariff_steps_aside(co) -> bool:
@@ -410,7 +401,11 @@ def tariff_steps_aside(co) -> bool:
 
 
 def _replaced(co, a: Automation) -> str:
-    return REPLACED_BY_TARIFF if a.recipe is not None and is_tariff_sync(a.recipe.id) and tariff_steps_aside(co) else ""
+    """The note on a Tariff sync the tariff replaces: it sets selects, and every one is a meter the tariff sets."""
+    if a.recipe is None or not is_tariff_sync(a.recipe.id) or not tariff_steps_aside(co):
+        return ""
+    selects = set(a.recipe.form.get("selects") or ())
+    return REPLACED_BY_TARIFF if selects and selects <= set(co.config.tariff.meters) else ""
 
 
 def _bare_card(a: Automation) -> dict:

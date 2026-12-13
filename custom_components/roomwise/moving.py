@@ -52,6 +52,7 @@ from .const import DOMAIN
 from .gentle.mover import cover_unique_id
 from .helper_specs import unique_id as helper_unique_id
 from .model import Automation, Replaced
+from .recipes import is_tariff_sync
 from .blocks import appliance, recovery
 from . import takeover
 
@@ -326,10 +327,8 @@ async def _enable(hass: HomeAssistant, coordinator: RoomwiseCoordinator, automat
 def _tariff_free(coordinator: RoomwiseCoordinator, a: Automation) -> None:
     """A Tariff sync (0.1's recipe) that sets meters the Electricity tariff sets stays off while the
     tariff is on: the two would both drive them. The tariff is switched off first, then the sync."""
-    from .electricity import TARIFF_RECIPE  # noqa: PLC0415 - electricity imports this module
-
     t = coordinator.config.tariff
-    if a.recipe is None or a.recipe.id != TARIFF_RECIPE or not t.enabled:
+    if a.recipe is None or not is_tariff_sync(a.recipe.id) or not t.enabled:
         return
     if shared := sorted(set(t.meters) & set(a.recipe.form.get("selects") or ())):
         names = ", ".join(coordinator._name(m) for m in shared)  # noqa: SLF001 - its friendly names
