@@ -156,3 +156,9 @@ def test_the_dimmable_section_is_under_time_of_day_again():
 
 def test_the_add_menu_names_the_step_the_way_the_entry_does():
     assert "button clicks, double-click steps," in JS and "brightness steps, appliance" not in JS
+
+
+def test_a_new_zone_opens_every_day_and_a_stored_split_zone_opens_split():
+    # the empty rows seeded into a new zone must not make it "Weekdays and weekends"
+    opened = _fn("  _zoneOpen(i) {", "  /** The time pickers")
+    assert "split: i >= 0 && !!(" in opened

@@ -3277,7 +3277,7 @@ class RoomwisePage extends HTMLElement {
     const clock = (t) => /^\d{1,2}:\d\d/.test(String(t)) ? String(t).replace(/^(\d):/, "0$1:").slice(0, 5) : "";
     const ranges = (spans) => (spans || []).map((x) => [clock(x[0]), clock(x[1])]);
     this._zed = { i, name: z.name, from: typeof z.price === "string" ? "sensor" : "number", price: typeof z.price === "number" ? g(z.price) : "",
-      sensor: typeof z.price === "string" ? z.price : null, split: !!((z.weekdays || []).length || (z.weekends || []).length),
+      sensor: typeof z.price === "string" ? z.price : null, split: i >= 0 && !!((z.weekdays || []).length || (z.weekends || []).length),
       every_day: ranges(z.every_day), weekdays: ranges(z.weekdays), weekends: ranges(z.weekends), rest: !!z.rest, err: [], overlap: {} };
     // Home Assistant's time input is asked for here; draw again when it is there
     timeInputReady().then((ok) => { if (ok && this._zed) this._render(); });
