@@ -59,11 +59,11 @@ words:
         so: "{Period}, so the stairs and handrail went to {lights|level:@period} % and off {off_after_s|minutes} after."
         light: ["Stairs {lights|level:@period} %", "off {off_after_s|minutes} after"]
     down:
-      did: "Stairs {lights|level:@period} %[, {down_lights|lights_of} {down_lights|level:@period} % for {down_for_s|minutes}]"
+      did: "Stairs {lights|level:@period} %[{down_lights|level:@period|any}, {down_lights|lights_of} {down_lights|level:@period} % for {down_for_s|minutes}]"
       say:
-        so: "It’s {period}, so the stairs and handrail went to {lights|level:@period} %[ and the {down_lights|lights_of} to {down_lights|level:@period} % for {down_for_s|minutes}[, longer while {keep_on_while} sees someone].| and off {off_after_s|minutes} after.]"
-        light: ["[{down_lights|lights_of} {down_lights|level:@period} %|Stairs {lights|level:@period} %]",
-                "[for {down_for_s|minutes}{down_lights|hide}|off {off_after_s|minutes} after]"]
+        so: "It’s {period}, so the stairs and handrail went to {lights|level:@period} %[{down_lights|level:@period|any} and the {down_lights|lights_of} to {down_lights|level:@period} % for {down_for_s|minutes}[, longer while {keep_on_while} sees someone].| and off {off_after_s|minutes} after.]"
+        light: ["[{down_lights|level:@period|any}{down_lights|lights_of} {down_lights|level:@period} %|Stairs {lights|level:@period} %]",
+                "[{down_lights|level:@period|any}for {down_for_s|minutes}|off {off_after_s|minutes} after]"]
     one_end:
       did: "One end only · stairs lit {one_end_s|minutes}"
       say:

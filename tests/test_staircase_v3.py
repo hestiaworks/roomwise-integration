@@ -154,3 +154,18 @@ def test_an_upgraded_link_keeps_the_rest():
     assert {k: v for k, v in UPGRADED.items() if k not in ("lights", "down_lights")} == {
         **{i.key: i.default for i in LIBRARY["staircase"].inputs if i.key not in ("lights", "down_lights")},
         "bottom": BOTTOM, "top": TOP}
+
+
+def test_recipes_2_down_words_say_nothing_for_a_period_the_down_lights_skip():
+    """Day stair lights, down lights only for evening and night: by day nothing is sent for the down
+    light, and the words must not say it came on."""
+    form3 = {**with_day(UPGRADED, {"light.stairs": 20}),
+             "down_lights": {"evening": {"regular": [], "dimmable": ["light.kitchen"], "levels": {"light.kitchen": 60}},
+                             "night": {"regular": [], "dimmable": ["light.kitchen"]}}}
+    assert handle_trip(form3, "day", "down").commands[0].action.targets == ("light.stairs",)
+    said = outcomes_of(LIBRARY["staircase"], form3)["stairs.direction"]["down"]
+    assert said["day"]["did"] == "Stairs 20 %"
+    assert said["day"]["say"]["so"] == "It’s day, so the stairs and handrail went to 20 % and off 10 s after."
+    assert said["day"]["say"]["light"] == ["Stairs 20 %", "off 10 s after"]
+    assert said["evening"]["did"].startswith("Stairs 30 %, ") and "60 %" in said["evening"]["did"]
+    assert "for 3 min" in said["night"]["did"]  # Same as Settings (no level of its own) is still said
