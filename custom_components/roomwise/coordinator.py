@@ -78,6 +78,7 @@ from .recipes.fileformat import FileProblem
 from .recipes.compile import build_rows as compile_rows
 from .activity import Entry, entry_of
 from .blocks import steps
+from .blocks.gates import DISTANCE_EPISODES, limited_distances
 from .blocks.recovery import TRIES as PLUG_TRIES
 from .blocks.recovery import TRY_EVERY as PLUG_EVERY
 from .blocks.base import Command, Ctx, Link, LogLine, Reading
@@ -243,6 +244,7 @@ class RoomwiseCoordinator:
         self._sun: dict[date, Sun] = {}
         self._stopped = False
         self._catching_up = False  # restart catch-up running: no timer is armed
+        self._distance_pairs: dict[str, frozenset[str]] = {}  # distance sensor with a limit → its presence sensors
         # overdue offs waiting for a light that hasn't reported yet: (automation id, key) → (due, late, targets, give up at)
         self._awaiting: dict[tuple[str, str], tuple[datetime, str, frozenset[str], datetime]] = {}
         self._await_watch: Callable[[], None] | None = None
@@ -1688,6 +1690,7 @@ class RoomwiseCoordinator:
             for cover, row_id in moves:
                 gentle_watch.setdefault(cover, set()).add((aid, row_id))
         self._watched_by = watched_by
+        self._distance_pairs = self._distances_of()
         self._pressed_by = {d: frozenset(ids) for d, ids in pressed_by.items()}
         self._pressed_on = {t: frozenset(ids) for t, ids in pressed_on.items()}
         self._hear_topics()
@@ -1703,12 +1706,49 @@ class RoomwiseCoordinator:
         if wanted:
             self._watch_unsub = async_track_state_change_event(self.hass, sorted(wanted), self._changed)
 
+    def _distances_of(self) -> dict[str, frozenset[str]]:
+        """Every distance sensor an enabled automation uses with a limit, and the presence sensors it goes with."""
+        pairs: dict[str, set[str]] = {}
+        for a in self.config.automations.values():
+            if not a.enabled:
+                continue
+            try:
+                for distance, sensors in limited_distances(self.rows_of(a)).items():
+                    pairs.setdefault(distance, set()).update(sensors)
+            except Exception as err:  # noqa: BLE001 - one automation must never stop the others
+                self._broke(a, err)
+        return {d: frozenset(s) for d, s in pairs.items()}
+
+    def _note_distance(self, eid: str, old, new) -> None:
+        """Remembers, per distance sensor with a limit, how many times its presence sensor turned on and
+        whether it ever read a real (non-zero) distance while that sensor was on: a sensor that never
+        does can't let anyone through its limit (`gates.never_distance`)."""
+        seen = self.runtime.distance_seen
+        if eid in self._distance_pairs and (value := _reading(new).number()) is not None and value != 0:
+            mine = seen.setdefault(eid, {"episodes": 0, "read": None})
+            if mine["read"] is None and any((s := self.hass.states.get(p)) is not None and s.state == "on"
+                                            for p in self._distance_pairs[eid]):
+                mine["read"] = dt_util.utcnow().isoformat()
+                self.runtime.save_soon()
+                self._notify()
+        if new.state == "on" and (old is None or old.state != "on"):
+            for distance, sensors in self._distance_pairs.items():
+                if eid in sensors:
+                    mine = seen.setdefault(distance, {"episodes": 0, "read": None})
+                    if mine["read"] is None:
+                        mine["episodes"] += 1
+                        self.runtime.save_soon()
+                        if mine["episodes"] == DISTANCE_EPISODES:
+                            self._notify()
+
     @callback
     def _changed(self, event: Event) -> None:
         eid = event.data["entity_id"]
         old, new = event.data.get("old_state"), event.data.get("new_state")
         if new is None:
             return  # removed
+        if self._distance_pairs:
+            self._note_distance(eid, old, new)
         if old is not None and old.state == new.state:
             # only its attributes changed: a curtain's new position, for the moves driving it
             if old.attributes.get("current_position") != new.attributes.get("current_position"):

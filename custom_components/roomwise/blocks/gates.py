@@ -61,6 +61,54 @@ def in_range(distances: Mapping[str, Reading | None], from_m: float, to_m: float
     return any(lo <= v <= hi for v in _cms(distances)[0])
 
 
+# A distance sensor used with a limit that has read only 0 through this many presence episodes
+# (counted while Roomwise watched) never reports a distance: the limit can't let anyone through.
+DISTANCE_EPISODES = 5
+NEVER_DISTANCE = "Has never reported a distance — the limit can’t let anyone through."
+
+
+def _walk(rows):
+    for r in rows:
+        yield r
+        for sub in r.branches.values():
+            yield from _walk(sub)
+
+
+def limited_distances(rows) -> dict[str, tuple[str, ...]]:
+    """{distance sensor: its presence sensors} for each distance sensor a row's limit depends on: a
+    Motion light's (`distance_sensors` with `max_distance_m`), the Direction's two ends (`a_distance` with
+    `a_max_m`, `b_distance` with `b_max_m`), a state trigger's (`distance` with `within_m`). A limit of
+    0 or none is off: nothing depends on the reading."""
+    out: dict[str, list[str]] = {}
+
+    def add(distance, sensors) -> None:
+        if distance:
+            mine = out.setdefault(str(distance), [])
+            mine += [s for s in sensors if s and s not in mine]
+
+    for r in _walk(rows):
+        s = r.settings or {}
+        if r.kind == "block" and r.block == "presence_light" and s.get("max_distance_m"):
+            for d in s.get("distance_sensors") or ():
+                add(d, s.get("sensors") or ())
+        elif r.kind == "block" and r.block == "direction":
+            for end in ("a", "b"):
+                if s.get(f"{end}_max_m"):
+                    add(s.get(f"{end}_distance"), [s.get(end)])
+        elif r.kind == "when":
+            for trig in r.triggers:
+                if trig.kind == "state" and trig.within_m:
+                    add(trig.distance, [trig.entity] if isinstance(trig.entity, str) else (trig.entity or ()))
+    return {d: tuple(v) for d, v in out.items()}
+
+
+def never_distance(seen: Mapping[str, Mapping], distance: str) -> bool:
+    """`seen` is what Roomwise noted per distance sensor ({"episodes": presence-on count, "read": when it first
+    read non-zero while present, or None}): enough episodes and not one real reading."""
+    s = seen.get(distance) or {}
+    return not s.get("read") and int(s.get("episodes") or 0) >= DISTANCE_EPISODES
+
+
 def stuck(r: Reading, now: datetime, guard_min: int) -> bool:
     """`on` with its last report `guard_min` minutes old or older."""
     return (r.state == "on" and r.reported is not None

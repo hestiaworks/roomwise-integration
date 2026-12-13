@@ -23,6 +23,7 @@ from typing import Any
 
 from . import blocks, periods, problems, recipes, sentence, trips
 from .activity import today_key
+from .blocks.gates import NEVER_DISTANCE, limited_distances, never_distance
 from .blocks.humidity import LOOK_BACK_S, margin_of, samples_of
 from .blocks.pause import hhmm
 from .blocks.presence import _all_lights
@@ -504,7 +505,7 @@ def problem_list(co, now: datetime, ctx=None, autos=None) -> list[problems.Probl
         broken=getattr(co, "broken", None), recipe_files=_recipe_files(co),
         extra=el.problems() if (el := getattr(co, "electricity", None)) is not None else (),
         paused=bool(getattr(engine, "paused", False)), runaways=getattr(co, "runaway", None),
-        block_files=_block_files(co))
+        block_files=_block_files(co), distance_seen=getattr(co.runtime, "distance_seen", None))
 
 
 def _problems(co, now: datetime, ctx, autos) -> list[dict]:
@@ -866,11 +867,13 @@ def _flat(v: Any) -> set[str]:
 
 
 def _also(co, a: Automation, form: Mapping) -> dict[str, str]:
-    """A motion sensor this automation reads that another one also uses: what that one does with it."""
+    """A line under a sensor in Settings: a distance sensor with a limit that has never reported a distance;
+    a motion sensor this automation reads that another one also uses, and what that one does with it."""
+    out: dict[str, str] = {e: NEVER_DISTANCE for e in limited_distances(co.rows_of(a))
+                           if never_distance(getattr(co.runtime, "distance_seen", None) or {}, e)}
     if a.recipe is None or a.recipe.id not in recipes.RECIPES or recipes.RECIPES[a.recipe.id].file is None:
-        return {}
+        return out
     mine = {form.get(i.key) for i in recipes.RECIPES[a.recipe.id].file.inputs if i.kind == "motion sensor"}
-    out: dict[str, str] = {}
     for other in co.config.automations.values():
         if other.id == a.id or other.recipe is None:
             continue

@@ -228,6 +228,9 @@ class RuntimeStore:
         self.last_seen: datetime | None = None
         self.clean_stop = False
         self.gone = GoneHold(timedelta(minutes=EngineSettings().gone_after_min))  # sensors held while gone
+        # per distance sensor used with a limit: {"episodes": presence-on count, "read": iso when it first
+        # read non-zero while its presence sensor was on, or None} (0.3.2)
+        self.distance_seen: dict[str, dict] = {}
 
     async def async_load(self) -> None:
         data = await self._store.async_load()
@@ -240,6 +243,8 @@ class RuntimeStore:
         self.last_seen = _parse(data.get("last_seen"))
         self.clean_stop = bool(data.get("clean_stop", False))
         self.gone = GoneHold.from_dict(data.get("gone") or {}, self.gone.after)
+        self.distance_seen = {k: {"episodes": int(v.get("episodes") or 0), "read": v.get("read")}
+                              for k, v in (data.get("distance_seen") or {}).items() if isinstance(v, dict)}
 
     def _data(self) -> dict[str, Any]:
         return {
@@ -249,6 +254,7 @@ class RuntimeStore:
             "last_seen": self.last_seen.isoformat() if self.last_seen else None,
             "clean_stop": self.clean_stop,
             "gone": self.gone.to_dict(),
+            "distance_seen": deepcopy(self.distance_seen),
         }
 
     def save_soon(self) -> None:

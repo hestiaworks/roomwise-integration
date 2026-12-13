@@ -18,7 +18,7 @@ from typing import Literal
 from . import blocks
 from .activity import old_back_on
 from .blocks.base import Reading
-from .blocks.gates import stuck_at
+from .blocks.gates import NEVER_DISTANCE, limited_distances, never_distance, stuck_at
 from .blocks.presence import _all_lights
 from .blocks.watchdog import duration
 from .engine import RunState
@@ -117,6 +117,13 @@ def _silent(a: Automation, rows, states, now, names, house: HouseSettings) -> li
     return out
 
 
+def _distance(a: Automation, rows, names, seen: Mapping[str, Mapping]) -> list[Problem]:
+    """A distance sensor used with a limit that has never read a distance while its presence sensor was on."""
+    return [Problem(f"distance:{a.id}:{d}", "warning", f"{_name(names, d)} has never reported a distance",
+                    f"{NEVER_DISTANCE} {a.name} counts someone only within its limit.", a.id, None)
+            for d in limited_distances(rows) if never_distance(seen, d)]
+
+
 def _unavailable(a: Automation, rows, states, names) -> list[Problem]:
     out = []
     for target in _targets(rows):
@@ -173,7 +180,8 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
              recipe_files: Mapping[str, tuple[str, list]] | None = None,
              extra: list[Problem] | tuple[Problem, ...] = (), paused: bool = False,
              runaways: Mapping[str, tuple[datetime, str]] | None = None,
-             block_files: Mapping[str, tuple[str, list]] | None = None) -> list[Problem]:
+             block_files: Mapping[str, tuple[str, list]] | None = None,
+             distance_seen: Mapping[str, Mapping] | None = None) -> list[Problem]:
     """What is wrong now, critical first. `rows_of` gives an automation's rows as it runs them;
     `mqtt_ok` is `coordinator.buttons_heard is not False`; `failed` is `coordinator.failed`;
     `cover_ids` is the gentle covers' records in `ConfigStore.taken_ids` (automation id → `{own, old}`; a
@@ -183,7 +191,7 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
     used now (`RecipeBook.broken`); `extra` are the house settings' own (`tariff_problems`); `paused`:
     Settings › Roomwise "Pause all" is on (an info line); `runaways`: `coordinator.runaway`
     (automation id → (when, words): a state machine that stopped a loop); `block_files`: as
-    `recipe_files`, for My blocks (`BlockBook.broken`)."""
+    `recipe_files`, for My blocks (`BlockBook.broken`); `distance_seen`: `RuntimeStore.distance_seen`."""
     house = house or HouseSettings()
     out: list[Problem] = []
     owned: list[tuple[Automation, tuple[Row, ...]]] = []
@@ -194,7 +202,7 @@ def evaluate(automations: list[Automation] | tuple[Automation, ...],
             out.append(_cant_run(a, broken[a.id]))
             continue
         try:
-            found, rows = _of(a, rows_of(a), runs, states, now, names, known, house, cover_ids)
+            found, rows = _of(a, rows_of(a), runs, states, now, names, known, house, cover_ids, distance_seen or {})
         except Exception as err:  # noqa: BLE001 - one automation must never hide the others' problems
             out.append(_cant_run(a, f"{type(err).__name__}: {err}"))
             continue
@@ -315,7 +323,8 @@ def _cant_run(a: Automation, what: str) -> Problem:
                    f"Roomwise skips it so the others keep running ({what}).", a.id, None)
 
 
-def _of(a: Automation, rows, runs, states, now, names, known, house, cover_ids) -> tuple[list[Problem], tuple]:
+def _of(a: Automation, rows, runs, states, now, names, known, house, cover_ids,
+        distance_seen: Mapping[str, Mapping] | None = None) -> tuple[list[Problem], tuple]:
     """One automation's problems."""
     out: list[Problem] = []
     if not a.enabled:
@@ -335,4 +344,5 @@ def _of(a: Automation, rows, runs, states, now, names, known, house, cover_ids) 
     out += _stuck(a, rows, states, now, names, h)
     out += _silent(a, rows, states, now, names, h)
     out += _unavailable(a, rows, states, names)
+    out += _distance(a, rows, names, distance_seen or {})
     return out, rows

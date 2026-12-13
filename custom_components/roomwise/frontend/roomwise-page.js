@@ -2757,7 +2757,7 @@ class RoomwisePage extends HTMLElement {
     return `<section><div class="sl">Sensors <span class="est">— the order they see you in is the direction</span></div><div class="band">
         ${this._entityRow("Bottom of the stairs", "form/bottom", "presence")}
         ${this._entityRow("Top of the stairs", "form/top", "presence", { sub: topSub })}
-        ${this._entityRow("Bottom sensor’s distance", "form/bottom_distance", "distance", { optional: true })}
+        ${this._entityRow("Bottom sensor’s distance", "form/bottom_distance", "distance", { optional: true, sub: esc(ctx.detail?.also?.[f.bottom_distance] || "") })}
         <div class="form">
           ${this._numField("The other sensor within", "form/window_s", "s", { aria: "The other sensor within, seconds", min: 1, step: 5, hint: esc(seen) })}
           ${this._numField("Bottom sensor counts within", "form/max_m", "m", { aria: "Bottom sensor counts within, metres", step: 0.1, int: false, hint: "Farther is someone walking past on the 1st floor. 0 m: any distance." })}
@@ -4367,7 +4367,8 @@ class RoomwisePage extends HTMLElement {
     }
     if (LIST_KINDS[i.kind]) {
       const [, cls, add] = LIST_KINDS[i.kind];
-      return { row: `<div class="row tall"><div class="grow"><div>${label}${nb}</div>${help ? `<div class="sub">${help}</div>` : ""}${this._chips(path, { cls, role: roleOf(i), add })}${ferrHtml(this._fieldErrFor(path))}</div></div>` };
+      const notes = (getAt(this._draft, path) || []).filter((e) => info.also?.[e]).map((e) => `<div class="sub">${esc(this._name(e))}: ${esc(info.also[e])}</div>`).join("");
+      return { row: `<div class="row tall"><div class="grow"><div>${label}${nb}</div>${help ? `<div class="sub">${help}</div>` : ""}${this._chips(path, { cls, role: roleOf(i), add })}${notes}${ferrHtml(this._fieldErrFor(path))}</div></div>` };
     }
     if (i.kind === "on/off") {
       const v = getAt(this._draft, path);

@@ -10624,7 +10624,7 @@ window.RW_FIXTURE = {
        "kind": "watts",
        "default": 5,
        "label": "Finished below · for",
-       "help": "Long enough that a pause mid-wash doesn’t count.",
+       "help": "Long enough that a pause mid-wash doesn’t count (washers pause 6–7 min).",
        "section": "cycle",
        "optional": false,
        "placeholder": null,
@@ -10636,7 +10636,7 @@ window.RW_FIXTURE = {
       {
        "key": "finish_min",
        "kind": "minutes",
-       "default": 3,
+       "default": 10,
        "label": "",
        "help": "",
        "section": "cycle",
@@ -10894,7 +10894,7 @@ window.RW_FIXTURE = {
      "kind": "watts",
      "default": 5,
      "label": "Finished below · for",
-     "help": "Long enough that a pause mid-wash doesn’t count.",
+     "help": "Long enough that a pause mid-wash doesn’t count (washers pause 6–7 min).",
      "section": "cycle",
      "optional": false,
      "placeholder": null,
@@ -10906,7 +10906,7 @@ window.RW_FIXTURE = {
     {
      "key": "finish_min",
      "kind": "minutes",
-     "default": 3,
+     "default": 10,
      "label": "",
      "help": "",
      "section": "cycle",
@@ -11303,7 +11303,7 @@ window.RW_FIXTURE = {
       "start_w": 10,
       "start_min": 2,
       "idle_w": 5,
-      "finish_min": 3,
+      "finish_min": 10,
       "finished_min": 60,
       "lockout_min": 5,
       "monthly": true,
@@ -11361,6 +11361,7 @@ window.RW_FIXTURE = {
       "options": [
        "idle",
        "running",
+       "paused",
        "finished"
       ]
      }
@@ -11394,7 +11395,7 @@ window.RW_FIXTURE = {
     "start_w": 10,
     "start_min": 2,
     "idle_w": 5,
-    "finish_min": 3,
+    "finish_min": 10,
     "finished_min": 60,
     "lockout_min": 5,
     "appliance_name": "Washing machine",
@@ -11459,7 +11460,7 @@ window.RW_FIXTURE = {
     {
      "key": "finish_min",
      "kind": "number",
-     "default": 3,
+     "default": 10,
      "house_key": null
     },
     {
@@ -12176,7 +12177,7 @@ window.RW_FIXTURE = {
     {
      "key": "finish_min",
      "kind": "number",
-     "default": 3,
+     "default": 10,
      "house_key": null
     },
     {
@@ -13214,7 +13215,7 @@ window.RW_FIXTURE = {
     {
      "key": "finish_min",
      "kind": "number",
-     "default": 3,
+     "default": 10,
      "house_key": null
     },
     {
