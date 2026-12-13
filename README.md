@@ -415,6 +415,20 @@ a used helper is never offered for deletion.
 
 The page works at phone width.
 
+## What's new in 0.3.1
+
+- **Tariff zone times are picked, not typed.** Each zone's times are a list of
+  ranges with a From and a To time picker (Home Assistant's own time input, so
+  your 24-hour setting applies). "next day" shows when To is earlier than From;
+  From and To can't be the same; a range that overlaps another zone is flagged
+  on its row. **+ another time range** adds one, ✕ removes one. Zones you
+  already have open as they were.
+- **Tariff sync steps aside.** While the Electricity tariff setting is on,
+  Tariff sync is not offered in the Library or in New automation. A Tariff
+  sync automation you already have stays, with "Replaced by Electricity tariff
+  — delete it when you like"; Roomwise deletes nothing. With the setting off,
+  everything is as before.
+
 ## What's new in 0.3.0
 
 - **Blocks.** Reusable pieces, built from steps or as states, in **My blocks**

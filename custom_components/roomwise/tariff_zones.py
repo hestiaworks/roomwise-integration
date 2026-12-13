@@ -284,6 +284,12 @@ def check(zones) -> list[str]:
     return list(dict.fromkeys(said))
 
 
+def overlaps(zones) -> list[str]:
+    """The words of `check` that say two zones cover one minute (not gaps, names or bad times), so
+    the zone editor can flag a time range on its row before anything is saved."""
+    return [w for w in check(zones) if w.endswith(ONE_ZONE) and " cover " in w and not w.startswith("Nothing")]
+
+
 def zone_words(zone: Zone) -> str:
     """"every day 23:00–07:00", "every day, the rest of the time", "weekdays 08:00–11:00, 20:00–22:00
     · weekends 09:00–12:00"."""

@@ -156,3 +156,13 @@ def test_zones_without_ids_are_given_the_next_ones():
     zones = (Zone("A", 1.0, id="z3"), Zone("B", 2.0), Zone("C", 3.0, rest=True))
     assert [z.id for z in with_ids(zones)] == ["z3", "z4", "z5"]
     assert [z.id for z in with_ids(zones[1:], taken=("z1", "z7"))] == ["z8", "z9"]
+
+
+def test_overlaps_are_the_check_words_for_two_zones_covering_one_minute():
+    from custom_components.roomwise.tariff_zones import Zone, overlaps
+
+    night = Zone("Night", 1, every_day=(("23:00", "07:00"),))
+    peak = Zone("Peak", 2, every_day=(("06:00", "08:00"),))
+    assert overlaps((night, peak)) == ["Night and Peak both cover 06:00–07:00 on every day. Every minute belongs to one zone."]
+    # a gap is not an overlap; the page says it when it is saved
+    assert overlaps((night, Zone("Day", 2, every_day=(("08:00", "20:00"),)))) == []

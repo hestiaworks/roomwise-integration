@@ -632,6 +632,7 @@ window.RW_FIXTURE = {
       ],
       "short": "66 % → off at ≤ 56 % or 01:52",
       "foot": "Last ran 00:52",
+      "replaced": "",
       "spark_aria": "Humidity: 51 % before, up to 79 %, now 66 %"
      },
      {
@@ -674,6 +675,7 @@ window.RW_FIXTURE = {
       "quick": [],
       "short": "Last press 00:50",
       "foot": "Last ran 00:50",
+      "replaced": "",
       "spark_aria": ""
      }
     ]
@@ -738,6 +740,7 @@ window.RW_FIXTURE = {
       ],
       "short": "On · 10 %",
       "foot": "Last ran 01:08",
+      "replaced": "",
       "spark_aria": ""
      }
     ]
@@ -798,6 +801,7 @@ window.RW_FIXTURE = {
       ],
       "short": "Not moving",
       "foot": "Last ran yesterday 07:30",
+      "replaced": "",
       "spark_aria": ""
      }
     ]
@@ -840,7 +844,8 @@ window.RW_FIXTURE = {
       "map": [],
       "quick": [],
       "short": "Off",
-      "foot": "Off · the old automation “Pantry Light” still runs until this is switched on"
+      "foot": "Off · the old automation “Pantry Light” still runs until this is switched on",
+      "replaced": ""
      }
     ]
    },
@@ -916,6 +921,7 @@ window.RW_FIXTURE = {
       ],
       "short": "↓ Going down · until 01:12",
       "foot": "Last ran 01:09 · 2 times today",
+      "replaced": "",
       "spark_aria": ""
      },
      {
@@ -958,6 +964,7 @@ window.RW_FIXTURE = {
       "quick": [],
       "short": "Last press 00:31",
       "foot": "Last ran 00:31 · 1 press today",
+      "replaced": "",
       "spark_aria": ""
      }
     ]
@@ -1018,6 +1025,7 @@ window.RW_FIXTURE = {
       ],
       "short": "Clearing the air · 9 min left",
       "foot": "Last ran 01:04",
+      "replaced": "",
       "spark_aria": ""
      },
      {
@@ -1076,6 +1084,7 @@ window.RW_FIXTURE = {
       ],
       "short": "Last ran 00:55",
       "foot": "Last ran 00:55",
+      "replaced": "",
       "spark_aria": ""
      }
     ]
@@ -1140,6 +1149,7 @@ window.RW_FIXTURE = {
       ],
       "short": "Left off by hand",
       "foot": "Last ran 00:58",
+      "replaced": "",
       "spark_aria": ""
      }
     ]
@@ -1188,6 +1198,7 @@ window.RW_FIXTURE = {
       ],
       "short": "All reporting",
       "foot": "Last ran 00:00",
+      "replaced": "",
       "spark_aria": ""
      },
      {
@@ -1213,11 +1224,53 @@ window.RW_FIXTURE = {
       "quick": [],
       "short": "Running · 38 min",
       "foot": "Last ran yesterday 19:20",
+      "replaced": "",
       "switch_on": {
        "question": "Switch on Washing machine? This turns off the Appliance Cycle entry “Washing machine” and Roomwise takes over sensor.washing_machine_cycle. Same entity id, so its history, dashboards and other automations carry on. The cycle running now is picked up where it is.",
        "foot": "Replaces the Appliance Cycle entry “Washing machine” and the old automation “Washing machine notify”"
       },
       "spark_aria": ""
+     },
+     {
+      "id": "tariff_sync",
+      "name": "Tariff sync",
+      "recipe": "Tariff sync",
+      "recipe_id": "tariff",
+      "on": false,
+      "old": "",
+      "line": [
+       {
+        "text": "binary_sensor.night_tariff on → ",
+        "cls": ""
+       },
+       {
+        "text": "night",
+        "cls": "k"
+       },
+       {
+        "text": ", off → ",
+        "cls": ""
+       },
+       {
+        "text": "day",
+        "cls": "k"
+       },
+       {
+        "text": " · select.washing_machine_monthly",
+        "cls": ""
+       }
+      ],
+      "running": false,
+      "held": false,
+      "live": "",
+      "live_sub": "",
+      "live_cls": "",
+      "spark": "",
+      "map": [],
+      "quick": [],
+      "short": "Off",
+      "foot": "Off",
+      "replaced": "Replaced by Electricity tariff — delete it when you like"
      }
     ]
    }
@@ -1989,6 +2042,7 @@ window.RW_FIXTURE = {
    "cycle": null,
    "pw": [],
    "switch_on": null,
+   "replaced": "",
    "id": "staircase_lights",
    "name": "Staircase lights",
    "room": "Staircase",
@@ -3128,6 +3182,7 @@ window.RW_FIXTURE = {
    "cycle": null,
    "pw": [],
    "switch_on": null,
+   "replaced": "",
    "id": "staircase_down_switch",
    "name": "Staircase Down Switch",
    "room": "Staircase",
@@ -4263,6 +4318,7 @@ window.RW_FIXTURE = {
    "cycle": null,
    "pw": [],
    "switch_on": null,
+   "replaced": "",
    "id": "bath_fan",
    "name": "Bath fan",
    "room": "Bathroom",
@@ -5065,6 +5121,7 @@ window.RW_FIXTURE = {
    "cycle": null,
    "pw": [],
    "switch_on": null,
+   "replaced": "",
    "id": "bathroom_switches",
    "name": "Bathroom switches",
    "room": "Bathroom",
@@ -6129,6 +6186,7 @@ window.RW_FIXTURE = {
    "cycle": null,
    "pw": [],
    "switch_on": null,
+   "replaced": "",
    "id": "toilet_fan",
    "name": "Toilet fan",
    "room": "Toilet",
@@ -6883,6 +6941,7 @@ window.RW_FIXTURE = {
    "cycle": null,
    "pw": [],
    "switch_on": null,
+   "replaced": "",
    "id": "toilet_light",
    "name": "Toilet light",
    "room": "Toilet",
@@ -7512,6 +7571,7 @@ window.RW_FIXTURE = {
    "cycle": null,
    "pw": [],
    "switch_on": null,
+   "replaced": "",
    "id": "hallway_light",
    "name": "Hallway light",
    "room": "Hallway",
@@ -8141,6 +8201,7 @@ window.RW_FIXTURE = {
    "cycle": null,
    "pw": [],
    "switch_on": null,
+   "replaced": "",
    "id": "wardrobe_light",
    "name": "Wardrobe light",
    "room": "Wardrobe",
@@ -8731,6 +8792,7 @@ window.RW_FIXTURE = {
    "cycle": null,
    "pw": [],
    "switch_on": null,
+   "replaced": "",
    "id": "gentle_curtains",
    "name": "Gentle curtains",
    "room": "Living Room",
@@ -9428,6 +9490,7 @@ window.RW_FIXTURE = {
    "cycle": null,
    "pw": [],
    "switch_on": null,
+   "replaced": "",
    "id": "pantry_light",
    "name": "Pantry light",
    "room": "Pantry",
@@ -9991,6 +10054,7 @@ window.RW_FIXTURE = {
    "cycle": null,
    "pw": [],
    "switch_on": null,
+   "replaced": "",
    "id": "silent_battery_sensors",
    "name": "Silent battery sensors",
    "room": "House",
@@ -11033,6 +11097,7 @@ window.RW_FIXTURE = {
     "question": "Switch on Washing machine? This turns off the Appliance Cycle entry “Washing machine” and Roomwise takes over sensor.washing_machine_cycle. Same entity id, so its history, dashboards and other automations carry on. The cycle running now is picked up where it is.",
     "foot": "Replaces the Appliance Cycle entry “Washing machine” and the old automation “Washing machine notify”"
    },
+   "replaced": "",
    "id": "washing_machine",
    "name": "Washing machine",
    "room": "House",
@@ -11493,9 +11558,1589 @@ window.RW_FIXTURE = {
     "night": 10
    },
    "house_from": []
+  },
+  "tariff_sync": {
+   "sections": [
+    {
+     "key": "tariff",
+     "title": "Tariff",
+     "sub": "",
+     "inputs": [
+      {
+       "key": "source",
+       "kind": "sensor",
+       "default": null,
+       "label": "Tariff from",
+       "help": "",
+       "section": "tariff",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": [],
+       "per_light": false
+      },
+      {
+       "key": "selects",
+       "kind": "entities",
+       "default": [],
+       "label": "Selects to set",
+       "help": "",
+       "section": "tariff",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": [],
+       "per_light": false
+      },
+      {
+       "key": "on_option",
+       "kind": "text",
+       "default": "night",
+       "label": "While it’s on",
+       "help": "",
+       "section": "tariff",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": [],
+       "per_light": false
+      },
+      {
+       "key": "off_option",
+       "kind": "text",
+       "default": "day",
+       "label": "While it’s off",
+       "help": "",
+       "section": "tariff",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": [],
+       "per_light": false
+      },
+      {
+       "key": "at_start",
+       "kind": "on/off",
+       "default": true,
+       "label": "Set them when Home Assistant starts",
+       "help": "",
+       "section": "tariff",
+       "optional": false,
+       "placeholder": null,
+       "pair": null,
+       "least": null,
+       "options": [],
+       "per_light": false
+      }
+     ]
+    }
+   ],
+   "inputs": [
+    {
+     "key": "source",
+     "kind": "sensor",
+     "default": null,
+     "label": "Tariff from",
+     "help": "",
+     "section": "tariff",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [],
+     "per_light": false
+    },
+    {
+     "key": "selects",
+     "kind": "entities",
+     "default": [],
+     "label": "Selects to set",
+     "help": "",
+     "section": "tariff",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [],
+     "per_light": false
+    },
+    {
+     "key": "on_option",
+     "kind": "text",
+     "default": "night",
+     "label": "While it’s on",
+     "help": "",
+     "section": "tariff",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [],
+     "per_light": false
+    },
+    {
+     "key": "off_option",
+     "kind": "text",
+     "default": "day",
+     "label": "While it’s off",
+     "help": "",
+     "section": "tariff",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [],
+     "per_light": false
+    },
+    {
+     "key": "at_start",
+     "kind": "on/off",
+     "default": true,
+     "label": "Set them when Home Assistant starts",
+     "help": "",
+     "section": "tariff",
+     "optional": false,
+     "placeholder": null,
+     "pair": null,
+     "least": null,
+     "options": [],
+     "per_light": false
+    }
+   ],
+   "new_inputs": [],
+   "recipe_from": {
+    "id": "tariff",
+    "name": "Tariff sync",
+    "library": true
+   },
+   "chip_inputs": {
+    "tariff.on.when/triggers/0/entity": "source",
+    "tariff.on.if/condition/entity": "source",
+    "tariff.on.set/action/targets": "selects",
+    "tariff.on.set/action/params/option": "on_option",
+    "tariff.off.when/triggers/0/entity": "source",
+    "tariff.off.if/condition/entity": "source",
+    "tariff.off.set/action/targets": "selects",
+    "tariff.off.set/action/params/option": "off_option"
+   },
+   "also": {},
+   "cycle": null,
+   "pw": [],
+   "switch_on": null,
+   "replaced": "Replaced by Electricity tariff — delete it when you like",
+   "id": "tariff_sync",
+   "name": "Tariff sync",
+   "room": "House",
+   "on": false,
+   "area_id": null,
+   "recipe_id": "tariff",
+   "old": "",
+   "overrides": {},
+   "names": {},
+   "does": [
+    {
+     "text": "binary_sensor.night_tariff",
+     "cls": "chip sn"
+    },
+    {
+     "text": "on →",
+     "cls": "w"
+    },
+    {
+     "text": "night",
+     "cls": "chip num"
+    },
+    {
+     "text": "off →",
+     "cls": "w"
+    },
+    {
+     "text": "day",
+     "cls": "chip num"
+    },
+    {
+     "text": "·",
+     "cls": "w"
+    },
+    {
+     "text": "select.washing_machine_monthly",
+     "cls": "chip lt"
+    }
+   ],
+   "hero": "Off",
+   "hero_sub": "",
+   "hero_cls": "",
+   "facts": [],
+   "log": [],
+   "chart": null,
+   "trip": null,
+   "cdown": null,
+   "steps": [
+    {
+     "kw": "WHEN",
+     "kw_cls": "kw when",
+     "parts": [
+      {
+       "text": "binary_sensor.night_tariff",
+       "cls": "chip sn",
+       "edit": {
+        "id": "tariff.on.when",
+        "path": "triggers/0/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
+      },
+      {
+       "text": "turns on",
+       "cls": "w"
+      },
+      {
+       "text": "· or",
+       "cls": "w"
+      },
+      {
+       "text": "Home Assistant starts",
+       "cls": "w"
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "tariff.on.when"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "IF",
+     "kw_cls": "kw if",
+     "parts": [
+      {
+       "text": "only if",
+       "cls": "w"
+      },
+      {
+       "text": "binary_sensor.night_tariff",
+       "cls": "chip sn",
+       "edit": {
+        "id": "tariff.on.if",
+        "path": "condition/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
+      },
+      {
+       "text": "is",
+       "cls": "w"
+      },
+      {
+       "text": "on",
+       "cls": "chip"
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "tariff.on.if"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "THEN",
+     "kw_cls": "kw then",
+     "parts": [
+      {
+       "text": "select.washing_machine_monthly",
+       "cls": "chip",
+       "edit": {
+        "id": "tariff.on.set",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "select"
+       }
+      },
+      {
+       "text": "set to",
+       "cls": "w"
+      },
+      {
+       "text": "night",
+       "cls": "chip"
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "tariff.on.set"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "WHEN",
+     "kw_cls": "kw when",
+     "parts": [
+      {
+       "text": "binary_sensor.night_tariff",
+       "cls": "chip sn",
+       "edit": {
+        "id": "tariff.off.when",
+        "path": "triggers/0/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
+      },
+      {
+       "text": "turns off",
+       "cls": "w"
+      },
+      {
+       "text": "· or",
+       "cls": "w"
+      },
+      {
+       "text": "Home Assistant starts",
+       "cls": "w"
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "tariff.off.when"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "IF",
+     "kw_cls": "kw if",
+     "parts": [
+      {
+       "text": "only if",
+       "cls": "w"
+      },
+      {
+       "text": "binary_sensor.night_tariff",
+       "cls": "chip sn",
+       "edit": {
+        "id": "tariff.off.if",
+        "path": "condition/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
+      },
+      {
+       "text": "is",
+       "cls": "w"
+      },
+      {
+       "text": "off",
+       "cls": "chip"
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "tariff.off.if"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "THEN",
+     "kw_cls": "kw then",
+     "parts": [
+      {
+       "text": "select.washing_machine_monthly",
+       "cls": "chip",
+       "edit": {
+        "id": "tariff.off.set",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "select"
+       }
+      },
+      {
+       "text": "set to",
+       "cls": "w"
+      },
+      {
+       "text": "day",
+       "cls": "chip"
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "tariff.off.set"
+     ],
+     "at": ""
+    }
+   ],
+   "rows": [
+    {
+     "id": "tariff.on.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "state",
+       "entity": "binary_sensor.night_tariff",
+       "to": "on"
+      },
+      {
+       "kind": "ha_start"
+      }
+     ]
+    },
+    {
+     "id": "tariff.on.if",
+     "kind": "if",
+     "condition": {
+      "kind": "state",
+      "entity": "binary_sensor.night_tariff",
+      "is": "on"
+     }
+    },
+    {
+     "id": "tariff.on.set",
+     "kind": "then",
+     "action": {
+      "kind": "select",
+      "targets": [
+       "select.washing_machine_monthly"
+      ],
+      "params": {
+       "option": "night"
+      }
+     }
+    },
+    {
+     "id": "tariff.off.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "state",
+       "entity": "binary_sensor.night_tariff",
+       "to": "off"
+      },
+      {
+       "kind": "ha_start"
+      }
+     ]
+    },
+    {
+     "id": "tariff.off.if",
+     "kind": "if",
+     "condition": {
+      "kind": "state",
+      "entity": "binary_sensor.night_tariff",
+      "is": "off"
+     }
+    },
+    {
+     "id": "tariff.off.set",
+     "kind": "then",
+     "action": {
+      "kind": "select",
+      "targets": [
+       "select.washing_machine_monthly"
+      ],
+      "params": {
+       "option": "day"
+      }
+     }
+    }
+   ],
+   "recipe_note": "Made from the Tariff sync recipe. Change a step and this becomes your own copy; the recipe and other automations made from it don’t change.",
+   "form": {
+    "source": "binary_sensor.night_tariff",
+    "selects": [
+     "select.washing_machine_monthly"
+    ],
+    "on_option": "night",
+    "off_option": "day",
+    "at_start": true
+   },
+   "fields": [
+    {
+     "key": "source",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "selects",
+     "kind": "entities",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "on_option",
+     "kind": "text",
+     "default": "night",
+     "house_key": null
+    },
+    {
+     "key": "off_option",
+     "kind": "text",
+     "default": "day",
+     "house_key": null
+    },
+    {
+     "key": "at_start",
+     "kind": "bool",
+     "default": true,
+     "house_key": null
+    }
+   ],
+   "made_for_ha": [],
+   "house_brightness": {
+    "day": 70,
+    "evening": 30,
+    "night": 10
+   },
+   "house_from": []
   }
  },
  "recipes": [
+  {
+   "id": "appliance",
+   "name": "Appliance finished",
+   "tile": [
+    {
+     "text": "An appliance",
+     "cls": "chip ph"
+    },
+    {
+     "text": "finishes → tell",
+     "cls": "w"
+    },
+    {
+     "text": "someone",
+     "cls": "chip ph"
+    },
+    {
+     "text": "time, energy and cost",
+     "cls": "w"
+    }
+   ],
+   "fields": [
+    {
+     "key": "power",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "energy",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "price",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "cycle_sensor",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "own_cycle",
+     "kind": "bool",
+     "default": true,
+     "house_key": null
+    },
+    {
+     "key": "start_w",
+     "kind": "number",
+     "default": 10,
+     "house_key": null
+    },
+    {
+     "key": "start_min",
+     "kind": "number",
+     "default": 2,
+     "house_key": null
+    },
+    {
+     "key": "idle_w",
+     "kind": "number",
+     "default": 5,
+     "house_key": null
+    },
+    {
+     "key": "finish_min",
+     "kind": "number",
+     "default": 3,
+     "house_key": null
+    },
+    {
+     "key": "finished_min",
+     "kind": "number",
+     "default": 60,
+     "house_key": null
+    },
+    {
+     "key": "lockout_min",
+     "kind": "number",
+     "default": 5,
+     "house_key": null
+    },
+    {
+     "key": "appliance_name",
+     "kind": "text",
+     "default": "",
+     "house_key": null
+    },
+    {
+     "key": "emoji",
+     "kind": "text",
+     "default": "🧺",
+     "house_key": null
+    },
+    {
+     "key": "currency",
+     "kind": "text",
+     "default": "UAH",
+     "house_key": null
+    },
+    {
+     "key": "notify_targets",
+     "kind": "entities",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "notify_start",
+     "kind": "bool",
+     "default": true,
+     "house_key": null
+    },
+    {
+     "key": "notify_finish",
+     "kind": "bool",
+     "default": true,
+     "house_key": null
+    },
+    {
+     "key": "monthly",
+     "kind": "bool",
+     "default": false,
+     "house_key": null
+    }
+   ]
+  },
+  {
+   "id": "fan",
+   "name": "Fan",
+   "tile": [
+    {
+     "text": "By hand, or when",
+     "cls": "w"
+    },
+    {
+     "text": "humidity",
+     "cls": "chip ph"
+    },
+    {
+     "text": "rises",
+     "cls": "w"
+    },
+    {
+     "text": "8 %",
+     "cls": "chip num"
+    },
+    {
+     "text": "within",
+     "cls": "w"
+    },
+    {
+     "text": "10 min",
+     "cls": "chip num"
+    },
+    {
+     "text": "→",
+     "cls": "w"
+    },
+    {
+     "text": "fan",
+     "cls": "chip ph"
+    },
+    {
+     "text": "on · off at",
+     "cls": "w"
+    },
+    {
+     "text": "+5 %",
+     "cls": "chip num"
+    },
+    {
+     "text": "above before, or",
+     "cls": "w"
+    },
+    {
+     "text": "15 min",
+     "cls": "chip num"
+    },
+    {
+     "text": "after",
+     "cls": "w"
+    },
+    {
+     "text": "the light",
+     "cls": "chip ph"
+    },
+    {
+     "text": "goes off",
+     "cls": "w"
+    }
+   ],
+   "fields": [
+    {
+     "key": "fan",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "humidity",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "light",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "by_hand",
+     "kind": "bool",
+     "default": true,
+     "house_key": null
+    },
+    {
+     "key": "auto_rise_by",
+     "kind": "percent",
+     "default": 8,
+     "house_key": null
+    },
+    {
+     "key": "auto_within_s",
+     "kind": "seconds",
+     "default": 600,
+     "house_key": null
+    },
+    {
+     "key": "auto_level",
+     "kind": "percent",
+     "default": 75,
+     "house_key": null
+    },
+    {
+     "key": "margin",
+     "kind": "percent",
+     "default": 5,
+     "house_key": null
+    },
+    {
+     "key": "after_s",
+     "kind": "seconds",
+     "default": 900,
+     "house_key": null
+    },
+    {
+     "key": "max_s",
+     "kind": "seconds",
+     "default": 3600,
+     "house_key": null
+    },
+    {
+     "key": "handover_by",
+     "kind": "percent",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "handover_within_s",
+     "kind": "seconds",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "start_event",
+     "kind": "trigger",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "on_light_back",
+     "kind": "choice",
+     "default": "cancel",
+     "house_key": null
+    }
+   ]
+  },
+  {
+   "id": "gentle_curtains",
+   "name": "Gentle curtains",
+   "tile": [
+    {
+     "text": "curtains",
+     "cls": "chip ph"
+    },
+    {
+     "text": "open over",
+     "cls": "w"
+    },
+    {
+     "text": "20 min",
+     "cls": "chip num"
+    },
+    {
+     "text": "in short moves, slow at first · close over",
+     "cls": "w"
+    },
+    {
+     "text": "10 min",
+     "cls": "chip num"
+    }
+   ],
+   "fields": [
+    {
+     "key": "covers",
+     "kind": "covers",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "open_min",
+     "kind": "number",
+     "default": 20,
+     "house_key": null
+    },
+    {
+     "key": "open_curve",
+     "kind": "curve",
+     "default": "slow_start",
+     "house_key": null
+    },
+    {
+     "key": "close_min",
+     "kind": "number",
+     "default": 10,
+     "house_key": null
+    },
+    {
+     "key": "close_curve",
+     "kind": "curve",
+     "default": "even",
+     "house_key": null
+    },
+    {
+     "key": "every_s",
+     "kind": "number",
+     "default": 150,
+     "house_key": null
+    },
+    {
+     "key": "min_step",
+     "kind": "number",
+     "default": 5,
+     "house_key": null
+    },
+    {
+     "key": "tilt_gentle",
+     "kind": "bool",
+     "default": true,
+     "house_key": null
+    },
+    {
+     "key": "scale",
+     "kind": "choice",
+     "default": "open_is_100",
+     "house_key": null
+    }
+   ]
+  },
+  {
+   "id": "ha_start",
+   "name": "After Home Assistant starts",
+   "tile": [
+    {
+     "text": "Home Assistant starts → wait",
+     "cls": "w"
+    },
+    {
+     "text": "5 min",
+     "cls": "chip num"
+    },
+    {
+     "text": "→",
+     "cls": "w"
+    },
+    {
+     "text": "do something",
+     "cls": "chip ph"
+    }
+   ],
+   "fields": [
+    {
+     "key": "wait_min",
+     "kind": "number",
+     "default": 5,
+     "house_key": null
+    },
+    {
+     "key": "action",
+     "kind": "action",
+     "default": null,
+     "house_key": null
+    }
+   ]
+  },
+  {
+   "id": "motion_light",
+   "name": "Motion light",
+   "tile": [
+    {
+     "text": "While",
+     "cls": "w"
+    },
+    {
+     "text": "a sensor",
+     "cls": "chip ph"
+    },
+    {
+     "text": "sees someone →",
+     "cls": "w"
+    },
+    {
+     "text": "lights",
+     "cls": "chip ph"
+    },
+    {
+     "text": "by time of day · off after nobody for",
+     "cls": "w"
+    },
+    {
+     "text": "60 s",
+     "cls": "chip num"
+    }
+   ],
+   "fields": [
+    {
+     "key": "sensors",
+     "kind": "entities",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "lights",
+     "kind": "period_lights",
+     "default": {
+      "day": {
+       "regular": [],
+       "dimmable": []
+      },
+      "evening": {
+       "regular": [],
+       "dimmable": []
+      },
+      "night": {
+       "regular": [],
+       "dimmable": []
+      }
+     },
+     "house_key": null
+    },
+    {
+     "key": "distance_sensors",
+     "kind": "entities",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "max_distance_m",
+     "kind": "metres",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "ranges",
+     "kind": "ranges",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "pause_lights",
+     "kind": "entities",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "on_after_s",
+     "kind": "seconds",
+     "default": null,
+     "house_key": "on_after_s"
+    },
+    {
+     "key": "off_after_s",
+     "kind": "seconds",
+     "default": null,
+     "house_key": "off_after_s"
+    },
+    {
+     "key": "brightness",
+     "kind": "brightness",
+     "default": null,
+     "house_key": "brightness"
+    }
+   ]
+  },
+  {
+   "id": "recovery",
+   "name": "Power-cycle recovery",
+   "tile": [
+    {
+     "text": "A device",
+     "cls": "chip ph"
+    },
+    {
+     "text": "looks stuck → power-cycle",
+     "cls": "w"
+    },
+    {
+     "text": "its plug",
+     "cls": "chip ph"
+    },
+    {
+     "text": "at most",
+     "cls": "w"
+    },
+    {
+     "text": "3 attempts",
+     "cls": "chip num"
+    }
+   ],
+   "fields": [
+    {
+     "key": "device_name",
+     "kind": "text",
+     "default": "",
+     "house_key": null
+    },
+    {
+     "key": "plug_switch",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "power_sensor",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "voltage_sensor",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "protection_power",
+     "kind": "number",
+     "default": 0,
+     "house_key": null
+    },
+    {
+     "key": "confirm_min",
+     "kind": "number",
+     "default": 5,
+     "house_key": null
+    },
+    {
+     "key": "min_voltage",
+     "kind": "number",
+     "default": 207,
+     "house_key": null
+    },
+    {
+     "key": "max_voltage",
+     "kind": "number",
+     "default": 253,
+     "house_key": null
+    },
+    {
+     "key": "auto_recovery",
+     "kind": "bool",
+     "default": false,
+     "house_key": null
+    },
+    {
+     "key": "off_s",
+     "kind": "number",
+     "default": 15,
+     "house_key": null
+    },
+    {
+     "key": "settle_min",
+     "kind": "number",
+     "default": 3,
+     "house_key": null
+    },
+    {
+     "key": "max_attempts",
+     "kind": "number",
+     "default": 3,
+     "house_key": null
+    },
+    {
+     "key": "reset_after_h",
+     "kind": "number",
+     "default": 24,
+     "house_key": null
+    },
+    {
+     "key": "notify_targets",
+     "kind": "entities",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "notify_recovered",
+     "kind": "bool",
+     "default": false,
+     "house_key": null
+    },
+    {
+     "key": "in_progress_entity",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    }
+   ]
+  },
+  {
+   "id": "staircase",
+   "name": "Staircase",
+   "tile": [
+    {
+     "text": "Evening and night:",
+     "cls": "w"
+    },
+    {
+     "text": "bottom sensor",
+     "cls": "chip ph"
+    },
+    {
+     "text": "or",
+     "cls": "w"
+    },
+    {
+     "text": "top sensor",
+     "cls": "chip ph"
+    },
+    {
+     "text": "→",
+     "cls": "w"
+    },
+    {
+     "text": "stair lights",
+     "cls": "chip ph"
+    },
+    {
+     "text": "on · going down also",
+     "cls": "w"
+    },
+    {
+     "text": "a light below",
+     "cls": "chip ph"
+    },
+    {
+     "text": "for",
+     "cls": "w"
+    },
+    {
+     "text": "3 min",
+     "cls": "chip num"
+    }
+   ],
+   "fields": [
+    {
+     "key": "bottom",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "top",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "bottom_distance",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "max_m",
+     "kind": "metres",
+     "default": 2.6,
+     "house_key": null
+    },
+    {
+     "key": "top_distance",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    },
+    {
+     "key": "top_max_m",
+     "kind": "metres",
+     "default": 1.5,
+     "house_key": null
+    },
+    {
+     "key": "window_s",
+     "kind": "seconds",
+     "default": 30,
+     "house_key": null
+    },
+    {
+     "key": "lights",
+     "kind": "period_lights",
+     "default": {},
+     "house_key": null
+    },
+    {
+     "key": "off_after_s",
+     "kind": "seconds",
+     "default": 10,
+     "house_key": null
+    },
+    {
+     "key": "one_end_s",
+     "kind": "seconds",
+     "default": 20,
+     "house_key": null
+    },
+    {
+     "key": "down_lights",
+     "kind": "period_lights",
+     "default": {},
+     "house_key": null
+    },
+    {
+     "key": "down_for_s",
+     "kind": "seconds",
+     "default": 180,
+     "house_key": null
+    },
+    {
+     "key": "keep_on_while",
+     "kind": "entity",
+     "default": null,
+     "house_key": null
+    }
+   ]
+  },
+  {
+   "id": "wall_switch",
+   "name": "Wall switch",
+   "tile": [
+    {
+     "text": "Each button of",
+     "cls": "w"
+    },
+    {
+     "text": "a switch",
+     "cls": "chip ph"
+    },
+    {
+     "text": "→ toggle, on, off or brightness steps for",
+     "cls": "w"
+    },
+    {
+     "text": "lights",
+     "cls": "chip ph"
+    }
+   ],
+   "fields": [
+    {
+     "key": "devices",
+     "kind": "switches",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "buttons",
+     "kind": "buttons",
+     "default": {},
+     "house_key": null
+    },
+    {
+     "key": "steps",
+     "kind": "steps",
+     "default": null,
+     "house_key": "steps"
+    },
+    {
+     "key": "start_low",
+     "kind": "start_low",
+     "default": null,
+     "house_key": "start_low"
+    },
+    {
+     "key": "lights",
+     "kind": "light_settings",
+     "default": {},
+     "house_key": null
+    }
+   ]
+  },
+  {
+   "id": "watchdog",
+   "name": "Sensor watchdog",
+   "tile": [
+    {
+     "text": "A sensor",
+     "cls": "chip ph"
+    },
+    {
+     "text": "unavailable for",
+     "cls": "w"
+    },
+    {
+     "text": "2 h",
+     "cls": "chip num"
+    },
+    {
+     "text": "→ tell",
+     "cls": "w"
+    },
+    {
+     "text": "someone",
+     "cls": "chip ph"
+    }
+   ],
+   "fields": [
+    {
+     "key": "entities",
+     "kind": "entities",
+     "default": [],
+     "house_key": null
+    },
+    {
+     "key": "when",
+     "kind": "choice",
+     "default": "unavailable",
+     "house_key": null
+    },
+    {
+     "key": "for_min",
+     "kind": "number",
+     "default": 120,
+     "house_key": null
+    },
+    {
+     "key": "title",
+     "kind": "text",
+     "default": "Zigbee sensor stopped reporting",
+     "house_key": null
+    },
+    {
+     "key": "message",
+     "kind": "text",
+     "default": "{name} has been silent since {since}. Press the button on the device.",
+     "house_key": null
+    },
+    {
+     "key": "phone_message",
+     "kind": "text",
+     "default": "Check the disconnected sensors",
+     "house_key": null
+    },
+    {
+     "key": "notify_targets",
+     "kind": "entities",
+     "default": [
+      "persistent"
+     ],
+     "house_key": null
+    },
+    {
+     "key": "sensors_silent",
+     "kind": "bool",
+     "default": false,
+     "house_key": null
+    }
+   ]
+  }
+ ],
+ "book": {
+  "mine": [
+   {
+    "id": "ha_start",
+    "name": "After Home Assistant starts",
+    "sub": "not used yet",
+    "update": false,
+    "used_by": []
+   },
+   {
+    "id": "appliance",
+    "name": "Appliance finished",
+    "sub": "used by 1 automation",
+    "update": false,
+    "used_by": [
+     "Washing machine"
+    ]
+   },
+   {
+    "id": "fan",
+    "name": "Fan",
+    "sub": "used by 2 automations",
+    "update": false,
+    "used_by": [
+     "Bath fan",
+     "Toilet fan"
+    ]
+   },
+   {
+    "id": "gentle_curtains",
+    "name": "Gentle curtains",
+    "sub": "used by 1 automation",
+    "update": false,
+    "used_by": [
+     "Gentle curtains"
+    ]
+   },
+   {
+    "id": "motion_light",
+    "name": "Motion light",
+    "sub": "used by 4 automations",
+    "update": false,
+    "used_by": [
+     "Toilet light",
+     "Hallway light",
+     "Wardrobe light",
+     "Pantry light"
+    ]
+   },
+   {
+    "id": "watchdog",
+    "name": "Sensor watchdog",
+    "sub": "used by 1 automation",
+    "update": false,
+    "used_by": [
+     "Silent battery sensors"
+    ]
+   },
+   {
+    "id": "staircase",
+    "name": "Staircase",
+    "sub": "used by 1 automation",
+    "update": true,
+    "used_by": [
+     "Staircase lights"
+    ]
+   },
+   {
+    "id": "tariff",
+    "name": "Tariff sync",
+    "sub": "used by 1 automation",
+    "update": false,
+    "used_by": [
+     "Tariff sync"
+    ]
+   },
+   {
+    "id": "wall_switch",
+    "name": "Wall switch",
+    "sub": "used by 2 automations",
+    "update": false,
+    "used_by": [
+     "Staircase Down Switch",
+     "Bathroom switches"
+    ]
+   }
+  ],
+  "library": [
+   {
+    "id": "ha_start",
+    "name": "After Home Assistant starts",
+    "sub": "Home Assistant starts → wait 5 min → do something",
+    "added": true,
+    "copy": "ha_start"
+   },
+   {
+    "id": "appliance",
+    "name": "Appliance finished",
+    "sub": "An appliance finishes → tell someone time, energy and cost",
+    "added": true,
+    "copy": null
+   },
+   {
+    "id": "fan",
+    "name": "Fan",
+    "sub": "By hand, or when humidity rises 8 % within 10 min → fan on · off at +5 % above before, or 15 min after the light goes off",
+    "added": true,
+    "copy": null
+   },
+   {
+    "id": "gentle_curtains",
+    "name": "Gentle curtains",
+    "sub": "curtains open over 20 min in short moves, slow at first · close over 10 min",
+    "added": true,
+    "copy": null
+   },
+   {
+    "id": "motion_light",
+    "name": "Motion light",
+    "sub": "While a sensor sees someone → lights by time of day · off after nobody for 60 s",
+    "added": true,
+    "copy": null
+   },
+   {
+    "id": "recovery",
+    "name": "Power-cycle recovery",
+    "sub": "A device looks stuck → power-cycle its plug at most 3 attempts",
+    "added": false,
+    "copy": null
+   },
+   {
+    "id": "watchdog",
+    "name": "Sensor watchdog",
+    "sub": "A sensor unavailable for 2 h → tell someone",
+    "added": true,
+    "copy": null
+   },
+   {
+    "id": "staircase",
+    "name": "Staircase",
+    "sub": "Evening and night: bottom sensor or top sensor → stair lights on · going down also a light below for 3 min",
+    "added": true,
+    "copy": null
+   },
+   {
+    "id": "wall_switch",
+    "name": "Wall switch",
+    "sub": "Each button of a switch → toggle, on, off or brightness steps for lights",
+    "added": true,
+    "copy": null
+   }
+  ]
+ },
+ "recipes_tariff_off": [
   {
    "id": "appliance",
    "name": "Appliance finished",
@@ -12446,7 +14091,7 @@ window.RW_FIXTURE = {
    ]
   }
  ],
- "book": {
+ "book_tariff_off": {
   "mine": [
    {
     "id": "ha_start",
@@ -12511,6 +14156,15 @@ window.RW_FIXTURE = {
     "update": true,
     "used_by": [
      "Staircase lights"
+    ]
+   },
+   {
+    "id": "tariff",
+    "name": "Tariff sync",
+    "sub": "used by 1 automation",
+    "update": false,
+    "used_by": [
+     "Tariff sync"
     ]
    },
    {
@@ -12585,7 +14239,7 @@ window.RW_FIXTURE = {
     "id": "tariff",
     "name": "Tariff sync",
     "sub": "A tariff on → night off → day · selects",
-    "added": false,
+    "added": true,
     "copy": null
    },
    {
@@ -16839,15 +18493,21 @@ window.RW_FIXTURE = {
   const F = window.RW_FIXTURE;
   const data = window.PREVIEW_PROBLEMS === "None" ? { ...F.data, problems: F.no_problems } : F.data;
   window.PREVIEW_CALLS = [];
+  // the Electricity tariff off: Tariff sync is offered again and its automation says nothing
+  const off = !!window.PREVIEW?.tariffOff;
+  if (off) for (const g of data.areas) for (const c of g.cards) c.replaced = "";
   const answers = {
-    "roomwise/automation/get": (m) => ({ ...F.details[m.automation_id], can_import: true }),
+    "roomwise/automation/get": (m) => ({ ...F.details[m.automation_id], ...(off ? { replaced: "" } : {}), can_import: true }),
     "roomwise/automation/quick": () => ({ ok: true }),
     "roomwise/automation/enable": () => ({ ok: true }),
     "roomwise/automation/disable": () => ({ ok: true }),
     "roomwise/automation/save": () => ({ ok: true }),
     "roomwise/automation/delete": () => ({ ok: true, ids: [] }),
     "roomwise/automation/create": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
-    "roomwise/recipes": () => ({ tiles: F.recipes, ...F.book }),
+    "roomwise/recipes": () => (off ? { tiles: F.recipes_tariff_off, ...F.book_tariff_off } : { tiles: F.recipes, ...F.book }),
+    // overlaps: only a range starting at 06:00 meets the Night zone (23:00–07:00), as the server would say
+    "roomwise/tariff/check": (m) => ({ overlaps: m.zones.some((z) => (z.every_day || []).some((r) => r[0] === "06:00"))
+      ? ["Night and " + m.zones[m.zones.length - 1].name + " both cover 06:00–07:00 on every day. Every minute belongs to one zone."] : [] }),
     "roomwise/recipe/add": (m) => ({ id: m.recipe_id }),
     "roomwise/recipe/remove": (m) => {
       const r = F.book.mine.find((x) => x.id === m.recipe_id);

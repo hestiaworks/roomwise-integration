@@ -391,6 +391,28 @@ def preview(a: Automation, names: Mapping[str, str], house: HouseSettings) -> li
 CANT_RUN = "can’t run as set up — open its Settings"
 
 
+REPLACED_BY_TARIFF = "Replaced by Electricity tariff — delete it when you like"
+TARIFF_SYNC = "tariff"  # 0.1's Tariff sync recipe (electricity.TARIFF_RECIPE)
+
+
+def is_tariff_sync(recipe_id: str | None) -> bool:
+    """The Tariff sync recipe, or a My recipes copy of it."""
+    if recipe_id is None:
+        return False
+    r = recipes.RECIPES.get(recipe_id)
+    file = getattr(r, "file", None)
+    return recipe_id == TARIFF_SYNC or (file is not None and file.from_ is not None and file.from_[0] == TARIFF_SYNC)
+
+
+def tariff_steps_aside(co) -> bool:
+    """While the Electricity tariff setting is on, Tariff sync is not offered (what exists stays)."""
+    return bool(getattr(getattr(co.config, "tariff", None), "enabled", False))
+
+
+def _replaced(co, a: Automation) -> str:
+    return REPLACED_BY_TARIFF if a.recipe is not None and is_tariff_sync(a.recipe.id) and tariff_steps_aside(co) else ""
+
+
 def _bare_card(a: Automation) -> dict:
     recipe = recipes.RECIPES[a.recipe.id].name if a.recipe is not None and a.recipe.id in recipes.RECIPES else "Your own steps"
     return {"id": a.id, "name": a.name, "recipe": recipe, "recipe_id": a.recipe.id if a.recipe is not None else None,
@@ -412,7 +434,7 @@ def _card(co, a: Automation, rows, run, ctx, now: datetime, entries=None) -> tup
     old = a.replaces[0].name if a.replaces else ""
     line = _line(a, form, rows, names)
     ran, today_n = _last_ran(co, a, now, ctx.tz, entries)
-    card = {**_bare_card(a), "line": line}
+    card = {**_bare_card(a), "line": line, "replaced": _replaced(co, a)}
     if (words := _switch_on(co, a)) is not None:
         card["switch_on"] = words
     live: dict[str, Any] = {"running": False, "held": False, "state": None, "word": None, "dot": "on", "extra": {}}
@@ -931,7 +953,7 @@ def automation_detail(co, automation_id: str, now: datetime) -> dict:
     return {
         **_recipe_parts(co, a), "also": _also(co, a, form), "cycle": cycle,
         "pw": [{"k": k, "v": v} for k, v in extra.get("pw", ())], "switch_on": _switch_on(co, a),
-        "id": a.id, "name": a.name, "room": co.area_name(a), "on": a.enabled, "area_id": a.area_id,
+        "replaced": _replaced(co, a), "id": a.id, "name": a.name, "room": co.area_name(a), "on": a.enabled, "area_id": a.area_id,
         "recipe_id": a.recipe.id if a.recipe is not None else None, "old": a.replaces[0].name if a.replaces else "",
         "overrides": {k: v.to_dict() if hasattr(v, "to_dict") else v for k, v in a.overrides.items()},
         "names": _form_names(form, names),

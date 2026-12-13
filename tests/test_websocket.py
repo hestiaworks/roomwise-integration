@@ -1131,3 +1131,61 @@ async def test_block_new_and_complete(hass, hass_ws_client, rw_books):
     assert [s["text"] for s in sug["suggestions"]] == ["finished", "idle", "running"]
     nope = await ws_error(hass, hass_ws_client, {"type": "roomwise/block/add", "block_id": "nope"})
     assert nope["code"] == "not_found"
+
+
+# --- 0.3.1: Tariff sync steps aside while the Electricity tariff is on ----------------------------
+
+STEPS_ASIDE = "Replaced by Electricity tariff — delete it when you like"
+
+
+@pytest.fixture
+async def rw_sync(request, hass, hass_storage, freezer):
+    """A Tariff sync automation and a tariff that is on (param True) or off (False)."""
+    from custom_components.roomwise.tariff_zones import Zone
+
+    sync = Automation("tariff_sync", "Tariff sync", enabled=False,
+                      recipe=RecipeLink("tariff", 1, {"source": "binary_sensor.fixture_night", "selects": []}))
+    config_storage(hass_storage, sync)
+    zones = (Zone("Night", 4.32, every_day=(("23:00", "07:00"),), id="z1"), Zone("Day", 7.2, rest=True, id="z2"))
+    hass_storage["roomwise"]["data"]["tariff"] = replace(_zones_tariff(*zones), enabled=request.param, meters=()).to_dict()
+    freezer.move_to(T0)
+    return await start(hass)
+
+
+async def _first_event(ws) -> dict:
+    await ws.send_json_auto_id({"type": "roomwise/subscribe"})
+    await recv(ws)  # the result
+    return (await recv(ws))["event"]
+
+
+@pytest.mark.parametrize("rw_sync", [True], indirect=True)
+async def test_tariff_sync_is_hidden_while_the_tariff_is_on(hass, rw_sync, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = (await ask(ws, {"type": "roomwise/recipes"}))["result"]
+    assert "tariff" not in {x["id"] for x in r["library"]} and "tariff" not in {t["id"] for t in r["tiles"]}
+    assert {"watchdog", "ha_start"} <= {x["id"] for x in r["library"]}
+    # the automation stays, says so on its row and on its screen, and nothing is deleted
+    card = next(c for g in (await _first_event(ws))["areas"] for c in g["cards"] if c["id"] == "tariff_sync")
+    assert card["replaced"] == STEPS_ASIDE
+    detail = (await ask(ws, {"type": "roomwise/automation/get", "automation_id": "tariff_sync"}))["result"]
+    assert detail["replaced"] == STEPS_ASIDE
+    assert "tariff_sync" in rw_sync.config.automations
+
+
+@pytest.mark.parametrize("rw_sync", [False], indirect=True)
+async def test_tariff_sync_is_there_as_before_with_the_tariff_off(hass, rw_sync, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    r = (await ask(ws, {"type": "roomwise/recipes"}))["result"]
+    assert "tariff" in {x["id"] for x in r["library"]} and "tariff" in {t["id"] for t in r["tiles"]}
+    card = next(c for g in (await _first_event(ws))["areas"] for c in g["cards"] if c["id"] == "tariff_sync")
+    assert not card["replaced"]
+    assert not (await ask(ws, {"type": "roomwise/automation/get", "automation_id": "tariff_sync"}))["result"]["replaced"]
+
+
+async def test_tariff_check_gives_overlaps_without_saving(hass, rw_two_zones, hass_ws_client):
+    rt, night, day = rw_two_zones
+    ws = await hass_ws_client(hass)
+    peak = {"name": "Peak", "price": 9, "every_day": [["06:00", "08:00"]], "weekdays": [], "weekends": [], "rest": False}
+    r = await ask(ws, {"type": "roomwise/tariff/check", "zones": [night, peak]})
+    assert r["result"] == {"overlaps": ["Night and Peak both cover 06:00–07:00 on every day. Every minute belongs to one zone."]}
+    assert [z.name for z in rt.config.tariff.zones] == ["Night", "Day"]

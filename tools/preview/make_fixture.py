@@ -157,7 +157,10 @@ def automations():
         "notify_finish": True, "monthly": True}, None,
         replaces=(Replaced("appliance_cycle", "01JAPPLIANCE0000000000000", "Appliance Cycle · Washing machine"),
                   Replaced("automation", "automation.washing_machine_notify", "Washing machine notify")))
-    return [stairs, switch, bath, bath_sw, toilet, toilet_light, hallway, wardrobe, curtains, pantry, watchdog, washer]
+    # 0.3.1: the 0.1 Tariff sync, left over while the Electricity tariff is on ("Replaced by Electricity tariff")
+    sync = replace(made("tariff", "Tariff sync", {"source": "binary_sensor.night_tariff",
+                                                  "selects": ["select.washing_machine_monthly"]}, None), enabled=False)
+    return [stairs, switch, bath, bath_sw, toilet, toilet_light, hallway, wardrobe, curtains, pantry, watchdog, washer, sync]
 
 
 def runs(autos):
@@ -274,7 +277,7 @@ def coordinator(problems: bool):
     autos = automations()
     readings = states(problems)
     config = SimpleNamespace(house=HOUSE, automations={a.id: a for a in autos}, cover_ids={}, taken_ids={},
-                             new_inputs={"staircase_lights": ["top_max_m"]})  # the Staircase recipe gained it
+                             new_inputs={"staircase_lights": ["top_max_m"]}, tariff=TARIFF)  # the Staircase recipe gained it
     starts = {"day": HOUSE.day, "evening": HOUSE.evening, "night": HOUSE.night}
     room = lambda a: AREAS.get(a.area_id or "", "House")  # noqa: E731
 
@@ -321,13 +324,14 @@ def candidates() -> dict:
     return out
 
 
-def recipe_tiles() -> list:
+def recipe_tiles(aside: bool = False) -> list:
+    """`aside`: the Electricity tariff is on, so Tariff sync is not offered."""
     return [{"id": r.id, "name": r.name, "tile": [{"text": p.text, "cls": p.cls} for p in r.tile()],
              "fields": [{"key": f.key, "kind": f.kind, "default": f.default, "house_key": f.house_key} for f in r.fields]}
-            for r in RECIPES.values()]
+            for r in RECIPES.values() if not (aside and r.id == "tariff")]
 
 
-def recipe_book() -> dict:
+def recipe_book(aside: bool = False) -> dict:
     """`roomwise/recipes`' My recipes and Library: every recipe the made-up house uses is in My
     recipes (as at the update to 0.2); the Staircase has a Library update waiting."""
     users: dict[str, list[str]] = {}
@@ -343,7 +347,7 @@ def recipe_book() -> dict:
     # 0.3: `copy` is the My copy no automation uses yet (the spare): its row offers to make one
     library = [{"id": rid, "name": r.name, "sub": " ".join(p.text for p in words.tile(r)), "added": rid in users or rid == spare,
                 "copy": spare if rid == spare else None}
-               for rid, r in LIBRARY.items()]
+               for rid, r in LIBRARY.items() if not (aside and rid == "tariff")]
     by_name = lambda x: x["name"].lower()  # noqa: E731
     return {"mine": sorted(mine, key=by_name), "library": sorted(library, key=by_name)}
 
@@ -567,7 +571,8 @@ def main() -> None:
     details = {aid: automation_detail(co, aid, NOW) for aid in co.config.automations}
     every = entries()
     act = {k: {"days": days(every, NOW, TZ, k == "all"), "foot": foot(every, k == "all")} for k in ("key", "all")}
-    blob = json.dumps({"activity": act, "data": data, "no_problems": quiet["problems"], "details": details, "recipes": recipe_tiles(), "book": recipe_book(),
+    blob = json.dumps({"activity": act, "data": data, "no_problems": quiet["problems"], "details": details, "recipes": recipe_tiles(True), "book": recipe_book(True),
+                       "recipes_tariff_off": recipe_tiles(), "book_tariff_off": recipe_book(),
                        "stairs_update": STAIRS_UPDATE, "import_rows": IMPORT_ROWS, "import_line": IMPORT_LINE,
                        "recipe_get": {rid: recipe_get(rid) for rid in ("staircase", "fan")}, "editor": editor(),
                        "blocks": blocks_book(), "block_get": {b: block_get(b) for b in ("light_for_a_while", "cycle_states")},
@@ -591,15 +596,21 @@ FIXTURE_HASS = """(() => {
   const F = window.RW_FIXTURE;
   const data = window.PREVIEW_PROBLEMS === "None" ? { ...F.data, problems: F.no_problems } : F.data;
   window.PREVIEW_CALLS = [];
+  // the Electricity tariff off: Tariff sync is offered again and its automation says nothing
+  const off = !!window.PREVIEW?.tariffOff;
+  if (off) for (const g of data.areas) for (const c of g.cards) c.replaced = "";
   const answers = {
-    "roomwise/automation/get": (m) => ({ ...F.details[m.automation_id], can_import: true }),
+    "roomwise/automation/get": (m) => ({ ...F.details[m.automation_id], ...(off ? { replaced: "" } : {}), can_import: true }),
     "roomwise/automation/quick": () => ({ ok: true }),
     "roomwise/automation/enable": () => ({ ok: true }),
     "roomwise/automation/disable": () => ({ ok: true }),
     "roomwise/automation/save": () => ({ ok: true }),
     "roomwise/automation/delete": () => ({ ok: true, ids: [] }),
     "roomwise/automation/create": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
-    "roomwise/recipes": () => ({ tiles: F.recipes, ...F.book }),
+    "roomwise/recipes": () => (off ? { tiles: F.recipes_tariff_off, ...F.book_tariff_off } : { tiles: F.recipes, ...F.book }),
+    // overlaps: only a range starting at 06:00 meets the Night zone (23:00–07:00), as the server would say
+    "roomwise/tariff/check": (m) => ({ overlaps: m.zones.some((z) => (z.every_day || []).some((r) => r[0] === "06:00"))
+      ? ["Night and " + m.zones[m.zones.length - 1].name + " both cover 06:00–07:00 on every day. Every minute belongs to one zone."] : [] }),
     "roomwise/recipe/add": (m) => ({ id: m.recipe_id }),
     "roomwise/recipe/remove": (m) => {
       const r = F.book.mine.find((x) => x.id === m.recipe_id);

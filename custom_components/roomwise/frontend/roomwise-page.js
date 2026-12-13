@@ -1361,6 +1361,7 @@ class RoomwisePage extends HTMLElement {
     // the File tab's editor: its suggestions take ↑ ↓ Enter Escape before the editor does
     this._root.addEventListener("keydown", (e) => this._edKey(e), true);
     this._root.addEventListener("value-changed", (e) => {
+      if (e.target?.matches?.("ha-time-input[data-zt]")) this._zoneTime(e.target.dataset.zt, e.detail?.value ?? e.target.value ?? "");
       if (e.target?.matches?.("ha-code-editor[data-redit]")) this._edInput(e.detail?.value ?? e.target.value ?? "");
     });
     this._root.addEventListener("input", (e) => this._input(e));
@@ -1614,6 +1615,7 @@ class RoomwisePage extends HTMLElement {
   _input(e) {
     const el = e.target;
     if (el?.dataset?.eng) { if (e.type === "change") this._engineNum(el.dataset.eng, el.value); return; }
+    if (el?.dataset?.zt && this._zed && el.tagName === "INPUT") { if (e.type === "change") this._zoneTime(el.dataset.zt, el.value); return; }
     if (el?.dataset?.zed && this._zed) { this._zed[el.dataset.zed] = el.value; if (e.type === "change") this._render(); return; }
     if (el?.dataset?.hname !== undefined) { if (e.type === "change") this._renameName(el.dataset.hname, el.value); return; }
     if (el?.dataset?.hid !== undefined) { if (e.type === "change") this._renameId(el.dataset.hid, el.value.trim()); return; }
@@ -1822,6 +1824,7 @@ class RoomwisePage extends HTMLElement {
     }
     this._watchMore();
     this._edMount();
+    this._timeMount();
     this._placePops();
     this._scrollToAnchor();
   }
@@ -1962,7 +1965,7 @@ class RoomwisePage extends HTMLElement {
     // The name opens the automation's Now; the ▾/▴ button opens the row in place.
     const more = open ? `aria-label="Show less of ${esc(c.name)}"` : `aria-label="Show more of ${esc(c.name)}"`;
     let html = `<div class="arow2 v2${!on ? " isoff" : run ? " run" : ""}${open ? " isopen" : ""}">`
-      + `<button type="button" class="amain" data-act="go" data-v="${esc(hashOf({ aid: c.id, part: "Now" }))}"><span class="l1"><b class="nmlink">${esc(c.name)}</b><small>${esc(c.recipe)}</small></span><span class="l2">${line}</span></button>`
+      + `<button type="button" class="amain" data-act="go" data-v="${esc(hashOf({ aid: c.id, part: "Now" }))}"><span class="l1"><b class="nmlink">${esc(c.name)}</b><small>${esc(c.recipe)}</small></span><span class="l2">${line}</span>${c.replaced ? `<span class="l2"><span class="w">${esc(c.replaced)}</span></span>` : ""}</button>`
       + `<span class="ast${run ? " run" : ""}">${esc(c.short)}</span>`
       + `<button class="tog${on ? " on" : ""}" role="switch" aria-checked="${on}" aria-label="${esc(c.name)}" data-act="tog" data-v="${esc(c.id)}"${busy}><span class="track"></span>${on ? "On" : "Off"}</button>`
       + `<button type="button" class="xbtn" aria-expanded="${open}" ${more} data-act="expand" data-v="${esc(c.id)}">${open ? "▴" : "▾"}</button></div>`;
@@ -2079,7 +2082,8 @@ class RoomwisePage extends HTMLElement {
       : `<div class="quiet-line">Nothing in the last 14 days.</div>`;
     const ask = this._s.ask?.id === d.id ? this._confirm({ id: d.id, name: d.name, old: d.old, switch_on: d.switch_on }) : "";
     const foot = d.switch_on ? `<div class="replaces">${esc(d.switch_on.foot)}${d.on ? "" : ` · <button type="button" class="lnk" ${this._on(() => this._set({ ask: { id: d.id, mode: "on" } }))}>Switch on</button>`}</div>` : "";
-    return `<main>${ask}${does}<section><div class="sl">Now</div><div class="band">${now}</div></section>${this._madeBand(d)}<section><div class="sl">Its activity</div><div class="band">${log}</div></section>${foot}</main>`;
+    const aside = d.replaced ? `<div class="replaces">${esc(d.replaced)}</div>` : "";
+    return `<main>${ask}${aside}${does}<section><div class="sl">Now</div><div class="band">${now}</div></section>${this._madeBand(d)}<section><div class="sl">Its activity</div><div class="band">${log}</div></section>${foot}</main>`;
   }
 
   /** The bath fan's last 35 minutes: the humidity, the level from before, where it goes off. */
@@ -2182,7 +2186,7 @@ class RoomwisePage extends HTMLElement {
   /** What a save question was asked about: the draft (Settings, Steps) or the zone being edited. */
   _askSnap(where) {
     if (/^[as]:/.test(where)) return JSON.stringify(this._draft ?? null);
-    if (where === "tariff") return JSON.stringify(this._zed ? { ...this._zed, err: null } : null);
+    if (where === "tariff") return JSON.stringify(this._zed ? { ...this._zed, err: null, overlap: null } : null);
     return "";
   }
 
@@ -2656,6 +2660,7 @@ class RoomwisePage extends HTMLElement {
   _replaces(lines, ctx, { gentle = false } = {}) {
     const d = ctx.detail;
     const out = [...lines];
+    if (d?.replaced) out.push(esc(d.replaced));
     if (d && !gentle) {
       out.push(d.old ? (d.on ? `Replaces the old automation “${esc(d.old)}”, turned off when this was switched on.`
         : `Replaces the old automation “${esc(d.old)}”; it is turned off when this is switched on.`) : "New — no old automation did this.");
@@ -3243,11 +3248,74 @@ class RoomwisePage extends HTMLElement {
   _zoneOpen(i) {
     if (this._zed?.i === i) { this._zed = null; this._render(); return; }
     const z = i >= 0 ? this._hs.tariff.tariff.zones[i] : { name: "", price: null, every_day: [], weekdays: [], weekends: [], rest: false };
-    const words = (spans) => (spans || []).map((x) => `${x[0]}–${x[1]}`).join(", ");
+    // the stored [from, to] spans become rows of two time pickers (a stored "7:00" reads as 07:00)
+    const clock = (t) => /^\d{1,2}:\d\d/.test(String(t)) ? String(t).replace(/^(\d):/, "0$1:").slice(0, 5) : "";
+    const ranges = (spans) => (spans || []).map((x) => [clock(x[0]), clock(x[1])]);
     this._zed = { i, name: z.name, from: typeof z.price === "string" ? "sensor" : "number", price: typeof z.price === "number" ? g(z.price) : "",
       sensor: typeof z.price === "string" ? z.price : null, split: !!((z.weekdays || []).length || (z.weekends || []).length),
-      every_day: words(z.every_day), weekdays: words(z.weekdays), weekends: words(z.weekends), rest: !!z.rest, err: [] };
+      every_day: ranges(z.every_day), weekdays: ranges(z.weekdays), weekends: ranges(z.weekends), rest: !!z.rest, err: [], overlap: {} };
+    // Home Assistant loads its time input when something first needs it; draw again when it is there
+    customElements.whenDefined("ha-time-input").then(() => { if (this._zed) this._render(); });
+    this._zoneOverlaps();
     this._render();
+  }
+
+  /** The time pickers: Home Assistant's `ha-time-input` when it is defined (its 24-hour setting, the iPhone
+   *  wheel), else the browser's own time input. */
+  _timeInput(key, i, k, value, label) {
+    const at = `${key}:${i}:${k}`;
+    if (customElements.get("ha-time-input")) return `<ha-time-input data-zt="${at}" value="${esc(value ? value + ":00" : "")}" aria-label="${esc(label)}"></ha-time-input>`;
+    return `<input class="inp" type="time" data-zt="${at}" value="${esc(value)}" aria-label="${esc(label)}" style="width:128px">`;
+  }
+
+  /** A time picked (`at` "every_day:0:1" = that range's To). */
+  _zoneTime(at, value) {
+    const [key, i, k] = at.split(":");
+    const row = this._zed?.[key]?.[Number(i)];
+    const v = String(value || "").slice(0, 5);
+    if (!row || row[Number(k)] === v) return;
+    row[Number(k)] = v;
+    this._zed.err = [];
+    this._render();
+    this._zoneOverlaps();
+  }
+
+  /** Each range asked alone against the other zones, with the server's words for two zones covering one minute. */
+  async _zoneOverlaps() {
+    const z = this._zed;
+    if (!z || !this._hs?.tariff) return;
+    const others = (this._hs.tariff.tariff.zones || []).filter((_, n) => n !== z.i);
+    const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
+    const name = z.name.trim() && !others.some((o) => o.name.trim().toLowerCase() === z.name.trim().toLowerCase()) ? z.name.trim() : "This zone";
+    const asks = [];
+    for (const key of ["every_day", "weekdays", "weekends"]) {
+      if ((key === "every_day") === z.split) continue;
+      z[key].forEach((r, i) => {
+        if (!r.every((t) => clock.test(t)) || r[0] === r[1]) return;
+        asks.push([`${key}:${i}`, { id: "", name, price: 0, every_day: [], weekdays: [], weekends: [], rest: false, [key]: [r] }]);
+      });
+    }
+    const out = {};
+    const mine = JSON.stringify(z.every_day) + JSON.stringify(z.weekdays) + JSON.stringify(z.weekends) + z.split + z.name;
+    await Promise.all(asks.map(async ([at, zone]) => {
+      const res = await this._ws({ type: "roomwise/tariff/check", zones: [...others, zone] });
+      if (res?.overlaps?.length) out[at] = res.overlaps[0];
+    }));
+    if (this._zed !== z || mine !== JSON.stringify(z.every_day) + JSON.stringify(z.weekdays) + JSON.stringify(z.weekends) + z.split + z.name) return;
+    if (JSON.stringify(out) !== JSON.stringify(z.overlap)) { z.overlap = out; this._render(); }
+  }
+
+  /** One day type's ranges: From and To pickers, "next day" when To is earlier, ✕, and "+ another time range". */
+  _timeRanges(z, key, label) {
+    const rows = z[key].map((r, i) => {
+      const same = r[0] && r[0] === r[1];
+      const words = same ? "From and To can’t be the same time." : z.overlap?.[`${key}:${i}`] || "";
+      const next = r[0] && r[1] && r[1] < r[0] ? `<span class="small">next day</span>` : "";
+      return `<div class="prc" style="flex-wrap:wrap;flex-basis:100%">${this._pairBox("From", this._timeInput(key, i, 0, r[0], `${label} range ${i + 1} from`))}${
+        this._pairBox("To", this._timeInput(key, i, 1, r[1], `${label} range ${i + 1} to`))}${next}<button type="button" class="ib" aria-label="Remove ${esc(label)} range ${i + 1}" ${this._on(() => { z[key].splice(i, 1); z.err = []; this._render(); this._zoneOverlaps(); })}>✕</button>${ferrHtml(words)}</div>`;
+    }).join("");
+    const add = `<button type="button" class="chip add" ${this._on(() => { z[key].push(["", ""]); this._render(); })}>+ another time range</button>`;
+    return this._field(esc(label), `${rows}${add}`);
   }
 
   _zoneEditor(z, cur) {
@@ -3261,8 +3329,7 @@ class RoomwisePage extends HTMLElement {
     const days = this._ddHtml("zed-days", z.split ? "Weekdays and weekends" : "Every day", [
       { label: "Every day", on: !z.split, pick: () => { z.split = false; } },
       { label: "Weekdays and weekends", on: z.split, pick: () => { z.split = true; } }], "Days");
-    const hint = "e.g. 23:00–07:00; several with commas";
-    const times = z.split ? `${text("Weekdays", "weekdays", hint)}${text("Weekends", "weekends")}` : text("Times", "every_day", hint);
+    const times = z.split ? `${this._timeRanges(z, "weekdays", "Weekdays")}${this._timeRanges(z, "weekends", "Weekends")}` : this._timeRanges(z, "every_day", "Times");
     const err = (z.err || []).map((w) => `<div class="errl"><span>${esc(w)}</span></div>`).join("");
     return `<div class="zed" style="border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="form">${text("Name", "name")}${this._field("Price", price)}${this._pickerFor("zed/price")}${this._field("Days", days)}${times}</div>
       ${this._togRow("The rest of the time", "Any minute no other zone covers.", z.rest, () => { z.rest = !z.rest; this._render(); })}${err}${this._askRow("tariff")}
@@ -3271,7 +3338,8 @@ class RoomwisePage extends HTMLElement {
 
   async _zoneSave(remove) {
     const z = this._zed, tf = this._hs.tariff.tariff;
-    const spans = (txt) => String(txt || "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => x.split(/\s*[–-]\s*/).slice(0, 2));
+    // a row left empty is dropped; the stored spans are the same [from, to] pairs as ever
+    const spans = (rows) => (rows || []).filter((r) => r[0] || r[1]).map((r) => [r[0], r[1]]);
     const raw = String(z.price ?? "").trim().replace(",", ".");
     // a zone keeps its id through a rename and a reorder; a new one takes the next (z1, z2…)
     const next = Math.max(0, ...(tf.zones || []).map((x) => Number(/^z(\d+)$/.exec(x.id || "")?.[1] || 0))) + 1;
@@ -3280,11 +3348,12 @@ class RoomwisePage extends HTMLElement {
       every_day: z.split ? [] : spans(z.every_day), weekdays: z.split ? spans(z.weekdays) : [], weekends: z.split ? spans(z.weekends) : [], rest: z.rest };
     if (!remove) {
       // refused here in words, before the server would read a half span or no price
-      const clock = /^([01]?\d|2[0-4]):[0-5]\d$/;
-      const bad = [...zone.every_day, ...zone.weekdays, ...zone.weekends].some((x) => x.length !== 2 || !x.every((t) => clock.test(t)));
       const err = [];
-      if (bad) err.push("Write the hours as 23:00–07:00.");
+      const all = [...zone.every_day, ...zone.weekdays, ...zone.weekends];
+      if (all.some((x) => !x[0] || !x[1])) err.push("Pick both times of each range.");
+      if (all.some((x) => x[0] && x[0] === x[1])) err.push("From and To can’t be the same time.");
       if (zone.price == null || (typeof zone.price === "number" && !Number.isFinite(zone.price))) err.push("Give it a price.");
+      if (Object.keys(z.overlap || {}).length) err.push(...new Set(Object.values(z.overlap)));
       if (err.length) { z.err = err; this._render(); return; }
     }
     const zones = [...tf.zones];
@@ -5172,6 +5241,16 @@ class RoomwisePage extends HTMLElement {
   }
 
   /** After drawing: Home Assistant's editor gets the text once and `hass` each time; a cursor asked for is put. */
+  /** Home Assistant's time inputs take their value and locale as properties, not attributes. */
+  _timeMount() {
+    for (const el of this._root.querySelectorAll("ha-time-input[data-zt]")) {
+      el.hass = this._hass;
+      el.locale = this._hass?.locale;
+      const v = el.getAttribute("value") || "";
+      if (el.value !== v) el.value = v;
+    }
+  }
+
   _edMount() {
     const ed = this._rc?.ed;
     if (!ed?.kind) return;

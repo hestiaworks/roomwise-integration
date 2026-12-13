@@ -61,7 +61,7 @@ def test_the_page_shows_every_save_question():
 
 def test_a_zone_with_half_hours_or_no_price_is_refused_in_words():
     src = PAGE.read_text(encoding="utf-8")
-    assert '"Write the hours as 23:00–07:00."' in src and '"Give it a price."' in src
+    assert '"Pick both times of each range."' in src and '"Give it a price."' in src
 
 
 def test_own_steps_save_shows_the_question():
@@ -152,3 +152,21 @@ def test_zone_editor_sends_the_zone_id_back():
     js = PAGE.read_text()
     save = js[js.index("async _zoneSave(remove)"):js.index("/** The tariff with a change")]
     assert "{ id, name:" in save and "`z${next}`" in save and "tf.zones[z.i].id" in save
+
+
+def test_zone_times_are_pickers_not_text():
+    """0.3.1: a zone's Times are ranges with From and To pickers; the stored spans don't change."""
+    js = PAGE.read_text()
+    editor = js[js.index("  _zoneEditor(z, cur) {"):js.index("  async _zoneSave(remove)")]
+    assert 'data-zed="every_day"' not in editor and "e.g. 23:00–07:00" not in editor
+    for words in ("+ another time range", "From", "To", "next day", "customElements.get(\"ha-time-input\")",
+                  'type="time"', "From and To can’t be the same time."):
+        assert words in js, words
+    save = js[js.index("async _zoneSave(remove)"):js.index("/** The tariff with a change")]
+    assert "every_day: z.split ? [] :" in save   # the stored shape is the same lists of [from, to]
+    assert "Write the hours as 23:00–07:00." not in save and "From and To can’t be the same time." in save
+
+
+def test_tariff_sync_row_and_screen_say_it_is_replaced():
+    js = PAGE.read_text()
+    assert "c.replaced" in js and "d.replaced" in js

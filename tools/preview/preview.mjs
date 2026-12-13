@@ -22,6 +22,7 @@
  * --expanded  an automation's name ("Bath fan"), opened in place on Automations
  * --save      "2 unsaved" | "Saved"     --stair-light "Not picked"     --add-menu (any value)
  * --click     a selector inside the page to click after it settles (repeatable, comma-separated)
+ * --tariff    off: the Electricity tariff is off (Tariff sync is offered, its automation says nothing)
  * --only      desktop | phone
  * Writes <out>-desktop.png and <out>-phone.png and prints, per width, the page's scrollWidth and
  * anything that sticks out past the screen. It proves the page renders and how it looks, not that
@@ -74,7 +75,7 @@ if (screen === "Automations · Relations") state.view = "Relations";
 const expanded = opt("expanded", "");
 const confirm = opt("confirm", "");
 const preview = { screen, problems: opt("problems", "One"), save: opt("save", ""), stairLight: opt("stair-light", ""),
-  addMenu: !!opt("add-menu", "") };
+  addMenu: !!opt("add-menu", ""), tariffOff: opt("tariff", "") === "off" };
 
 // Fonts as data URIs: the page is served from a made-up origin that has no /roomwise/frontend.
 const source = readFileSync(resolve(ROOT, "roomwise-page.js"), "utf8").replace(

@@ -445,7 +445,7 @@ def test_final_minors():
                  '''e.target?.matches?.('[role="button"][data-act]')''',      # M6
                  '"house/silent_min", "min"'):
         assert here in js, here
-    assert 'type="time"' not in js
+    assert js.count('type="time"') == 1 and js.index('type="time"') > js.index("  _timeInput(key, i, k, value, label) {")  # 0.3.1: only the tariff zone's fallback picker
     assert "hint: `Only one end saw someone: off after" not in js   # M8
 
 

@@ -66,7 +66,7 @@ from .recipes.blockfile import BlockFile, complete_block, parse_block
 from .recipes.expand import _given
 from .recipes.fileformat import Input, RecipeFile, complete, dump, form_sections, keep_comments, parse
 from .recipes.kinds import KINDS
-from .tariff_zones import Tariff, with_ids
+from .tariff_zones import Tariff, Zone, overlaps, with_ids
 from .tariff_zones import check as check_zones
 
 ERR_NOT_LOADED = "not_loaded"
@@ -651,6 +651,17 @@ async def ws_tariff_save(hass, connection, msg, co) -> None:
     connection.send_result(msg["id"], {"ok": True})
 
 
+@_command({"type": "tariff/check", vol.Required("zones"): [dict]}, is_async=False)
+def ws_tariff_check(hass, connection, msg, co) -> None:
+    """Which zones cover one minute, said as the page says it on save (`{overlaps: [words]}`); saves nothing."""
+    try:
+        zones = tuple(Zone.from_dict(z) for z in msg["zones"])
+    except (KeyError, TypeError, ValueError, IndexError) as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"Not zones: {err}")
+        return
+    connection.send_result(msg["id"], {"overlaps": overlaps(zones)})
+
+
 @_command({"type": "tariff/enable", vol.Optional("turn_old_off", default=False): bool})
 async def ws_tariff_enable(hass, connection, msg, co) -> None:
     try:
@@ -882,6 +893,7 @@ def ws_recipes(hass, connection, msg, co) -> None:
     automation tiles: My recipes, then the Library's not added yet (choosing one copies it to My
     recipes)."""
     book = co.book
+    aside = view.tariff_steps_aside(co)  # Tariff sync is not offered while the Electricity tariff is on
     updates = book.updates()
     mine = [{"id": rid, "name": r.name, "sub": _used_words(len(_used_by(co, rid))), "update": rid in updates,
              "used_by": _used_by(co, rid)}
@@ -897,9 +909,11 @@ def ws_recipes(hass, connection, msg, co) -> None:
         return max(ids, key=lambda i: (int(i.rsplit("_", 1)[1]) if i.rsplit("_", 1)[-1].isdigit() else 1, i), default=None)
     library = [{"id": rid, "name": r.name, "sub": " ".join(p.text for p in words.tile(r)), "added": rid in added,
                 "copy": newest(copies.get(rid, []))}
-               for rid, r in sorted(recipes.LIBRARY.items(), key=lambda x: x[1].name.lower())]
+               for rid, r in sorted(recipes.LIBRARY.items(), key=lambda x: x[1].name.lower())
+               if not (aside and view.is_tariff_sync(rid))]
     connection.send_result(msg["id"], {"mine": mine, "library": library,
-                                       "tiles": [_tile(r) for r in recipes.RECIPES.values()]})
+                                       "tiles": [_tile(r) for r in recipes.RECIPES.values()
+                                                 if not (aside and view.is_tariff_sync(r.id))]})
 
 
 def _tabs(hass, co, rid: str, r) -> dict:
@@ -1686,7 +1700,7 @@ COMMANDS = (ws_subscribe, ws_get, ws_save, ws_quick, ws_create, ws_enable, ws_di
             ws_delete, ws_house_get, ws_house_save, ws_light_save, ws_recipes, ws_activity, ws_trips, ws_candidates,
             ws_buttons, ws_listen, ws_recipe_get, ws_recipe_dump, ws_recipe_check, ws_recipe_complete, ws_recipe_add, ws_recipe_new, ws_recipe_remove,
             ws_recipe_save, ws_recipe_update, ws_make_setting, ws_helper_rename, ws_helper_remove, ws_made, ws_unused,
-            ws_tariff_get, ws_tariff_save, ws_tariff_enable, ws_tariff_disable, ws_engine_get, ws_engine_save,
+            ws_tariff_get, ws_tariff_save, ws_tariff_check, ws_tariff_enable, ws_tariff_disable, ws_engine_get, ws_engine_save,
             ws_import_list, ws_import_run, ws_blocks, ws_block_get, ws_block_check, ws_block_complete, ws_block_add,
             ws_block_new, ws_block_save, ws_block_remove, ws_block_update)
 
