@@ -1064,12 +1064,13 @@ async def test_blocks_ws_lists_mine_and_library(hass, hass_ws_client, rw_books):
     assert r["mine"] == [] and not any(x["added"] for x in r["library"])
     subs = {x["id"]: x["sub"] for x in r["library"]}
     assert subs == {"cycle_states": "States idle, running and finished · gives started and finished",
-                    "light_for_a_while": "Built from steps · gives done"}
+                    "light_for_a_while": "Pick a light on, off after 1 min"}
     added = await ws_call(hass, hass_ws_client, {"type": "roomwise/block/add", "block_id": "light_for_a_while"})
     assert added == {"id": "light_for_a_while"}
     r = await ws_call(hass, hass_ws_client, {"type": "roomwise/blocks"})
-    assert r["mine"] == [{"id": "light_for_a_while", "name": "Lights for a while", "kind": "steps", "sub": "not used yet",
-                          "used_by": {"recipes": [], "blocks": [], "automations": []}, "update": False}]
+    assert r["mine"] == [{"id": "light_for_a_while", "name": "Lights for a while", "kind": "steps",
+                          "sub": "Pick a light on, off after 1 min · not used yet",
+                          "used_by": {"recipes": [], "blocks": [], "automations": [], "own": []}, "update": False}]
     lib = {x["id"]: x for x in r["library"]}["light_for_a_while"]
     assert lib["added"] is True and lib["copy"] == "light_for_a_while"
 
@@ -1078,7 +1079,7 @@ async def test_blocks_ws_says_who_uses_a_block(hass, hass_ws_client, rw_books_ru
     r = await ws_call(hass, hass_ws_client, {"type": "roomwise/blocks"})
     mine = {x["id"]: x for x in r["mine"]}["cycle_states"]
     assert mine["sub"] == "used by 1 recipe"
-    assert mine["used_by"] == {"recipes": ["Washer cycle"], "blocks": [], "automations": ["Washer"]}
+    assert mine["used_by"] == {"recipes": ["Washer cycle"], "blocks": [], "automations": ["Washer"], "own": []}
     assert {x["id"]: x["copy"] for x in r["library"]}["cycle_states"] is None
 
 
@@ -1102,7 +1103,7 @@ async def test_block_get_gives_its_tabs(hass, hass_ws_client, rw_books_running_w
     assert states["finished"]["after"]["go"] == "idle" and states["running"]["ways"][0]["give"] == "finished"
     assert "go: finished" in lines[states["running"]["ways"][0]["line"] - 1]
     assert [i["key"] for i in r["inputs"]][:2] == ["power", "start_w"] and r["template_steps"] == []
-    assert r["used_by"] == {"recipes": ["Washer cycle"], "blocks": [], "automations": ["Washer"]} and r["update"] is None
+    assert r["used_by"] == {"recipes": ["Washer cycle"], "blocks": [], "automations": ["Washer"], "own": []} and r["update"] is None
     missing = await ws_error(hass, hass_ws_client, {"type": "roomwise/block/get", "block_id": "nope"})
     assert missing["code"] == "not_found"
 

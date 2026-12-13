@@ -234,9 +234,6 @@ async def test_block_copy_edited_in_its_file_changes_behaviour(hass, hass_ws_cli
         assert machine_state(rt) == "idle"
 
 
-@pytest.mark.xfail(strict=True, reason="GAP: a block file's `words: does:` is read, kept and written back, but nothing shows it: "
-                   "the Blocks screen's sub says who uses the block, and no recipe sentence or tab says what the block does. "
-                   "The 0.3 plan's Blocks row was meant to carry it (Task 14, step 3).")
 @pytest.mark.parametrize("bid", sorted(BLOCK_LIBRARY))
 async def test_block_does_words_are_shown(hass, hass_ws_client, hass_admin_user, bid):
     rt, ws = await block_house(hass, hass_ws_client, hass_admin_user, bid)

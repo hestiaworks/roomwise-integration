@@ -193,10 +193,17 @@ class BlockBook(FileBook):
         return sorted(bid for bid, b in files.items() if bid != block_id and block_id in blocks_in(b.steps, files))
 
     def users(self, block_id: str) -> list[str]:
-        """The names of the recipes that use the block, then of the blocks that do."""
+        """The names of the recipes that use the block, then of the blocks that do, then of the
+        automations whose own steps run it."""
         files = self.files()
         return ([recipes.RECIPES[rid].name for rid in self.recipes_using(block_id)]
-                + [files[bid].name for bid in self.blocks_using(block_id)])
+                + [files[bid].name for bid in self.blocks_using(block_id)]
+                + self.own_steps_using(block_id))
+
+    def own_steps_using(self, block_id: str) -> list[str]:
+        """The names of the automations that run the block in their own steps (no recipe)."""
+        return sorted(a.name for a in self.config.automations.values()
+                      if a.recipe is None and block_id in _row_kinds(a.rows))
 
     def automations_using(self, block_id: str) -> list[str]:
         """The ids of the automations that run the block: made from a recipe that uses it, or a

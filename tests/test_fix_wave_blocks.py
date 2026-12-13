@@ -15,6 +15,7 @@ from .test_block_machine import (  # noqa: F401  (fixtures)
     CYCLE_BLOCK, POWER, _in_my_blocks, _seed, _washer, activity_sentences, machine, machine_state, mem, minutes,
     restart_after, rw_machine,
 )
+from .blockbooks import rw_hall_using_lfaw, ws_call  # noqa: F401  (fixture)
 from .blocktest import T0
 from .conftest import fire_time, set_state, start as start_rw
 
@@ -190,3 +191,26 @@ def test_blocks_m4_a_new_version_is_tried_on_own_steps_that_run_the_block():
     assert "“vanished” isn’t one of this block’s outputs" in BlockBook._own_steps_problem(block, (gone,)).text
     nested = Row("o", "block", block="direction", branches={"up": (lacking,)})
     assert BlockBook._own_steps_problem(block, (nested,)) is not None
+
+
+async def test_blocks_row_says_what_it_does_then_who_uses_it(hass, hass_ws_client, rw_hall_using_lfaw):
+    r = await ws_call(hass, hass_ws_client, {"type": "roomwise/blocks"})
+    mine = {x["id"]: x for x in r["mine"]}["light_for_a_while"]
+    assert mine["sub"] == "Pick a light on, off after 1 min · used by 1 recipe"
+
+
+async def test_page_1_a_block_run_only_by_own_steps_cannot_be_removed(hass, hass_ws_client, rw_hall_using_lfaw):
+    from custom_components.roomwise.block_book import BlockInUse
+    from custom_components.roomwise.model import Automation, Row
+
+    co = rw_hall_using_lfaw.co
+    own = Automation("own", "Porch own steps", enabled=False, rows=(Row("o.lit", "block", block="light_for_a_while"),))
+    co.config.automations["own"] = own
+    assert co.block_book.users("light_for_a_while") == ["Hall light", "Porch own steps"]
+    r = await ws_call(hass, hass_ws_client, {"type": "roomwise/blocks"})
+    mine = {x["id"]: x for x in r["mine"]}["light_for_a_while"]
+    assert mine["used_by"]["own"] == ["Porch own steps"]
+    ask = await ws_call(hass, hass_ws_client, {"type": "roomwise/block/remove", "block_id": "light_for_a_while", "confirm": False})
+    assert "Porch own steps" in ask["refusal"]
+    with pytest.raises(BlockInUse):
+        await co.block_book.async_remove("light_for_a_while")

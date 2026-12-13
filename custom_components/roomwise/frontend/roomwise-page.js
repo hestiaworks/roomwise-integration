@@ -3637,8 +3637,8 @@ class RoomwisePage extends HTMLElement {
       const open = bc.upd === r.id;
       const upd = r.update ? `<button type="button" class="upd" aria-expanded="${open}" ${this._on(() => this._openBlockUpdate(open ? null : r.id))}>Update available</button>` : "";
       // never removed while a recipe or block uses it: the button is off and the row says who
-      const users = [...(r.used_by?.recipes || []), ...(r.used_by?.blocks || [])];
-      const sub = users.length ? `Used by ${andList(users)}` : r.sub;
+      const users = [...(r.used_by?.recipes || []), ...(r.used_by?.blocks || []), ...(r.used_by?.own || [])];
+      const sub = r.sub;  // what it does · used by N recipes
       const asked = bc.rm && bc.rm.id === r.id;
       const remove = `<button type="button" class="btn sm quiet"${users.length ? ` disabled title="${esc(`Used by ${andList(users)} — change those first.`)}"` : ` aria-expanded="${!!asked}" ${this._on(() => this._askRemoveBlock(r.id))}`}>Remove</button>`;
       return `<div class="lib"><b>${esc(r.name)}</b><div class="say ro">${tag(r.kind)}<span class="w">${esc(sub)}</span></div><div class="acts">${upd}<button type="button" class="btn sm" data-act="go" data-v="#b/${esc(encodeURIComponent(r.id))}/settings">Edit</button>${remove}</div></div>${open ? this._updatePanel(r, bc, (id, yes) => this._takeBlockUpdate(id, yes)) : ""}${asked ? this._removeRow(r, bc, (id) => this._removeBlock(id)) : ""}`;
@@ -4555,7 +4555,7 @@ class RoomwisePage extends HTMLElement {
   _blockSettings() {
     const rc = this._rc;
     const m = rc.model;
-    const users = [...(rc.used_by.recipes || []), ...(rc.used_by.blocks || [])];
+    const users = [...(rc.used_by.recipes || []), ...(rc.used_by.blocks || []), ...(rc.used_by.own || [])];
     const from = /^from:/m.test(rc.text) ? `Your <b>${esc(m.name)}</b> block, added from the Library` : `Your <b>${esc(m.name)}</b> block`;
     const sub = !users.length ? "Not used by any recipe yet."
       : /^from:/m.test(rc.text) ? `Used by ${esc(users.join(", "))}. When the Library’s ${esc(m.name)} improves, you’ll see what changed and decide whether to take it.`

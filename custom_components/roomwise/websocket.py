@@ -1179,12 +1179,24 @@ def _block_used_by(co, bid: str) -> dict[str, list[str]]:
     files = book.files()
     return {"recipes": [recipes.RECIPES[rid].name for rid in book.recipes_using(bid)],
             "blocks": [files[b].name for b in book.blocks_using(bid)],
-            "automations": [co.config.automations[aid].name for aid in book.automations_using(bid)]}
+            "automations": [co.config.automations[aid].name for aid in book.automations_using(bid)],
+            "own": book.own_steps_using(bid)}
 
 
 def _block_used_words(used: Mapping[str, list[str]]) -> str:
     n = len(used["recipes"]) + len(used["blocks"])
     return "not used yet" if not n else f"used by {n} recipe{'s' if n != 1 else ''}"
+
+
+def _block_does_words(b: BlockFile) -> str:
+    """What the block does, as its own `words: does:` says it ("" when it has none or it can't be said)."""
+    if not (b.words or {}).get("does"):
+        return ""
+    try:
+        as_recipe = RecipeFile(b.id, b.name, b.version, b.inputs, b.sections, (), words=b.words)
+        return words._Render(as_recipe, {}, {}, "text", tile=True).text(words._parse(b.words["does"].replace("*", ""))).strip()
+    except Exception:  # noqa: BLE001 - words that can't be said never stop the list
+        return ""
 
 
 def _block_kind_words(b: BlockFile) -> str:
@@ -1290,7 +1302,9 @@ def ws_blocks(hass, connection, msg, co) -> None:
     book = co.block_book
     updates = book.updates()
     used = {bid: _block_used_by(co, bid) for bid in book.mine}
-    mine = [{"id": bid, "name": b.name, "kind": b.kind, "sub": _block_used_words(used[bid]), "used_by": used[bid],
+    mine = [{"id": bid, "name": b.name, "kind": b.kind,
+             "sub": " · ".join(x for x in (_block_does_words(b), _block_used_words(used[bid])) if x),
+             "used_by": used[bid],
              "update": bid in updates}
             for bid, b in sorted(book.mine.items(), key=lambda x: x[1].name.lower())]
     added = {b.from_[0] for b in book.mine.values() if b.from_ is not None} | set(book.mine)
@@ -1301,7 +1315,8 @@ def ws_blocks(hass, connection, msg, co) -> None:
 
     def newest(ids: list[str]) -> str | None:
         return max(ids, key=lambda i: (int(i.rsplit("_", 1)[1]) if i.rsplit("_", 1)[-1].isdigit() else 1, i), default=None)
-    library = [{"id": bid, "name": b.name, "kind": b.kind, "sub": _block_kind_words(b), "added": bid in added,
+    library = [{"id": bid, "name": b.name, "kind": b.kind, "sub": _block_does_words(b) or _block_kind_words(b),
+                "added": bid in added,
                 "copy": newest(copies.get(bid, []))}
                for bid, b in sorted(recipes.BLOCK_LIBRARY.items(), key=lambda x: x[1].name.lower())]
     connection.send_result(msg["id"], {"mine": mine, "library": library})
