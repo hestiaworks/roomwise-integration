@@ -8,8 +8,10 @@ whether an IF row holds (`check`).
 - `state`: `to` / `from` (a value or a list); `for_s` — the new state has to hold that long
   (a later change cancels it; the engine names the wait `for_<i>`, i = the trigger's place);
   `within_m` with `distance` — it counts only while that distance sensor reads within the limit
-  (`gates.within`: 0 or None is any distance, a sensor with no value counts); a reading that comes
-  within the limit while the sensor is already in its `to` state fires it too (`comes_near`).
+  (`gates.within`: 0 or None is any distance, a sensor with no value counts, a reading of 0 is
+  nobody seen, not within); a reading that comes
+  within the limit while the sensor is already in its `to` state fires it too (`comes_near`, also
+  from 0: a sensor that turns on while its distance still reads 0 fires at its first near reading).
 - `time`: `at` is local "HH:MM" (or "HH:MM:SS"). The input carries the moment the clock
   reached (`data["at"]`). In the autumn's repeated hour it fires once, at the first
   occurrence; a time the spring change leaves out doesn't come that day (as Home Assistant).
@@ -64,7 +66,8 @@ def _at(t: Trigger, moment: Any, tz: tzinfo) -> bool:
 
 
 def near(trigger: Trigger, ctx: Ctx) -> bool:
-    """A state trigger's distance limit: within it, or no limit, or no reading to say otherwise."""
+    """A state trigger's distance limit: within it, or no limit, or no reading to say otherwise
+    (a reading of 0 is nobody seen: not within)."""
     if not trigger.within_m or not trigger.distance:
         return True
     return within({trigger.distance: ctx.states.get(trigger.distance)}, trigger.within_m) is not False
@@ -73,7 +76,8 @@ def near(trigger: Trigger, ctx: Ctx) -> bool:
 def comes_near(distance: str | None, max_m: float | None, sensor: str | None, wanted: Any, inp, ctx: Ctx) -> bool:
     """A reading of the distance sensor that comes within the limit while the sensor already shows
     `wanted` (an mmWave sensor that stays on while someone walks closer): that is someone arriving,
-    as much as the sensor turning on would be. Farther to nearer only: a second near reading is not."""
+    as much as the sensor turning on would be. Farther (or 0, nobody) to nearer only: a second near
+    reading is not."""
     if inp.kind not in ("state", "trigger") or not max_m or not distance or not sensor or inp.entity != distance or inp.new is None:
         return False
     if within({distance: inp.old}, max_m) is not False or within({distance: inp.new}, max_m) is not True:

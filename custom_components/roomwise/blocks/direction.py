@@ -3,11 +3,14 @@
 `a` is the bottom sensor, `b` the top: `a` then `b` within `window_s` is "up", `b`
 then `a` is "down"; a first sensor with no second within the window is "one_end".
 Only an `off -> on` counts as someone there. The bottom's distance filter
-(`a_distance`, `a_max_m`; None or 0 = off, a sensor without a value counts) keeps
+(`a_distance`, `a_max_m`; None or 0 = off, a sensor without a value counts, a reading of 0 is
+"nobody seen": not within) keeps
 walk-pasts at the bottom from starting a passage; a bottom reading that completes
 top-then-bottom is never filtered. The top's (`b_distance`, `b_max_m`, the same rules)
 decides whether the top counts at all: a far top reading neither starts nor ends a
-passage, going up too (someone walking past upstairs). The same sensor firing again
+passage, going up too (someone walking past upstairs). A sensor that turns on while its distance
+(with a limit) still reads 0 has not arrived yet: its first reading within the limit is the arrival
+(`basic.comes_near`), and a trip's `m` is that reading. The same sensor firing again
 before the window ends restarts it.
 
 Every passage, one-end and ignored reading becomes a trip `{at, dir, s, m, ignored,
@@ -42,7 +45,7 @@ from typing import Any
 from . import register
 from .base import Ctx, Input, Link, LogLine, Outcome, Result, Timer
 from .basic import comes_near
-from .gates import to_cm, within
+from .gates import nobody, to_cm, within
 from .pause import hhmm, name_of
 
 WINDOW = "window"
@@ -62,7 +65,7 @@ def _distance(settings: Mapping, end: str, ctx: Ctx) -> tuple[float | None, bool
     sensor = settings.get(f"{end}_distance")
     r = ctx.states.get(sensor) if sensor else None
     v = r.number() if r is not None else None
-    m = round(to_cm(v, r.attrs.get("unit_of_measurement")) / 100, 2) if v is not None else None
+    m = round(to_cm(v, r.attrs.get("unit_of_measurement")) / 100, 2) if v else None  # 0: nobody seen
     counts = within({sensor: r} if sensor else {}, settings.get(f"{end}_max_m")) is not False
     return m, counts
 
@@ -129,11 +132,19 @@ class Direction:
         coming within the limit while the sensor stays on (`basic.comes_near`); None: neither."""
         for end in ("a", "b"):
             if inp.entity == settings.get(end) and inp.entity is not None and self._arrived(inp):
+                if self._unseen(settings, end, ctx):
+                    continue    # its distance still reads 0: the first near reading is the arrival
                 return end
         for end in ("a", "b"):
             if comes_near(settings.get(f"{end}_distance"), settings.get(f"{end}_max_m"), settings.get(end), "on", inp, ctx):
                 return end
         return None
+
+    @staticmethod
+    def _unseen(settings: Mapping, end: str, ctx: Ctx) -> bool:
+        """This end has a distance limit and its distance sensor reads 0: nobody seen yet."""
+        sensor = settings.get(f"{end}_distance")
+        return bool(sensor and settings.get(f"{end}_max_m") and nobody(ctx.states.get(sensor)))
 
     def admits(self, settings: Mapping, memory: Mapping, inp: Input, ctx: Ctx) -> bool:
         """False for a bottom reading farther than the limit that would start a passage, and for

@@ -1228,6 +1228,7 @@ const BESPOKE_KEYS = {
   motion_light: ["sensors", "lights", "distance_sensors", "max_distance_m", "ranges", "pause_lights", "on_after_s", "off_after_s", "brightness"],
 };
 // A setting's kind → the picker's role (an entity), or the chips' role, class and add button (a list).
+const LENGTH_UNITS = ["mm", "cm", "m", "km", "in", "ft", "yd", "mi"];
 const ENTITY_KINDS = { "motion sensor": "presence", sensor: "sensor", light: "light", fan: "fan", switch: "plug", plug: "plug", entity: "sensor" };
 const LIST_KINDS = { lights: ["light", "lt", "+ light"], sensors: ["sensor", "sn", "+ sensor"], entities: ["sensor", "", "+ add"],
   "notify targets": ["notify", "", "+ who"], meters: ["select", "", "+ meter"] };
@@ -4354,7 +4355,10 @@ class RoomwisePage extends HTMLElement {
       const bits = [];
       const st = v ? this._hass?.states?.[v] : null;
       if (st && i.kind === "sensor" && st.state !== "" && Number.isFinite(Number(st.state))) {
-        bits.push(`now ${Number(st.state).toLocaleString("en-US")}${st.attributes?.unit_of_measurement ? ` ${st.attributes.unit_of_measurement}` : ""}`);
+        const unit = st.attributes?.unit_of_measurement;
+        // a distance sensor reading 0 sees no one (an mmWave sensor sets it when presence goes off)
+        bits.push(Number(st.state) === 0 && LENGTH_UNITS.includes(unit) ? "now nobody"
+          : `now ${Number(st.state).toLocaleString("en-US")}${unit ? ` ${unit}` : ""}`);
       }
       if (v && info.also?.[v]) bits.push(info.also[v]);
       if (i.help) bits.push(lowerFirst(i.help).replace(/\.$/, ""));

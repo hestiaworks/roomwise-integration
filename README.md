@@ -415,6 +415,17 @@ a used helper is never offered for deletion.
 
 The page works at phone width.
 
+## What's new in 0.3.2
+
+- **A distance limit works with mmWave sensors that report 0 when nobody is
+  there.** A distance of 0 now means nobody is seen, not "0 m away". When
+  presence turns on while the distance still reads 0, nothing happens yet; the
+  first reading that comes within your limit while presence is on counts as
+  someone arriving. This applies to the Staircase (bottom and top sensors),
+  Motion light's "Counts within" and its distance ranges. A distance sensor
+  that is unavailable still never blocks presence. In Settings a sensor
+  reading 0 shows "now nobody".
+
 ## What's new in 0.3.1
 
 - **Tariff zone times are picked, not typed.** Each zone's times are a list of

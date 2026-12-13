@@ -12,7 +12,7 @@ as arriving while a sensor is on, the distance counts, and nothing is lit or pau
 Sensor gates (see `gates.py`): a sensor `on` with no report for the house's
 `guard_min` counts as nobody (timer `guard`, logged once per episode); with
 `max_distance_m` set, presence counts only while a distance sensor reads within it
-(no value counts); each of `ranges` `{name, from_m, to_m, lights: {period: {regular,
+(no value counts; a reading of 0 is nobody seen, not within, and a range ignores it); each of `ranges` `{name, from_m, to_m, lights: {period: {regular,
 dimmable}}}` whose distance holds a reading adds its period's lights when lighting.
 
 Settings: `{sensors, lights: {period: {regular, dimmable}}, ranges, distance_sensors,
