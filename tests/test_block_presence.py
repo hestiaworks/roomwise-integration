@@ -110,15 +110,20 @@ def test_roomwise_off_never_pauses():
     assert memory(r)["motion.presence"]["paused"] is None
 
 
-def test_unavailable_counts_as_nobody_and_never_lights():
+def test_unavailable_is_never_nobody_and_never_lights_by_itself():
+    """0.3.2 (F6): a lit light keeps its state while the sensor is out, and no clear timer starts."""
     r = run(PRESENCE, [sensor_on(T0), sensor_unavailable(T0 + s(5)), timer("clear", T0 + s(65))])
-    assert cmds(r)[-1][0] == "light_off"
-    assert cmds(run(PRESENCE, [sensor_unavailable(T0), sensor_on(T0 + s(2))])) == []
+    assert [c[0] for c in cmds(r)] == ["light_on"] and "clear" not in timers(r)
+    assert cmds(run(PRESENCE, [sensor_unavailable(T0)])) == []
 
 
-def test_flap_off_unavailable_on_does_not_light():
-    r = run(PRESENCE, [sensor_off(T0), sensor_unavailable(T0 + s(10)), sensor_on(T0 + s(20))])   # within off_after_s
-    assert cmds(r) == []
+def test_unavailable_then_on_counts_as_arriving():
+    assert cmds(run(PRESENCE, [sensor_unavailable(T0), sensor_on(T0 + s(2))])) == [("light_on", ("light.hallway_led",), 10)]
+
+
+def test_flap_off_unavailable_on_lights():
+    r = run(PRESENCE, [sensor_off(T0), sensor_unavailable(T0 + s(10)), sensor_on(T0 + s(20))])
+    assert cmds(r) == [("light_on", ("light.hallway_led",), 10)]
 
 
 def test_restart_keeps_pause():

@@ -4,10 +4,13 @@ Parity with the motion-light blueprint: on once a sensor has been `on` for
 `on_after_s` (the period read at that moment; regular lights `turn_on`, dimmable
 ones `light_on` at the period's brightness); off once every sensor has been clear
 for `off_after_s`, and only the lights it turned on; a light of `pause_lights`
-turned off by hand while someone is seen pauses it (see `pause.py`). Only an
-`off -> on` counts as someone arriving: `unavailable`/`unknown -> on` never does.
+turned off by hand while someone is seen pauses it (see `pause.py`). An `off -> on` counts as
+someone arriving, and so does `unavailable`/`unknown -> on` (the sensor says someone is there now).
+A sensor that reads `unavailable` or `unknown` is not "nobody": while no sensor shows anyone and one
+is out, a lit light keeps its state and no timer is started or stopped by it (0.3.2, a restart).
 A trigger from a distance sensor (the blueprint's `distance` trigger) also counts
-as arriving while a sensor is on, the distance counts, and nothing is lit or paused.
+as arriving while a sensor is on, the distance counts, and nothing is lit or paused; it never
+restarts or extends the "turn on after" timer (only the presence sensor's own state does).
 
 Sensor gates (see `gates.py`): a sensor `on` with no report for the house's
 `guard_min` counts as nobody (timer `guard`, logged once per episode); with
@@ -17,7 +20,7 @@ dimmable}}}` whose distance holds a reading adds its period's lights when lighti
 
 Settings: `{sensors, lights: {period: {regular, dimmable}}, ranges, distance_sensors,
 max_distance_m, pause_lights, on_after_s?, off_after_s?, brightness?}`. Memory: `{lit,
-clear_since, paused, seen_off, pct, stuck: {sensor: stuck since iso}}` — `lit` is what
+clear_since, paused, seen_off, pct, on_at, stuck: {sensor: stuck since iso}}` — `lit` is what
 this block asked for; the HoldBook decides whether an off happens.
 """
 
@@ -39,6 +42,11 @@ _NOT_A_READING = ("unavailable", "unknown")
 def _lights(settings: Mapping, period: str) -> tuple[list[str], list[str]]:
     p = (settings.get("lights") or {}).get(period) or {}
     return list(p.get("regular") or ()), list(p.get("dimmable") or ())
+
+
+def _out(r) -> bool:
+    """A sensor that reads `unavailable` or `unknown`: it says nothing, neither someone nor nobody."""
+    return r is not None and str(r.state).lower() in _NOT_A_READING
 
 
 def _add(into: list[str], entities) -> None:
@@ -122,8 +130,9 @@ class PresenceLight:
         mem["lit"], mem["seen_off"] = list(mem["lit"]), dict(mem["seen_off"])
         mem["stuck"] = dict(mem.get("stuck") or {})
         sensors = list(settings.get("sensors", ()))
-        anyone = (any(present(ctx.states.get(x), ctx.now, ctx.house) for x in sensors)
-                  and within(_distances(settings, ctx), settings.get("max_distance_m")) is not False)
+        shown = any(present(ctx.states.get(x), ctx.now, ctx.house) for x in sensors)
+        anyone = shown and within(_distances(settings, ctx), settings.get("max_distance_m")) is not False
+        doubt = not shown and any(_out(ctx.states.get(x)) for x in sensors)   # not "nobody": it may be out
         commands: list[Command] = []
         lines: list[LogLine] = []
         timers: list[Timer] = []
@@ -137,29 +146,32 @@ class PresenceLight:
                     self._light(settings, mem, ctx, inp.entity, commands, lines)
                 else:
                     timers.append(Timer(ON, ctx.now + timedelta(seconds=on_after)))
+                    mem["on_at"] = (ctx.now + timedelta(seconds=on_after)).isoformat()
         elif inp.kind == "trigger" and inp.entity in (settings.get("distance_sensors") or ()):
             if anyone and not mem["lit"] and not pause.blocks(mem):     # came within the distance
                 seen = next(x for x in sensors if present(ctx.states.get(x), ctx.now, ctx.house))
                 on_after = _own(settings, "on_after_s", ctx.house.on_after_s)
                 if on_after <= 0:
                     self._light(settings, mem, ctx, seen, commands, lines)
-                else:
+                elif not self._waiting(mem, ctx):    # a reading never restarts or extends the wait
                     timers.append(Timer(ON, ctx.now + timedelta(seconds=on_after)))
+                    mem["on_at"] = (ctx.now + timedelta(seconds=on_after)).isoformat()
         elif inp.kind in ("trigger", "state") and inp.entity in _all_lights(settings) + _pause_lights(settings):
             if inp.new is not None and inp.new.state == "off" and inp.by_hand:
                 self._off_by_hand(settings, mem, inp.entity, anyone, ctx, lines, cancel)
         elif inp.kind == "timer" and inp.timer == ON and anyone:
+            mem["on_at"] = None
             seen = next(x for x in sensors if present(ctx.states.get(x), ctx.now, ctx.house))
             self._light(settings, mem, ctx, seen, commands, lines)
-        elif inp.kind == "timer" and inp.timer == CLEAR and not anyone and mem["lit"]:
+        elif inp.kind == "timer" and inp.timer == CLEAR and not anyone and not doubt and mem["lit"]:
             self._clear(settings, mem, ctx, commands, lines)
-        elif inp.kind == "timer" and inp.timer == pause.PAUSE and not anyone:
+        elif inp.kind == "timer" and inp.timer == pause.PAUSE and not anyone and not doubt:
             paused = mem["paused"]
             mem, ended = pause.on_clear(mem, ctx.now, pause.since(mem))
             if ended:
                 lines.append(pause.over_line(ctx, paused))
 
-        self._settle(settings, mem, anyone, ctx, timers, cancel)
+        self._settle(settings, mem, anyone, doubt, ctx, timers, cancel)
         return Result(mem, commands=tuple(commands), timers=tuple(timers), cancel=tuple(cancel),
                       log=tuple(lines))
 
@@ -171,11 +183,12 @@ class PresenceLight:
             seen[inp.entity] = True
             return False
         if state in _NOT_A_READING:
-            seen[inp.entity] = False
+            seen[inp.entity] = True      # it says nothing: its next `on` is someone arriving
             return False
         if state != "on":
             return False
-        was_off = seen.get(inp.entity, True) and (inp.old is None or inp.old.state == "off")
+        was_off = seen.get(inp.entity, True) and (inp.old is None or inp.old.state == "off"
+                                                  or inp.old.state in _NOT_A_READING)
         seen[inp.entity] = False
         return was_off
 
@@ -254,13 +267,23 @@ class PresenceLight:
                        f"{name} stuck: no update for {ctx.house.guard_min} min, treated as nobody there.",
                        (Link("sensor", name, "stuck"), Link("blk", "Stuck guard", "nobody")), key=True)
 
-    def _settle(self, settings, mem, anyone: bool, ctx: Ctx, timers, cancel) -> None:
-        """Keep `clear_since` and the clear/pause timers in step with who is there."""
+    @staticmethod
+    def _waiting(mem: Mapping, ctx: Ctx) -> bool:
+        """A "turn on after" wait is running (its time is still to come)."""
+        at = mem.get("on_at")
+        return bool(at) and datetime.fromisoformat(at) > ctx.now
+
+    def _settle(self, settings, mem, anyone: bool, doubt: bool, ctx: Ctx, timers, cancel) -> None:
+        """Keep `clear_since` and the clear/pause timers in step with who is there. A sensor that is
+        out says neither: nothing is started or stopped while it is the only word."""
+        if doubt:
+            return
         if anyone:
             mem["clear_since"] = None
             cancel.extend((CLEAR, pause.PAUSE))
             return
         cancel.append(ON)
+        mem["on_at"] = None
         if mem["clear_since"] is None:
             mem["clear_since"] = ctx.now.isoformat()
         clear_since = pause.since(mem)
