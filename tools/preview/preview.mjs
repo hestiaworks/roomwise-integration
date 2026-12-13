@@ -59,7 +59,8 @@ const TOP = { "Now": "#now", "Automations": "#automations", "Automations · runn
   "Block · Settings": "#b/light_for_a_while/settings", "Block · Steps": "#b/light_for_a_while/steps",
   "Block · Settings · states": "#b/cycle_states/settings", "Block · States": "#b/cycle_states/states",
   "Block · File": "#b/cycle_states/file", "Block · File · editing": "#b/cycle_states/file",
-  "Block · Save confirm": "#b/light_for_a_while/file" };
+  "Block · Save confirm": "#b/light_for_a_while/file",
+  "Staircase · Settings · by time of day": "#a/staircase_lights/settings", "Staircase · Settings · upgraded": "#a/staircase_lights/settings" };
 // screens that need a press before the picture
 const PRESS = { "Blocks · remove": ["text=Remove"], "Blocks · update": ["text=Update available"], "Blocks · new": ["text=+ New block"], "Block · Save confirm": ["#rsave"] };
 const clicks = [...clicks0];
@@ -92,6 +93,7 @@ setTimeout(()=>{
   ${confirm ? `const c=card(${JSON.stringify(confirm.replace(/^Switching on /, ""))}); if (c) el._s.ask={id:c.id,mode:"on"};` : ""}
   ${screen === "Recipe · File · editing" ? "const E=window.RW_FIXTURE.editor; el._edOpen(E.text, { line: E.line, col: E.col });" : ""}
   ${screen === "Block · File · editing" ? "const E=window.RW_FIXTURE.block_editor; setTimeout(()=>el._edOpen(E.text, { line: E.line, col: E.col }), 300);" : ""}
+  ${screen === "Staircase · Settings · by time of day" ? `setTimeout(()=>{ const f = el._draft?.form; if (!f) return; f.lights = { day: { regular: ["light.hallway_led"], dimmable: ["light.staircase_led"], levels: { "light.staircase_led": 80 } }, evening: { regular: ["light.hallway_led"], dimmable: ["light.staircase_led", "light.fixture_rail_led"], levels: { "light.staircase_led": 40 } }, night: { regular: [], dimmable: ["light.staircase_led", "light.fixture_rail_led"] } }; el._render(); }, 300);` : ""}
   ${screen === "Block · Save confirm" ? "setTimeout(()=>{ if (el._rc) { el._rc.text += '# edited\\n'; el._render(); } }, 500);" : ""}
   ${opt("js", "")} ; el._render();
 }, 400);</script>`;

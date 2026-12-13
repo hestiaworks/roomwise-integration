@@ -214,9 +214,9 @@ COPY_36 = [
     'Sensors <span class="est">— the order they see you in is the direction</span>', "Bottom of the stairs",
     "Top of the stairs", "The other sensor within", "Bottom sensor counts within",
     "Farther is someone walking past on the 1st floor. 0 m: any distance.",
-    'The stairs <span class="est">— evening and night, both directions</span>', "Evening · night", "Same as Settings",
+    'The stairs <span class="est">— both directions, by time of day</span>', "Same as Settings",
     "Off after you’ve left", "Only one end saw someone: off after", 'Going down <span class="est">— also a light on the 1st floor</span>',
-    "Not picked. The stairs work without it: going down just lights the stairs.", "Pick a light", "On for",
+    "Not picked. The stairs work without it: going down just lights the stairs.", "On for",
     "Longer while someone is seen by", "Or nobody: just the minutes.", "use its own times",
     "turned off when this was switched on.",
     # Fan, bathroom and toilet
@@ -841,3 +841,46 @@ def test_block_screen_talks_to_the_websocket_and_shares_the_recipe_code():
         assert f"  {fn}() {{" in js
     # one editor, one save bar, one confirm row: nothing is copied for blocks
     assert js.count("  _recipeEditor() {") == 1 and js.count("  _recipeSaveBar() {") == 1
+
+
+# --- 0.3 Task 16: the staircase per-light table -----------------------------------------------
+
+COPY_LEVELS = ["Day", "Evening", "Night", "—", "On", "Same as Settings", "Own level", "+ light", "Off at that time",
+               "A light off at a time of day shows —. Same as Settings follows Settings › Time of day.",
+               "both directions, by time of day"]
+
+
+def test_staircase_level_table_copy_and_pieces():
+    js = PAGE.read_text()
+    for c in COPY_LEVELS:
+        assert c in js, c
+    body = js[js.index("  _levelTable("):js.index("  // Fan -----")]
+    for here in ('class="row tall"', 'class="form" style="grid-template-columns:repeat(3,minmax(0,1fr))"', "_pairBox(", "_num(",
+                 "_ddHtml(", "_chipList(", "fallback:", "min: 1, max: 100, step: 5"):
+        assert here in body, here
+    stairs = js[js.index("  _stairForm(ctx) {"):js.index("  // Fan -----")]
+    assert stairs.count("_levelTable(") == 2 and "_pctPair(" not in stairs and "evening_pct" not in stairs
+    assert "i.per_light" in js[js.index("  _inputHtml(i, ctx) {"):js.index("  _madeFields(")]
+    assert '"evening_pct"' not in js[js.index("const BESPOKE_KEYS"):js.index("const BESPOKE_KEYS") + 400]
+
+
+def test_level_table_edits_only_what_it_shows():
+    """The pure part: a cell's change moves one light in one time of day and nothing else."""
+    import json
+    import subprocess
+    src = PAGE.read_text()
+    fn = src[src.index("const setCell = "):src.index("const RecipeTabs")]
+    out = subprocess.run(["node", "-e", "const clone = (v) => JSON.parse(JSON.stringify(v));" + fn + """
+const v = {evening: {regular: [], dimmable: ["a", "b"], levels: {a: 30}}, night: {regular: ["c"], dimmable: []}};
+const r = [setCell(v, "a", "evening", "off"), setCell(v, "a", "night", "own", 20), setCell(v, "c", "night", "same"),
+           setCell(v, "b", "day", "on"), setCell(v, "a", "evening", "same"), setCell({}, "x", "evening", "own", 40), removeLight(v, "a")];
+console.log(JSON.stringify([r, v]));"""], capture_output=True, text=True, check=True).stdout
+    r, original = json.loads(out)
+    assert original["evening"]["levels"] == {"a": 30}          # the draft it was given is not touched
+    assert r[0]["evening"] == {"regular": [], "dimmable": ["b"]}
+    assert r[1]["night"] == {"regular": ["c"], "dimmable": ["a"], "levels": {"a": 20}}
+    assert r[2]["night"] == {"regular": [], "dimmable": ["c"]}
+    assert r[3]["day"] == {"regular": ["b"], "dimmable": []}
+    assert r[4]["evening"] == {"regular": [], "dimmable": ["a", "b"]}
+    assert r[5]["evening"] == {"regular": [], "dimmable": ["x"], "levels": {"x": 40}}
+    assert r[6]["evening"] == {"regular": [], "dimmable": ["b"]} and r[6]["night"] == {"regular": ["c"], "dimmable": []}

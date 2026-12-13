@@ -1157,6 +1157,28 @@ const textInsert = (text, what) => {
   if (i < 0) return put(lines.length, ["states:", "  new_state:", "    on: []"]);
   return put(endOf(i), ["  new_state:", "    on: []"]);
 };
+/** A lights-by-time-of-day value with one light's cell changed (`mode`: "off" "—", "on", "same" (the house's level),
+ * "own" at `pct`). The value given is left as it is. */
+const setCell = (value, light, period, mode, pct = null) => {
+  const v = clone(value || {});
+  const p = v[period] || {};
+  const regular = (p.regular || []).filter((e) => e !== light);
+  const dimmable = [...(p.dimmable || [])];
+  const levels = { ...(p.levels || {}) };
+  delete levels[light];
+  if (mode === "on") regular.push(light);
+  if (mode === "same" || mode === "own") { if (!dimmable.includes(light)) dimmable.push(light); }
+  else dimmable.splice(0, dimmable.length, ...dimmable.filter((e) => e !== light));
+  if (mode === "own") levels[light] = pct;
+  v[period] = { regular, dimmable, ...(Object.keys(levels).length ? { levels } : {}) };
+  return v;
+};
+/** The value without a light, in every time of day. */
+const removeLight = (value, light) => {
+  let v = clone(value || {});
+  for (const period of Object.keys(v)) v = setCell(v, light, period, "off");
+  return v;
+};
 const RecipeTabs = (res) => ({ steps: res.steps || [], labels: res.labels || {}, preview: res.preview || [], preview_of: res.preview_of || null });
 /** One line of YAML for the File tab: keys, quoted text, numbers and comments in the canvas's colours. */
 const yamlLine = (line) => {
@@ -1187,8 +1209,8 @@ const TARIFF_ENTITY_WORDS = { zone: "the current zone’s name", price: "for the
 /** "A", "A and B", "A, B and C". */
 const andList = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const BESPOKE_KEYS = {
-  staircase: ["bottom", "top", "bottom_distance", "max_m", "window_s", "lights", "evening_pct", "night_pct", "off_after_s",
-    "one_end_s", "down_lights", "down_evening_pct", "down_night_pct", "down_for_s", "keep_on_while"],
+  staircase: ["bottom", "top", "bottom_distance", "max_m", "window_s", "lights", "off_after_s",
+    "one_end_s", "down_lights", "down_for_s", "keep_on_while"],
   fan: ["fan", "humidity", "light", "by_hand", "auto_rise_by", "auto_within_s", "auto_level", "margin", "after_s", "max_s",
     "handover_by", "handover_within_s", "start_event", "on_light_back"],
   gentle_curtains: ["covers", "open_min", "open_curve", "close_min", "close_curve", "every_s", "min_step", "tilt_gentle", "scale"],
@@ -2643,6 +2665,36 @@ class RoomwisePage extends HTMLElement {
     return `<span class="pr"><span class="prl">${esc(name)}</span><span class="prc">${stepper}${unit}</span></span>`;
   }
 
+  /** Lights by time of day, a level per light: a row per light, its Day, Evening and Night each "—" (off then),
+   * "On", "Same as Settings" or "Own level". `house`: the house's level of each time of day. */
+  _levelTable(path, house = {}) {
+    const v = getAt(this._draft, path) || {};
+    const lights = [];
+    for (const period of PERIOD_NAMES) for (const e of [...(v[period]?.dimmable || []), ...(v[period]?.regular || [])]) if (!lights.includes(e)) lights.push(e);
+    const put = (next) => { setAt(this._draft, path, next); this._render(); };
+    const rows = lights.map((light) => {
+      const cells = PERIOD_NAMES.map((period) => {
+        const p = v[period] || {};
+        const mode = (p.regular || []).includes(light) ? "on" : (p.dimmable || []).includes(light) ? (p.levels?.[light] != null ? "own" : "same") : "off";
+        const label = { off: "—", on: "On", same: `Same as Settings${house[period] != null ? ` · ${house[period]} %` : ""}`, own: "Own level" }[mode];
+        const opts = [["off", "—"], ["on", "On"], ["same", `Same as Settings${house[period] != null ? ` · ${house[period]} %` : ""}`], ["own", "Own level"]]
+          .map(([m, text]) => ({ label: text, on: m === mode, pick: () => { setAt(this._draft, path, setCell(v, light, period, m, m === "own" ? (p.levels?.[light] ?? house[period] ?? 100) : null)); } }));
+        const name = `${this._name(light)}, ${period}`;
+        const stepper = mode === "own"
+          ? this._num(`${path}/${period}/levels/${light}`, { label: `${name}, level`, min: 1, max: 100, step: 5, fallback: house[period] })
+          : "";
+        const caption = mode === "off" ? `<span class="small">Off at that time</span>` : "";
+        return this._pairBox(period.charAt(0).toUpperCase() + period.slice(1), `${this._ddHtml(`dd:${path}/${light}/${period}`, label, opts, name)}${stepper}`, mode === "own" ? `<span class="small">%</span>` : caption);
+      }).join("");
+      return `<div class="row tall"><div class="grow">${this._chipList(`${path}#${light}`, [light], () => put(removeLight(v, light)), { cls: "lt" })}<div class="form" style="grid-template-columns:repeat(3,minmax(0,1fr))">${cells}</div></div></div>`;
+    }).join("");
+    const add = `<div class="row"><div class="grow small">${lights.length ? "" : "No lights yet."}</div><button type="button" class="btn sm" ${this._on(() => this._openPick(`${path}#add`, "light", false, (x) => {
+      // a new light: off by day, the house's level in the evening and at night
+      if (!lights.includes(x.id)) setAt(this._draft, path, setCell(setCell(v, x.id, "evening", "same"), x.id, "night", "same"));
+    }))}>+ light</button></div>${this._pickerFor(`${path}#add`)}`;
+    return `${rows}${add}<div style="padding:0 20px 14px"><span class="from">A light off at a time of day shows —. Same as Settings follows Settings › Time of day.</span></div>`;
+  }
+
   // Staircase ------------------------------------------------------------------------------------------
   _stairForm(ctx) {
     const f = this._draft.form;
@@ -2655,9 +2707,8 @@ class RoomwisePage extends HTMLElement {
     // the top sensor lighting a room of its own, in another automation
     const top = f.top ? (this._data?.relations || []).find((l) => l.open !== ctx.detail?.id && l.srcs.some((x) => x.name === this._name(f.top))) : null;
     const topSub = top ? `it also lights the ${esc(top.room.split(" · ")[0].toLowerCase())}, in its own automation` : "";
-    const downPicked = (f.down_lights || []).length > 0;
-    const evNight = this._pctPair("Evening · night", ["form/evening_pct", "form/night_pct"], [h.brightness?.evening, h.brightness?.night], ["Evening brightness", "Night brightness"],
-      this._fromLine(["form/evening_pct", "form/night_pct"], [h.brightness?.evening, h.brightness?.night]));
+    // the house's level of each time of day, as this automation sees it (its own times and levels included)
+    const house = ctx.detail?.house_brightness || h.brightness || {};
     const keep = f.keep_on_while;
     const keepDd = this._ddHtml("dd:keep", keep ? this._name(keep) : "Nobody", [
       { label: "Nobody", on: !keep, pick: () => setAt(this._draft, "form/keep_on_while", null) },
@@ -2673,18 +2724,17 @@ class RoomwisePage extends HTMLElement {
           ${this._numField("The other sensor within", "form/window_s", "s", { aria: "The other sensor within, seconds", min: 1, step: 5, hint: esc(seen) })}
           ${this._numField("Bottom sensor counts within", "form/max_m", "m", { aria: "Bottom sensor counts within, metres", step: 0.1, int: false, hint: "Farther is someone walking past on the 1st floor. 0 m: any distance." })}
         </div>${this._extras(ctx, "sensors")}</div></section>
-      <section><div class="sl">The stairs <span class="est">— evening and night, both directions</span></div><div class="band">
-        <div class="row tall"><div class="grow"><div>Lights</div>${this._chips("form/lights", { cls: "lt", role: "light", add: "+ light" })}</div></div>
+      <section><div class="sl">The stairs <span class="est">— both directions, by time of day</span></div><div class="band">
+        <div class="row tall"><div class="grow"><div>Lights</div></div></div>
+        ${this._levelTable("form/lights", house)}
         <div class="form">
-          ${evNight}
           ${this._numField("Off after you’ve left", "form/off_after_s", "s", { aria: "Off after you have left, seconds" })}
           ${this._numField("Only one end saw someone: off after", "form/one_end_s", "s", { aria: "Only one end saw someone: off after, seconds" })}
         </div>${this._extras(ctx, "stairs")}</div></section>
       <section><div class="sl">Going down <span class="est">— also a light on the 1st floor</span></div><div class="band">
-        ${downPicked ? `<div class="row tall"><div class="grow"><div>Lights</div>${this._chips("form/down_lights", { cls: "lt", role: "light", add: "+ light" })}</div></div>`
-          : `<div class="row tall"><div class="grow"><div>Lights</div><div class="sub">Not picked. The stairs work without it: going down just lights the stairs.</div>${this._pickerFor("form/down_lights")}</div><button type="button" class="btn sm" ${this._on(() => this._openPick("form/down_lights", "light", true))}>Pick a light</button></div>`}
+        <div class="row tall"><div class="grow"><div>Lights</div>${Object.values(f.down_lights || {}).some((p) => (p.dimmable || []).length || (p.regular || []).length) ? "" : `<div class="sub">Not picked. The stairs work without it: going down just lights the stairs.</div>`}</div></div>
+        ${this._levelTable("form/down_lights", house)}
         <div class="form">
-          ${this._pctPair("Evening · night", ["form/down_evening_pct", "form/down_night_pct"], [60, 40], ["1st floor evening brightness", "1st floor night brightness"])}
           ${this._numField("On for", "form/down_for_s", "min", { aria: "On for, minutes", scale: 60, min: 1 })}
           ${this._field("Longer while someone is seen by", keepDd, { hint: "Or nobody: just the minutes." })}
         </div>${this._extras(ctx, "down")}</div></section>
@@ -4222,6 +4272,7 @@ class RoomwisePage extends HTMLElement {
       const opts = (i.options || []).map((o) => ({ label: human(o), on: o === v, pick: () => setAt(this._draft, path, o) }));
       return { field: newField(this._field(`${label}${nb}`, this._ddHtml(`dd:${path}`, v ? human(v) : "Pick one", opts, i.label || human(i.key)), { hint: help, path })) };
     }
+    if (i.per_light) return { row: `<div class="row tall"><div class="grow"><div>${label}${nb}</div>${help ? `<div class="sub">${help}</div>` : ""}</div></div>${this._levelTable(path, ctx.detail?.house_brightness || this._houseNow().brightness || {})}` };
     if (i.kind === "action") return { row: this._actionRow({ label: i.label || human(i.key) }, path) };
     // the structured kinds (lights by time of day, covers, a trigger, …) are set on Steps
     return { row: `<div class="row tall"><div class="grow"><div>${label}${nb}</div><div class="sub">${help || "Set on Steps"}</div></div></div>` };

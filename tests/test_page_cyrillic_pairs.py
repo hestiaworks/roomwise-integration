@@ -48,8 +48,8 @@ def test_pairs_are_drawn_with_a_label_over_each_stepper():
     assert "this._pairBox(" in stair
     assert '["Evening", "Night"]' in src
     assert re.search(r"\.pr\{[^}]*flex-direction:column", src) and ".prl{" in src
-    # "Same as Settings · use its own" stays under the Staircase pair
-    assert 'this._fromLine(["form/evening_pct", "form/night_pct"]' in src
+    # 0.3: the Staircase has no evening/night pair any more (a level per light, Task 16)
+    assert 'this._fromLine(["form/evening_pct", "form/night_pct"]' not in src
 
 
 # -- 2. Cyrillic -----------------------------------------------------------------------------------
