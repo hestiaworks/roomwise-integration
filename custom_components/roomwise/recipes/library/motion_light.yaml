@@ -19,7 +19,8 @@ inputs:
   pause_lights:     {type: lights, label: Lights that count, help: "Empty: its own lights.", optional: true, section: by_hand}
   on_after_s:       {type: seconds, default: house.on_after_s, label: Turn on after they’ve been seen for, section: seen}
   off_after_s:      {type: seconds, default: house.off_after_s, label: Turn off when nobody is seen for, section: seen}
-  brightness:       {type: brightness by time of day, default: house.brightness, label: Brightness, section: lights}
+  brightness:       {type: brightness by time of day, default: house.brightness, label: Brightness, section: lights,
+                     help: "How bright a dimmable light comes on when this automation turns it on."}
 steps:
   # every motion sensor turning on and every distance reading is a trigger: the block lights only
   # on one, and a reading coming within the limit is someone coming closer

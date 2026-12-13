@@ -3,14 +3,14 @@ name: Wall switch
 version: 1
 sections:
   buttons: {title: Buttons, sub: press one on the wall to find it here}
-  steps:   {title: Brightness steps, sub: "what a double click moves through, up and back down"}
+  steps:   {title: Dimmable lights, sub: "where a light starts when this switch turns it on, and what a double click does"}
 inputs:
   devices:   {type: switches, default: [], label: Switch, section: buttons}
   buttons:   {type: buttons, default: {}, label: Buttons, section: buttons}
-  steps:     {type: brightness steps, default: house.steps, label: Steps, help: 2 to 6 steps., section: steps}
+  steps:     {type: brightness steps, default: house.steps, label: Steps, help: "Double click on a wall switch: up through these steps, then back down. 2 to 6 steps.", section: steps}
   start_low: {type: start low, default: house.start_low, label: Start at the lowest step, section: steps,
-              help: "Turned on by its switch, the light starts at the lowest step; a double click then goes up. By day it comes on as it was."}
-  lights:    {type: light settings, default: {}, label: Lights, help: "A dimmable light’s own steps and start-low.", section: steps}
+              help: "Turned on by its wall switch, the light starts at the lowest step; a double click then goes up. Off: it comes on as it was. By day it comes on as it was."}
+  lights:    {type: light settings, default: {}, label: Lights, help: "A dimmable light’s own double-click steps and start-low, turned on by its wall switch.", section: steps}
 steps:
   # one lane per button that does something: switch.<n>.when and switch.<n>.button (code: kinds_buttons)
   - {id: switch.buttons, buttons: $buttons, with: {devices: $devices, steps: $steps, start_low: $start_low}}

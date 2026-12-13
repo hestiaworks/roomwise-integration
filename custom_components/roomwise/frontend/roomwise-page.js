@@ -1021,7 +1021,7 @@ const ADD_MENU = [
 ];
 const ADD_MORE = [
   ["BLOCK · Stuck sensor", "a sensor unavailable or silent for a while: tell someone", "watchdog"],
-  ["THEN · Brightness steps", "a light’s next brightness step, up and back down", "step"],
+  ["THEN · Dim one step", "a light’s next double-click step, up and back down", "step"],
   ["BLOCK · Appliance finished", "a washer or dryer started and finished: tell someone", "appliance_cycle"],
   ["BLOCK · Recovery", "power-cycle a device that looks stuck", "power_cycle"],
   ["BLOCK · Countdown", "done a while after something happens", "countdown"],
@@ -1114,8 +1114,8 @@ const GENERIC_FORMS = {
 const KIND_UNITS = { seconds: "s", minutes: "min", hours: "h", metres: "m", percent: "%", watts: "W", number: "", price: "" };
 const OTHER_KINDS = ["motion sensor", "sensor", "sensors", "light", "lights", "fan", "switch", "plug", "entity", "entities",
   "notify targets", "on/off", "text", "choice", "lights by time of day", "covers", "trigger", "action"];
-const HOUSE_DEFAULTS = [["brightness.day", "Brightness by day"], ["brightness.evening", "Brightness in the evening"],
-  ["brightness.night", "Brightness at night"], ["on_after_s", "Turn on after seen for"], ["off_after_s", "Turn off when nobody for"],
+const HOUSE_DEFAULTS = [["brightness.day", "Automation brightness by day"], ["brightness.evening", "Automation brightness in the evening"],
+  ["brightness.night", "Automation brightness at night"], ["on_after_s", "Turn on after seen for"], ["off_after_s", "Turn off when nobody for"],
   ["pause_s", "Empty for, after off by hand"], ["silent_min", "A sensor silent for"]];
 /** What a recipe's tabs draw, from recipe/get or recipe/dump. */
 /** The block file's text with one more setting, outcome, remembered key or state written in (what the "+ Add …"
@@ -3006,18 +3006,21 @@ class RoomwisePage extends HTMLElement {
     const stepsSub = getAt(this._draft, "form/steps") == null
       ? `2 to 6 steps. Same as Settings · <button type="button" class="lnk" ${this._on(() => { f.steps = clone(h.steps || [5, 25, 50, 75, 100]); this._render(); })}>use its own for this switch</button>`
       : `2 to 6 steps. Its own · <button type="button" class="lnk" ${this._on(() => { f.steps = null; this._render(); })}>same as Settings</button>`;
-    const low = (p, label, sub) => {
+    const low = (p, label, sub, aria) => {
       const own = f.start_low;
       const on = (own && own[p] != null ? own[p] : h.start_low?.[p]) === true;
-      return this._togRow(label, sub, on, () => { f.start_low = { ...(h.start_low || {}), ...(own || {}), [p]: !on }; this._render(); });
+      return this._togRow(label, sub, on, () => { f.start_low = { ...(h.start_low || {}), ...(own || {}), [p]: !on }; this._render(); }, aria);
     };
     const lights = this._stepLights(f).map((e) => this._lightRow(e, f.steps || h.steps)).join("");
     return `<section><div class="sl">Buttons <span class="est">— ${esc(names || "No switch yet")} · ${buttons.length} button${buttons.length === 1 ? "" : "s"} · press one on the wall to find it here</span></div>
         <div class="band">${(f.devices || []).length ? `<div class="swgrid">${grid}</div>` : ""}${pickSwitch}</div></section>
-      <section><div class="sl">Brightness steps <span class="est">— what a double click moves through, up and back down</span></div><div class="band">
+      <section><div class="sl">Dimmable lights <span class="est">— where a light starts when this switch turns it on, and what a double click does</span></div><div class="band">
+        <div class="grp">Turned on by its wall switch</div>
+        ${low("evening", "Evening", "Start at the lowest step; a double click then goes up. Off: it comes on as it was.", "Start at the lowest step in the evening")}
+        ${low("night", "Night", "Start at the lowest step; a double click then goes up. Off: it comes on as it was.", "Start at the lowest step at night")}
+        <div class="row tall"><div class="grow"><div>Day</div><div class="sub">By day it always comes on as it was.</div></div></div>
+        <div class="grp">Double click on a wall switch<span class="gst">up through these steps, then back down</span></div>
         <div class="row tall"><div class="grow"><div>Steps</div>${this._stepsChips("form/steps", h.steps)}<div class="sub">${stepsSub}</div></div></div>
-        ${low("evening", "Start at the lowest step in the evening", "Turned on by its switch, the light starts at the lowest step; a double click then goes up. By day it comes on as it was.")}
-        ${low("night", "Start at the lowest step at night", "")}
         ${lights}
       </div>
       <div class="small" style="margin-top:10px">Remembers each light’s step and direction itself — no helpers. Shared by every switch that controls the light, and kept through a restart.</div></section>
@@ -3048,7 +3051,7 @@ class RoomwisePage extends HTMLElement {
     }
     const sl = getAt(this._draft, `${path}/start_low`) || {};
     const check = (p, label) => `<label class="check"><input type="checkbox"${sl[p] ? " checked" : ""} ${this._on(() => { setAt(this._draft, `${path}/start_low`, { ...sl, [p]: !sl[p] }); this._render(); })}>${label}</label>`;
-    return `<div class="row tall"><div class="grow"><div>${name}</div>${this._stepsChips(`${path}/steps`, fallback)}<div class="sub" style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:6px">${check("evening", "Lowest step in the evening")}${check("night", "Lowest step at night")}<span>Its own · <button type="button" class="lnk" ${this._on(() => { delete this._draft.lights[entity]; this._render(); })}>the switch’s</button></span></div></div></div>`;
+    return `<div class="row tall"><div class="grow"><div>${name}</div>${this._stepsChips(`${path}/steps`, fallback)}<div class="sub" style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:6px">${check("evening", "Start at the lowest step in the evening")}${check("night", "Start at the lowest step at night")}<span>Its own · <button type="button" class="lnk" ${this._on(() => { delete this._draft.lights[entity]; this._render(); })}>the switch’s</button></span></div></div></div>`;
   }
 
   // Motion light (not drawn: the same pieces) ------------------------------------------------------------
@@ -3118,14 +3121,13 @@ class RoomwisePage extends HTMLElement {
         </div>
         <div class="tl-ax"><span style="left:0%">00:00</span><span class="m" style="left:25%">06:00</span><span style="left:50%">12:00</span><span class="m" style="left:75%">18:00</span><span style="left:100%">24:00</span></div>
       </div>` : "";
-    const pct = (p, label) => this._field(label, `${this._num(`house/brightness/${p}`, { label: `${label} brightness`, min: 1, max: 100, step: 5 })}<span class="small">%</span>`, { path: `house/brightness/${p}` });
+    const pct = (p, label) => this._field(label, `${this._num(`house/brightness/${p}`, { label: `${label} brightness when an automation turns it on`, min: 1, max: 100, step: 5 })}<span class="small">%</span>`, { path: `house/brightness/${p}` });
     const tog = (k, label, aria) => this._tog(aria || label, h[k] === true, () => { h[k] = !h[k]; this._render(); });
-    const low = (p) => this._tog(`Start at the lowest step ${p === "night" ? "at night" : "in the evening"}`, h.start_low?.[p] === true, () => { h.start_low = { ...(h.start_low || {}), [p]: !h.start_low?.[p] }; this._render(); });
+    const lowFlip = (p) => () => { h.start_low = { ...(h.start_low || {}), [p]: !h.start_low?.[p] }; this._render(); };
     return `<main>
       <section><div class="sl">Time of day <span class="est">— every automation uses these unless it has its own</span></div><div class="band">${timeline}
         <div class="form" style="grid-template-columns:repeat(3,minmax(0,1fr))">${this._startField("Day starts", "house/day")}${this._startField("Evening starts", "house/evening")}${this._startField("Night starts", "house/night")}</div>
       </div></section>
-      <section><div class="sl">Brightness <span class="est">— dimmable lights</span></div><div class="band"><div class="form" style="grid-template-columns:repeat(3,minmax(0,1fr))">${pct("day", "Day")}${pct("evening", "Evening")}${pct("night", "Night")}</div></div></section>
       <section><div class="sl">When someone is seen</div><div class="band"><div class="form">
         ${this._numField("Turn on after they’ve been seen for", "house/on_after_s", "s", { aria: "Turn on after, seconds" })}
         ${this._numField("Turn off when nobody is seen for", "house/off_after_s", "s", { aria: "Turn off when nobody is seen for, seconds" })}
@@ -3139,10 +3141,15 @@ class RoomwisePage extends HTMLElement {
         <div class="${h.guard ? "form" : "form dim"}">${this._numField("Silent for", "house/guard_min", "min", { aria: "Silent for, minutes", min: 1 })}</div>
         <div class="form">${this._numField("A humidity sensor shows under Problems after", "house/silent_min", "min", { aria: "A humidity sensor shows under Problems after, minutes", min: 1, step: 10, fallback: 120 })}</div>
       </div></section>
-      <section><div class="sl">Dimmable lights on wall switches <span class="est">— a double click moves through these</span></div><div class="band">
+      <section><div class="sl">Dimmable lights <span class="est">— how bright a light comes on, and how a double click dims it</span></div><div class="band">
+        <div class="grp">Turned on by an automation<span class="gst">a motion light, the staircase</span></div>
+        <div class="form" style="grid-template-columns:repeat(3,minmax(0,1fr))">${pct("day", "Day")}${pct("evening", "Evening")}${pct("night", "Night")}</div>
+        <div class="grp">Turned on by its wall switch</div>
+        ${this._togRow("Evening", "Start at the lowest step; a double click then goes up. Off: it comes on as it was.", h.start_low?.evening === true, lowFlip("evening"), "Start at the lowest step in the evening")}
+        ${this._togRow("Night", "Start at the lowest step; a double click then goes up. Off: it comes on as it was.", h.start_low?.night === true, lowFlip("night"), "Start at the lowest step at night")}
+        <div class="row tall"><div class="grow"><div>Day</div><div class="sub">By day it always comes on as it was.</div></div></div>
+        <div class="grp">Double click on a wall switch<span class="gst">up through these steps, then back down</span></div>
         <div class="row tall"><div class="grow"><div>Steps</div>${this._stepsChips("house/steps", h.steps)}<div class="sub">2 to 6 steps. A switch or a light can have its own.</div></div></div>
-        <div class="row tall"><div class="grow"><div>Start at the lowest step in the evening</div><div class="sub">Turned on by its switch, the light starts at the lowest step; a double click then goes up. By day it comes on as it was.</div></div>${low("evening")}</div>
-        <div class="row tall"><div class="grow"><div>Start at the lowest step at night</div></div>${low("night")}</div>
       </div>
       <div class="small" style="margin-top:10px">Roomwise remembers each light’s step and direction itself — no helpers needed.</div></section>
       ${this._houseMore()}
