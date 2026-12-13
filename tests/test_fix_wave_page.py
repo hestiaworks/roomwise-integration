@@ -26,7 +26,7 @@ def test_page_3_going_down_with_levels_does_not_read_on_at_for():
             "down_lights": {"evening": {"regular": ["light.k"], "dimmable": ["light.d"], "levels": {"light.d": 40}}}}
     rows = build_rows(LIBRARY["staircase"], form, HouseSettings())
     text = " ".join(" ".join(p.text for p in st["parts"]) for st in sentence.steps(rows, {"light.k": "Kitchen", "light.d": "Desk"}))
-    assert "on at for" not in text and re.search(r"on for", text)
+    assert "on at for" not in text and "on at 40 % evening for" in text  # the level is said, not dropped
 
 
 def _node_text_insert(text: str, what: str, times: int) -> str:

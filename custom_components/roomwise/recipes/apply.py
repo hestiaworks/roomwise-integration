@@ -466,7 +466,10 @@ _JSON = {"from_": "from", "is_": "is"}
 
 
 def set_row_value(rows, row_id: str, path: str, value: Any):
-    """The rows with the value at one row's edit path set (an own copy's "change it here only")."""
+    """The rows with the value at one row's edit path set (an own copy's "change it here only"). The edit is
+    made on the rows as built; a recipe's by-time light action is only then written as its `levels`."""
+    from dataclasses import replace
+
     from ..model import own_rows, row_from_dict, row_to_dict
 
     def walk(items: list[dict]) -> bool:
@@ -478,6 +481,8 @@ def set_row_value(rows, row_id: str, path: str, value: Any):
                     spot = spot[int(k)] if isinstance(spot, list) else spot.setdefault(k, {})
                 if isinstance(spot, list):
                     spot[int(keys[-1])] = copy.deepcopy(value)
+                elif keys[-3:-1] == ["action", "levels"] and isinstance(spot.get(keys[-1]), dict) and isinstance(value, (int, float)):
+                    spot[keys[-1]] = {light: value for light in spot[keys[-1]]}  # a period's shared level: every light
                 else:
                     spot[keys[-1]] = copy.deepcopy(value)
                 return True
@@ -485,7 +490,21 @@ def set_row_value(rows, row_id: str, path: str, value: Any):
                 return True
         return False
 
-    dicts = [row_to_dict(r) for r in own_rows(rows)]
+    def marked(items) -> set[str]:
+        out: set[str] = set()
+        for r in items:
+            if r.action is not None and r.action.by_time:
+                out.add(r.id)
+            for sub in r.branches.values():
+                out |= marked(sub)
+        return out
+
+    def restore(items, ids: set[str]):
+        return tuple(replace(r, action=replace(r.action, by_time=True) if r.id in ids and r.action is not None else r.action,
+                             branches={k: restore(v, ids) for k, v in r.branches.items()}) for r in items)
+
+    by_time = marked(rows)
+    dicts = [row_to_dict(r) for r in rows]
     if not walk(dicts):
         raise KeyError(f"There is no step {row_id}")
-    return tuple(row_from_dict(d) for d in dicts)
+    return own_rows(restore(tuple(row_from_dict(d) for d in dicts), by_time))

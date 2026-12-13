@@ -294,6 +294,20 @@ def _brightness(b, rid: str | None) -> list[Part]:
     return [W("on at"), _pct(b, rid, "action/brightness")]
 
 
+def _levels(levels: Mapping, rid: str | None) -> list[Part]:
+    """"on at 30 % evening, 5 % night" for a level per light: one chip per period when its lights share a
+    level (editing it sets them all), else one per light. A light with no level is just on."""
+    out: list[Part] = []
+    keys = [p for p in _PERIODS if any(v is not None for v in (levels.get(p) or {}).values())]
+    for i, p in enumerate(keys):
+        lv = levels[p]
+        shared = {v for v in lv.values() if v is not None}
+        chips = ([_pct(next(iter(shared)), rid, f"action/levels/{p}")] if len(shared) == 1 and None not in lv.values()
+                 else [_pct(v, rid, f"action/levels/{p}/{light}") for light, v in lv.items() if v is not None])
+        out += [*chips, W(p + ("," if i < len(keys) - 1 else ""))]
+    return [W("on at"), *out] if out else [W("on")]
+
+
 def _then_parts(row: Row, names: Mapping[str, str], rid: str | None = None, house_steps=()) -> list[Part]:
     a = row.action
     if a is None:
@@ -314,7 +328,9 @@ def _then_parts(row: Row, names: Mapping[str, str], rid: str | None = None, hous
         steps = list((a.params or {}).get("steps") or house_steps or ())
         return [*targets("a light"), W("next of"), *(C(num(s, "%"), "num") for s in steps), W("and back down")]
     out: list[Part] = targets("lights" if a.kind.startswith("light") else "curtains" if a.kind == "gentle" else "something")
-    if a.kind == "light_on" and a.brightness is not None:
+    if a.kind == "light_on" and a.levels and a.brightness is None:
+        out += _levels(a.levels, rid)
+    elif a.kind == "light_on" and a.brightness is not None:
         out += _brightness(a.brightness, rid)
     elif a.kind == "gentle":
         to = (a.params or {}).get("to")
@@ -528,7 +544,8 @@ def _branches(block: Row, names: Mapping[str, str], house_steps) -> list[dict]:
                 pcts = ([_pct(b[p], r.id, f"action/brightness/{p}") for p in _PERIODS if b.get(p) is not None]
                         if isinstance(b, Mapping) else [_pct(b, r.id, "action/brightness")] if b is not None else [])
                 parts = [W("then"), *_ents(r.action.targets, names, "", r.id, "action/targets", "light", "a light"),
-                         *([W("on at"), *pcts] if pcts else [W("on")]), W("for"), _sec(r.action.for_s, r.id, "action/for_s")]
+                         *(_levels(r.action.levels, r.id) if r.action.levels and b is None
+                           else [W("on at"), *pcts] if pcts else [W("on")]), W("for"), _sec(r.action.for_s, r.id, "action/for_s")]
                 if r.action.keep_on_while:
                     parts += [W("· longer while"),
                               _ent(r.action.keep_on_while, names, "sn", r.id, "action/keep_on_while", "presence", "someone"),
