@@ -35,7 +35,9 @@ from . import pause, register
 from .base import Command, Ctx, Input, Link, LogLine, Result, Timer
 from .gates import in_range, present, stuck_at, within
 
-ON, CLEAR, GUARD = "on", "clear", "guard"
+ON, CLEAR, GUARD, DOUBT = "on", "clear", "guard", "doubt"
+# A sensor out longer than this counts as nobody after all (the Settings "gone after" hold comes first).
+OUT_LIMIT = timedelta(minutes=30)
 _NOT_A_READING = ("unavailable", "unknown")
 
 
@@ -132,7 +134,12 @@ class PresenceLight:
         sensors = list(settings.get("sensors", ()))
         shown = any(present(ctx.states.get(x), ctx.now, ctx.house) for x in sensors)
         anyone = shown and within(_distances(settings, ctx), settings.get("max_distance_m")) is not False
-        doubt = not shown and any(_out(ctx.states.get(x)) for x in sensors)   # not "nobody": it may be out
+        # an out sensor is not "nobody": it may be out, for OUT_LIMIT after it went
+        ends = [r.changed + OUT_LIMIT if r.changed is not None else ctx.now + OUT_LIMIT
+                for x in sensors if _out(r := ctx.states.get(x))]
+        ends = [e for e in ends if e > ctx.now]
+        doubt = not shown and bool(ends)
+        mem["doubt_until"] = min(ends).isoformat() if doubt else None
         commands: list[Command] = []
         lines: list[LogLine] = []
         timers: list[Timer] = []
@@ -277,7 +284,9 @@ class PresenceLight:
         """Keep `clear_since` and the clear/pause timers in step with who is there. A sensor that is
         out says neither: nothing is started or stopped while it is the only word."""
         if doubt:
+            timers.append(Timer(DOUBT, datetime.fromisoformat(mem["doubt_until"])))
             return
+        cancel.append(DOUBT)
         if anyone:
             mem["clear_since"] = None
             cancel.extend((CLEAR, pause.PAUSE))

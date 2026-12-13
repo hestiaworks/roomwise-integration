@@ -8,7 +8,7 @@ from custom_components.roomwise.house import HouseSettings
 
 from custom_components.roomwise.blocks.presence import PresenceLight
 
-from .blocktest import configured, DISTANCE, SENSOR, T0, cmds, memory, num_r, off, on, run, s, sensor_off, sensor_on, start, state, timer, timers, trigger, unavailable
+from .blocktest import configured, m, DISTANCE, SENSOR, T0, cmds, memory, num_r, off, on, run, s, sensor_off, sensor_on, start, state, timer, timers, trigger, unavailable
 from .test_block_presence import NEAR, PRESENCE, dist_trigger, sensor_unavailable
 
 LED = ("light_on", ("light.hallway_led",), 10)
@@ -24,7 +24,7 @@ def _lit_then_restart(out_state):
 def test_a_restart_with_the_sensor_out_does_not_start_the_clear_clock():
     for out_state in (unavailable(), UNKNOWN):
         r = _lit_then_restart(out_state)
-        assert timers(r) == {} and cmds(r) == []
+        assert "clear" not in timers(r) and cmds(r) == []
         assert memory(r)["motion.presence"]["lit"] == ["light.hallway_led"] and memory(r)["motion.presence"]["clear_since"] is None
 
 
@@ -78,3 +78,33 @@ def test_a_new_arrival_restarts_the_wait():
     h = HouseSettings(on_after_s=2)
     r = run(NEAR, [sensor_on(T0), sensor_off(T0 + s(1)), sensor_on(T0 + s(5))], house=h)
     assert timers(r)["on"] == T0 + s(7)
+
+
+# --- fix wave B1: an out sensor counts as nobody after 30 minutes -----------------------------------------------
+
+def test_a_sensor_out_for_181_minutes_ends_the_doubt_and_the_light_goes_off():
+    """Real: the pantry presence sensor was out on its own for 181 min."""
+    r = run(PRESENCE, [sensor_on(T0), sensor_unavailable(T0 + s(5))])
+    assert "clear" not in timers(r) and timers(r)["doubt"] == T0 + s(5) + m(30)
+    r = run(PRESENCE, [sensor_on(T0), sensor_unavailable(T0 + s(5)), timer("doubt", T0 + s(5) + m(30))])
+    assert timers(r)["clear"] == T0 + s(5) + m(30) + s(60)
+    r = run(PRESENCE, [sensor_on(T0), sensor_unavailable(T0 + s(5)), timer("doubt", T0 + s(5) + m(30)),
+                       timer("clear", T0 + s(65) + m(30))])
+    assert cmds(r)[-1][0] == "light_off"
+
+
+def test_a_shorter_outage_stays_not_nobody():
+    r = run(PRESENCE, [sensor_on(T0), sensor_unavailable(T0 + s(5)), timer("doubt", T0 + s(5) + m(29))])
+    assert "clear" not in timers(r)
+
+
+def test_a_dead_second_sensor_does_not_keep_the_lights_on():
+    """Two sensors, one with a flat battery (out for days): the other one going off starts the clock."""
+    two = ["binary_sensor.motion_a", "binary_sensor.motion_b"]
+    block = configured(PresenceLight(), {"sensors": two, "lights": {p: {"regular": [], "dimmable": ["light.hallway_led"]}
+                                                                    for p in ("day", "evening", "night")}})
+    dead = Reading("unavailable", changed=T0 - m(3 * 24 * 60), reported=T0 - m(3 * 24 * 60))
+    r = run(block, [sensor_on(T0, two[0]), sensor_off(T0 + s(30), two[0])], states={two[1]: dead})
+    assert timers(r)["clear"] == T0 + s(90)
+    r = run(block, [sensor_on(T0, two[0]), sensor_off(T0 + s(30), two[0]), timer("clear", T0 + s(90))], states={two[1]: dead})
+    assert cmds(r)[-1][0] == "light_off"
