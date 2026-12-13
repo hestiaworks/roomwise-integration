@@ -528,7 +528,7 @@ def _branches(block: Row, names: Mapping[str, str], house_steps) -> list[dict]:
                 pcts = ([_pct(b[p], r.id, f"action/brightness/{p}") for p in _PERIODS if b.get(p) is not None]
                         if isinstance(b, Mapping) else [_pct(b, r.id, "action/brightness")] if b is not None else [])
                 parts = [W("then"), *_ents(r.action.targets, names, "", r.id, "action/targets", "light", "a light"),
-                         W("on at"), *pcts, W("for"), _sec(r.action.for_s, r.id, "action/for_s")]
+                         *([W("on at"), *pcts] if pcts else [W("on")]), W("for"), _sec(r.action.for_s, r.id, "action/for_s")]
                 if r.action.keep_on_while:
                     parts += [W("· longer while"),
                               _ent(r.action.keep_on_while, names, "sn", r.id, "action/keep_on_while", "presence", "someone"),

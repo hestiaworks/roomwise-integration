@@ -23,7 +23,7 @@ const FONT_FACES = `
   src:url('/roomwise/frontend/fonts/barlow-700.woff2') format('woff2'); }
 @font-face { font-family:'Roboto Mono'; font-style:normal; font-weight:400 500; font-display:swap;
   src:url('/roomwise/frontend/fonts/roboto-mono-latin.woff2') format('woff2'); }
-/* Barlow has no Cyrillic: names such as "Розміщення" are drawn in Roboto, as Android draws them on
+/* Barlow has no Cyrillic: names such as "Датчик у коридорі" are drawn in Roboto, as Android draws them on
    the panel, instead of the browser's serif. Last, so a Cyrillic letter looks here first. */
 @font-face { font-family:Barlow; font-style:normal; font-weight:400; font-display:swap;
   src:url('/roomwise/frontend/fonts/roboto-cyrillic.woff2') format('woff2');
@@ -1131,6 +1131,13 @@ const textInsert = (text, what) => {
     return j;
   };
   const put = (at, add) => { lines.splice(at, 0, ...add); return { text: lines.join("\n") + "\n", line: at + 1 }; };
+  // a name not in the file yet: a second "+ Add a setting" is new_setting_2, not a line YAML would swallow
+  const fresh = (base) => {
+    const src = lines.join("\n");
+    let name = base, n = 2;
+    while (new RegExp(`\\b${name}\\b`).test(src)) name = `${base}_${n++}`;
+    return name;
+  };
   const flow = (i, open, close, item) => {
     const m = lines[i].match(new RegExp(`^(\\w+:\\s*\\${open})(.*)(\\${close})(\\s*#.*)?$`));
     if (!m) return null;
@@ -1139,19 +1146,22 @@ const textInsert = (text, what) => {
   };
   if (what === "input") {
     const i = top("inputs");
-    if (i < 0) return put(lines.length, ["inputs:", "  new_setting: {type: text, label: New setting}"]);
-    return /^inputs:\s*$/.test(lines[i]) ? put(endOf(i), ["  new_setting: {type: text, label: New setting}"]) : { text, line: i + 1 };
+    const name = fresh("new_setting");
+    if (i < 0) return put(lines.length, ["inputs:", `  ${name}: {type: text, label: New setting}`]);
+    return /^inputs:\s*$/.test(lines[i]) ? put(endOf(i), [`  ${name}: {type: text, label: New setting}`]) : { text, line: i + 1 };
   }
   if (what === "output") {
     const i = top("outputs");
-    if (i < 0) return put(lines.length, ["outputs: [new_outcome]"]);
-    return flow(i, "[", "]", "new_outcome") || { text, line: i + 1 };
+    const name = fresh("new_outcome");
+    if (i < 0) return put(lines.length, [`outputs: [${name}]`]);
+    return flow(i, "[", "]", name) || { text, line: i + 1 };
   }
   if (what === "remember") {
     const i = top("remember");
-    if (i < 0) return put(lines.length, ["remember: {new_key: null}"]);
-    if (/^remember:\s*$/.test(lines[i])) return put(endOf(i), ["  new_key: null"]);
-    return flow(i, "{", "}", "new_key: null") || { text, line: i + 1 };
+    const name = fresh("new_key");
+    if (i < 0) return put(lines.length, [`remember: {${name}: null}`]);
+    if (/^remember:\s*$/.test(lines[i])) return put(endOf(i), [`  ${name}: null`]);
+    return flow(i, "{", "}", `${name}: null`) || { text, line: i + 1 };
   }
   const i = top("states");
   if (i < 0) return put(lines.length, ["states:", "  new_state:", "    on: []"]);
@@ -2667,10 +2677,15 @@ class RoomwisePage extends HTMLElement {
 
   /** Lights by time of day, a level per light: a row per light, its Day, Evening and Night each "—" (off then),
    * "On", "Same as Settings" or "Own level". `house`: the house's level of each time of day. */
-  _levelTable(path, house = {}) {
+  _levelTable(path, house = {}, quiet = false) {
     const v = getAt(this._draft, path) || {};
+    // a light stays in the table when its last time of day is set to "—", until its ✕ is pressed
+    if (this._keepFor !== this._draft) { this._keepFor = this._draft; this._keep = {}; }
+    const keep = (this._keep[path] ||= []);
     const lights = [];
     for (const period of PERIOD_NAMES) for (const e of [...(v[period]?.dimmable || []), ...(v[period]?.regular || [])]) if (!lights.includes(e)) lights.push(e);
+    for (const e of lights) if (!keep.includes(e)) keep.push(e);
+    for (const e of keep) if (!lights.includes(e)) lights.push(e);
     const put = (next) => { setAt(this._draft, path, next); this._render(); };
     const rows = lights.map((light) => {
       const cells = PERIOD_NAMES.map((period) => {
@@ -2686,9 +2701,9 @@ class RoomwisePage extends HTMLElement {
         const caption = mode === "off" ? `<span class="small">Off at that time</span>` : "";
         return this._pairBox(period.charAt(0).toUpperCase() + period.slice(1), `${this._ddHtml(`dd:${path}/${light}/${period}`, label, opts, name)}${stepper}`, mode === "own" ? `<span class="small">%</span>` : caption);
       }).join("");
-      return `<div class="row tall"><div class="grow">${this._chipList(`${path}#${light}`, [light], () => put(removeLight(v, light)), { cls: "lt" })}<div class="form" style="grid-template-columns:repeat(3,minmax(0,1fr))">${cells}</div></div></div>`;
+      return `<div class="row tall"><div class="grow">${this._chipList(`${path}#${light}`, [light], () => { keep.splice(0, keep.length, ...keep.filter((x) => x !== light)); put(removeLight(v, light)); }, { cls: "lt" })}<div class="form" style="grid-template-columns:repeat(3,minmax(0,1fr))">${cells}</div></div></div>`;
     }).join("");
-    const add = `<div class="row"><div class="grow small">${lights.length ? "" : "No lights yet."}</div><button type="button" class="btn sm" ${this._on(() => this._openPick(`${path}#add`, "light", false, (x) => {
+    const add = `<div class="row"><div class="grow small">${lights.length || quiet ? "" : "No lights yet."}</div><button type="button" class="btn sm" ${this._on(() => this._openPick(`${path}#add`, "light", false, (x) => {
       // a new light: off by day, the house's level in the evening and at night
       if (!lights.includes(x.id)) setAt(this._draft, path, setCell(setCell(v, x.id, "evening", "same"), x.id, "night", "same"));
     }))}>+ light</button></div>${this._pickerFor(`${path}#add`)}`;
@@ -2733,7 +2748,7 @@ class RoomwisePage extends HTMLElement {
         </div>${this._extras(ctx, "stairs")}</div></section>
       <section><div class="sl">Going down <span class="est">— also a light on the 1st floor</span></div><div class="band">
         <div class="row tall"><div class="grow"><div>Lights</div>${Object.values(f.down_lights || {}).some((p) => (p.dimmable || []).length || (p.regular || []).length) ? "" : `<div class="sub">Not picked. The stairs work without it: going down just lights the stairs.</div>`}</div></div>
-        ${this._levelTable("form/down_lights", house)}
+        ${this._levelTable("form/down_lights", house, true)}
         <div class="form">
           ${this._numField("On for", "form/down_for_s", "min", { aria: "On for, minutes", scale: 60, min: 1 })}
           ${this._field("Longer while someone is seen by", keepDd, { hint: "Or nobody: just the minutes." })}
@@ -3663,7 +3678,13 @@ class RoomwisePage extends HTMLElement {
     if (this._blk.rm?.id === id) { this._blk.rm = null; this._render(); return; }
     const res = await this._ws({ type: "roomwise/block/remove", block_id: id });
     if (!res) return;
-    if (res.refusal || (res.used || []).length) { this._blk.rm = null; await this._loadBlocks(true); return; }
+    if (res.refusal || (res.used || []).length) {
+      this._blk.rm = null;
+      await this._loadBlocks(true);
+      this._error = res.refusal || `Used by ${andList(res.used)} — change those first.`;  // an iPhone has no button title
+      this._render();
+      return;
+    }
     const name = this._blocks?.mine.find((x) => x.id === id)?.name || id;
     this._blk.rm = { id, confirm: res.confirm || `Remove ‘${name}’ from My blocks? Its file is deleted. A Library block can be added again.` };
     this._render();
@@ -4616,6 +4637,14 @@ class RoomwisePage extends HTMLElement {
         else { parts.push(w("changes")); if (ev.from != null) parts.push(w("from"), chip(say(ev.from), line)); if (ev.to != null) parts.push(w("to"), chip(say(ev.to), line)); }
       }
       if (x.for) parts.push(w("for"), chip(say(typeof x.for === "number" ? time(x.for) : x.for), line));
+      const cond = x.if;
+      if (cond && typeof cond === "object") {
+        const what = cond.memory ?? cond.state ?? cond.numeric;
+        const op = cond.older_than != null ? "older than" : cond.above != null ? "above" : cond.below != null ? "below" : "is";
+        const val = cond.older_than ?? cond.above ?? cond.below ?? cond.is;
+        if (what != null) parts.push(w("· only if"), chip(say(typeof what === "string" ? what.replace(/_/g, " ") : what), line), w(op), chip(say(typeof val === "number" ? time(val) : val), line));
+        else if (cond.period) parts.push(w("· only in"), chip({ text: [].concat(cond.period).join(", "), cls: "chip" }, line));
+      }
       if (x.go) parts.push(w("→ goes to"), chip({ text: x.go, cls: "chip" }, line));
       if (x.give) parts.push(w("· gives"), chip({ text: x.give, cls: "chip" }, line));
       return `<div class="rwr" data-step="${esc(`${line}`)}"><span class="grip" aria-hidden="true"></span><span class="${kw === "after" ? "kw br" : "kw when"}">${esc(kw === "after" ? "after" : "WHEN")}</span><div class="say">${parts.join(" ")}</div><span class="ibs"></span></div>`;
@@ -4960,7 +4989,7 @@ class RoomwisePage extends HTMLElement {
     // My blocks, under their own heading: picking one puts it in as a step, its settings filled in next
     const mine = this._blocks?.mine || [];
     const mineItems = mine.map((b) => `<button type="button" role="menuitem" ${this._on(() => { rc.addOpen = false; this._rcOp({ op: "add", at: "", row: { kind: "block", block: b.id, settings: {} } }); })}>BLOCK · ${esc(b.name)}<small>${b.kind === "states" ? "a block built as states" : "a block built from steps"}</small></button>`).join("");
-    const group = mineItems ? `<div class="sl" role="presentation" style="padding:12px 16px 4px;background:none">Blocks</div>${mineItems}` : "";
+    const group = mineItems ? `<div class="sl" role="presentation" style="grid-column:1 / -1;padding:12px 16px 4px;background:var(--canvas)">Blocks</div>${mineItems}` : "";
     const menu = rc.addOpen ? `<div class="addmenu" role="menu" aria-label="Add a step">${items.map(item).join("")}${group}</div>` : "";
     return `<div class="confirm-row" style="box-shadow:none;border:1px solid var(--line)"><span class="grow">The recipe’s steps. Dashed chips are blanks, filled from each automation’s settings. A plain chip is the same for every automation.</span></div>
       <section><div class="sl">Steps <span class="est">— the same editor as an automation’s</span></div><div class="rws">${rows}<div class="rwadd"><button type="button" class="btn sm" ${this._on(() => { rc.addOpen = !rc.addOpen; rc.addMore = false; this._render(); })}>+ Add a step</button><span class="small">drag ⋮⋮ to reorder</span></div>${menu}</div></section>`;

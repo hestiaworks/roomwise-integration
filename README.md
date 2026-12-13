@@ -29,8 +29,9 @@ These three words come up all over the page, so here they are side by side:
 
 So **Add to My recipes** copies a recipe to your recipe files; it does not
 create an automation. To get an automation, use **New automation**, or
-**Make an automation from it** after adding. Blocks work the same way: **Add**
-copies a Library block to **My blocks**, and recipes use it from there.
+**Make an automation from it** after adding. Blocks work the same way: **Add to My blocks**
+copies a Library block to **My blocks**, and recipes use it from there. A block from the
+Library has to be added before a recipe's **+ Add a step** menu offers it.
 
 It can take over from the automations you already have, one at a time, so the
 old and the new never both act.
@@ -226,8 +227,10 @@ lists, like Recipes:
 - **My blocks** — your copies, one file each, in `<config>/roomwise/blocks/`
   (for example `/config/roomwise/blocks/light_for_a_while.yaml`). **+ New
   block** starts one from scratch. **Remove** deletes a block's file after
-  asking; a block a recipe or another block uses can't be removed until
-  those are changed.
+  asking; a block a recipe, another block or an automation's own steps use
+  can't be removed until those are changed. A block's **Settings** and
+  **States** tabs show what the file says; to change it, use **Edit in the file**
+  (or the **+ Add …** buttons, which write the line for you).
 
 A block is built one of two ways:
 
@@ -401,8 +404,8 @@ a used helper is never offered for deletion.
 - **Now** — what is on, and why, room by room.
 - **Automations** — every automation by room, with a switch for each; open one
   for its **Now**, **Settings** and **Steps** (and **Trips** for a staircase:
-  each passage, its direction and time). **Import from Home Assistant** and
-  **Recipes** open from here.
+  each passage, its direction and time). **Import from Home Assistant**,
+  **Recipes** and **Blocks** open from here.
 - **Activity** — what happened, day by day. Tap a line to see why: the sensor,
   the period, the setting that led to it.
 - **Settings** — the house values every automation starts from, the
@@ -447,7 +450,7 @@ The page works at phone width.
 - Your automations don't change. Stored data gains two small lists (cached
   blocks and dismissed block updates) and each tariff zone gets an id; going
   back to 0.2 after upgrading is not supported.
-- **My staircase** shows **Update available**. Taking it keeps every light and
+- Your copy of **Staircase** shows **Update available**. Taking it keeps every light and
   level you had and sets Day to off ("—"), so the stairs behave as before until
   you choose a Day setting. Until you take it, the 0.2 copy keeps running.
 - Your copies of the recipes that come with Roomwise take the sentences from the

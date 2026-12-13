@@ -16,7 +16,7 @@ it.
 Both are licensed under the SIL Open Font License 1.1, which permits
 redistribution as part of this integration; see `OFL.txt`.
 
-Barlow has no Cyrillic. Entity names are often Cyrillic ("Розміщення"), and
+Barlow has no Cyrillic. Entity names are often Cyrillic ("Датчик у коридорі"), and
 without a face of their own they fell back to the browser's serif. The Cyrillic
 subset of Roboto — what Android draws them in on the panel, where Barlow has no
 Cyrillic either — is declared as part of the Barlow family for the Cyrillic

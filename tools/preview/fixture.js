@@ -2004,7 +2004,7 @@ window.RW_FIXTURE = {
     "light.staircase_led": "Staircase LED",
     "light.fixture_rail_led": "Handrail LED",
     "light.kitchen_led": "Kitchen LED",
-    "binary_sensor.entryway": "Розміщення в передпокої"
+    "binary_sensor.entryway": "Датчик у коридорі"
    },
    "does": [
     {
@@ -2069,7 +2069,7 @@ window.RW_FIXTURE = {
      "v": "40 %"
     },
     {
-     "k": "Розміщення в передпокої",
+     "k": "Датчик у коридорі",
      "v": "nobody · not keeping it on"
     },
     {
@@ -2520,7 +2520,7 @@ window.RW_FIXTURE = {
        "cls": "w"
       },
       {
-       "text": "Розміщення в передпокої",
+       "text": "Датчик у коридорі",
        "cls": "chip sn",
        "edit": {
         "id": "stairs.down",
@@ -15625,7 +15625,7 @@ window.RW_FIXTURE = {
    "entities": [
     {
      "entity_id": "binary_sensor.entryway",
-     "name": "Розміщення в передпокої",
+     "name": "Датчик у коридорі",
      "area": "entryway"
     },
     {
@@ -16133,7 +16133,7 @@ window.RW_FIXTURE = {
    "entities": [
     {
      "entity_id": "binary_sensor.entryway",
-     "name": "Розміщення в передпокої",
+     "name": "Датчик у коридорі",
      "area": "entryway"
     },
     {
