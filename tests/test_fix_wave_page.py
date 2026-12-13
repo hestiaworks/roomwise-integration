@@ -17,7 +17,7 @@ README = Path(__file__).parent.parent / "README.md"
 
 def test_page_2_the_blocks_heading_spans_the_menu_on_the_canvas_colour():
     js = PAGE.read_text(encoding="utf-8")
-    assert 'style="grid-column:1 / -1;padding:12px 16px 4px;background:var(--canvas)">Blocks</div>' in js
+    assert 'style="grid-column:1 / -1;height:auto;margin:0;padding:12px 16px 4px;background:var(--canvas)">Blocks</div>' in js
 
 
 def test_page_3_going_down_with_levels_does_not_read_on_at_for():

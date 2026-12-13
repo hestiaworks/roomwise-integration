@@ -4989,7 +4989,7 @@ class RoomwisePage extends HTMLElement {
     // My blocks, under their own heading: picking one puts it in as a step, its settings filled in next
     const mine = this._blocks?.mine || [];
     const mineItems = mine.map((b) => `<button type="button" role="menuitem" ${this._on(() => { rc.addOpen = false; this._rcOp({ op: "add", at: "", row: { kind: "block", block: b.id, settings: {} } }); })}>BLOCK · ${esc(b.name)}<small>${b.kind === "states" ? "a block built as states" : "a block built from steps"}</small></button>`).join("");
-    const group = mineItems ? `<div class="sl" role="presentation" style="grid-column:1 / -1;padding:12px 16px 4px;background:var(--canvas)">Blocks</div>${mineItems}` : "";
+    const group = mineItems ? `<div class="sl" role="presentation" style="grid-column:1 / -1;height:auto;margin:0;padding:12px 16px 4px;background:var(--canvas)">Blocks</div>${mineItems}` : "";
     const menu = rc.addOpen ? `<div class="addmenu" role="menu" aria-label="Add a step">${items.map(item).join("")}${group}</div>` : "";
     return `<div class="confirm-row" style="box-shadow:none;border:1px solid var(--line)"><span class="grow">The recipe’s steps. Dashed chips are blanks, filled from each automation’s settings. A plain chip is the same for every automation.</span></div>
       <section><div class="sl">Steps <span class="est">— the same editor as an automation’s</span></div><div class="rws">${rows}<div class="rwadd"><button type="button" class="btn sm" ${this._on(() => { rc.addOpen = !rc.addOpen; rc.addMore = false; this._render(); })}>+ Add a step</button><span class="small">drag ⋮⋮ to reorder</span></div>${menu}</div></section>`;
