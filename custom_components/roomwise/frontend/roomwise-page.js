@@ -4103,16 +4103,19 @@ class RoomwisePage extends HTMLElement {
     ctx.info = this._infoFor(rid, ctx);
     ctx.used = new Set();
     // a version 2 copy (its lights are a plain list) keeps the generic form until it takes the update
-    if (rid === "staircase" && !Array.isArray(this._draft?.form?.lights)) return this._stairForm(ctx);
+    const v2stairs = rid === "staircase" && Array.isArray(this._draft?.form?.lights);
+    if (rid === "staircase" && !v2stairs) return this._stairForm(ctx);
     if (rid === "fan") return this._fanForm(ctx);
     if (rid === "gentle_curtains") return this._gentleForm(ctx);
     if (rid === "wall_switch") return this._switchForm(ctx);
     if (rid === "motion_light") return this._motionForm(ctx);
     // any other recipe — a Library one, or one made by hand: its own sections, a field per input
-    if (ctx.info?.sections?.length) return this._inputsForm(ctx.info, ctx);
-    const words = GENERIC_FORMS[rid];
-    if (words) return this._genericForm(words, ctx);
-    return "";
+    // (the 0.2 staircase also keeps its own times of day and its "Replaces …" line, as 0.2.1 drew them)
+    const body = ctx.info?.sections?.length ? this._inputsForm(ctx.info, ctx)
+      : GENERIC_FORMS[rid] ? this._genericForm(GENERIC_FORMS[rid], ctx) : "";
+    if (!v2stairs) return body;
+    const periods = this._periodsLine();
+    return `${body}${periods.form}${this._replaces([periods.line], ctx)}`;
   }
 
   /** Sections of fields, each field by its kind (see GENERIC_FORMS). */

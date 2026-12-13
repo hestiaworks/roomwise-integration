@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..house import HouseSettings, resolve, validate_house
-from ..model import Automation, RecipeLink, Row
+from ..model import Automation, RecipeLink, Row, own_rows
 from ..sentence import Part
 from .kinds import field_error
 
@@ -131,7 +131,7 @@ def edit_steps(a: Automation, house: HouseSettings) -> Automation:
     """The automation with its built rows as its own; the form goes, nothing else changes."""
     if a.recipe is None:
         return a
-    return replace(a, rows=rows_of(a, house), recipe=None, made_from=a.recipe.id)
+    return replace(a, rows=own_rows(rows_of(a, house)), recipe=None, made_from=a.recipe.id)
 
 
 def recipe_note(recipe_id: str) -> str:

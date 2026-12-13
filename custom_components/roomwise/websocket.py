@@ -1185,6 +1185,9 @@ def _block_used_by(co, bid: str) -> dict[str, list[str]]:
 
 def _block_used_words(used: Mapping[str, list[str]]) -> str:
     n = len(used["recipes"]) + len(used["blocks"])
+    if not n and used.get("own"):  # only automations' own steps run it: say who (Remove is off for them)
+        own = used["own"]
+        return "used by " + (own[0] if len(own) == 1 else ", ".join(own[:-1]) + " and " + own[-1])
     return "not used yet" if not n else f"used by {n} recipe{'s' if n != 1 else ''}"
 
 

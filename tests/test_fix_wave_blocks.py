@@ -214,3 +214,30 @@ async def test_page_1_a_block_run_only_by_own_steps_cannot_be_removed(hass, hass
     assert "Porch own steps" in ask["refusal"]
     with pytest.raises(BlockInUse):
         await co.block_book.async_remove("light_for_a_while")
+
+
+async def test_n2_a_block_edit_that_waits_is_not_a_change(hass, rw_machine, monkeypatch):
+    co = runtime_of(hass).coordinator
+    co.block_book.incoming["cycle_states"] = co.block_book.files()["cycle_states"]
+    waited = []
+
+    async def waits(bid, new):
+        waited.append(bid)
+        return False
+    monkeypatch.setattr(co, "_take_one_incoming_block", waits)
+    assert await co._take_incoming_blocks() is False and waited == ["cycle_states"]
+
+    async def takes(bid, new):
+        return True
+    monkeypatch.setattr(co, "_take_one_incoming_block", takes)
+    assert await co._take_incoming_blocks() is True
+
+
+def test_n3_a_block_only_own_steps_run_says_who():
+    from custom_components.roomwise.websocket import _block_used_words
+
+    base = {"recipes": [], "blocks": [], "automations": []}
+    assert _block_used_words({**base, "own": ["Landing light"]}) == "used by Landing light"
+    assert _block_used_words({**base, "own": ["A", "B"]}) == "used by A and B"
+    assert _block_used_words({**base, "own": []}) == "not used yet"
+    assert _block_used_words({**base, "recipes": ["R"], "own": ["A"]}) == "used by 1 recipe"

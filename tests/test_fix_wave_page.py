@@ -72,3 +72,11 @@ def test_page_8_a_light_stays_in_the_table_until_its_cross_is_pressed():
     js = PAGE.read_text(encoding="utf-8")
     assert "for (const e of keep) if (!lights.includes(e)) lights.push(e);" in js
     assert '"form/down_lights", house, true' in js
+
+
+def test_n4_the_v2_staircase_form_keeps_its_times_of_day_and_replaces_line():
+    js = PAGE.read_text(encoding="utf-8")
+    i = js.index("const v2stairs = ")
+    j = js.index("\n  }\n", i)
+    body = js[i:j]
+    assert "this._periodsLine()" in body and "this._replaces([periods.line], ctx)" in body

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
 SCHEMA = 1
@@ -174,6 +174,20 @@ def row_to_dict(r: Row) -> dict:
     if r.branches:
         out["branches"] = {k: [row_to_dict(x) for x in v] for k, v in r.branches.items()}
     return out
+
+
+def own_rows(rows) -> tuple[Row, ...]:
+    """Rows that become an automation's own: a recipe-built light action marked `by_time` (a brightness
+    per period; a period not listed sends nothing) is written as its `levels`, which is stored and
+    means the same, so the rule survives the store (the marker itself is never stored)."""
+    out = []
+    for r in rows:
+        a = r.action
+        if a is not None and a.by_time and isinstance(a.brightness, Mapping) and a.kind == "light_on":
+            a = replace(a, brightness=None, by_time=False,
+                        levels={p: {t: pct for t in a.targets} for p, pct in a.brightness.items()})
+        out.append(replace(r, action=a, branches={k: own_rows(v) for k, v in r.branches.items()}))
+    return tuple(out)
 
 
 def automation_from_dict(d: Mapping) -> Automation:

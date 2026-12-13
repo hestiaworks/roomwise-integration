@@ -467,7 +467,7 @@ _JSON = {"from_": "from", "is_": "is"}
 
 def set_row_value(rows, row_id: str, path: str, value: Any):
     """The rows with the value at one row's edit path set (an own copy's "change it here only")."""
-    from ..model import row_from_dict, row_to_dict
+    from ..model import own_rows, row_from_dict, row_to_dict
 
     def walk(items: list[dict]) -> bool:
         for d in items:
@@ -485,7 +485,7 @@ def set_row_value(rows, row_id: str, path: str, value: Any):
                 return True
         return False
 
-    dicts = [row_to_dict(r) for r in rows]
+    dicts = [row_to_dict(r) for r in own_rows(rows)]
     if not walk(dicts):
         raise KeyError(f"There is no step {row_id}")
     return tuple(row_from_dict(d) for d in dicts)

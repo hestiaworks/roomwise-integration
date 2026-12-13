@@ -42,6 +42,7 @@ from ..recipes.words import _parse, _Render
 from .base import Command, Ctx, HelperValue, Input, Link, LogLine, Outcome, Reading, Result, Timer
 
 MAX_TRANSITIONS = 10
+BURST = timedelta(seconds=1)  # runs this close after a zero-time re-arm are one cascade
 AFTER = "after"
 LEFT = "left_after"  # memory: the `since` whose `after:` catch-up left as it was
 FOR = "for."
@@ -110,7 +111,10 @@ class _Run:
             self.mem["vars"] = dict(self.mem.get("vars") or {})
             self.mem["held"] = dict(self.mem.get("held") or {})
             burst = self.mem.get("burst")
-            if isinstance(burst, Mapping) and burst.get("at") == _iso(self.now) and isinstance(burst.get("n"), int):
+            at = _when(burst.get("at")) if isinstance(burst, Mapping) else None
+            # the run before re-armed a timer for its own instant: this one, a few ms later by the real
+            # clock, goes on counting (a frozen clock gives the same instant)
+            if at is not None and isinstance(burst.get("n"), int) and timedelta(0) <= self.now - at < BURST:
                 self.count = burst["n"]
         else:
             self.mem = _fresh(self.f, self.now, (memory or {}).get("vars") if isinstance(memory, Mapping) else None)

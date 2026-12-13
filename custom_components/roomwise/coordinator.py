@@ -662,7 +662,8 @@ class RoomwiseCoordinator:
                     self.block_book.incoming.pop(bid, None)
                     self.block_book.problems[bid] = [p]
                 else:
-                    await self._take_one_incoming_block(bid, new)
+                    changed |= await self._take_one_incoming_block(bid, new)
+                    continue  # waiting is no change: nothing to clear or re-watch
                 changed = True
             except Exception as err:  # noqa: BLE001 - one file never stops the timer, the start or the others
                 _LOGGER.exception("Roomwise: %s.yaml (a block) can't be taken; the last good version keeps running", bid)
@@ -674,26 +675,28 @@ class RoomwiseCoordinator:
                 changed = True
         return changed
 
-    async def _take_one_incoming_block(self, bid: str, new) -> None:
+    async def _take_one_incoming_block(self, bid: str, new) -> bool:
+        """True when the version was taken; False when it waits (or was saved from the page meanwhile)."""
         old = self.block_book.mine.get(bid)
         if old is None:
             self.block_book.adopt(bid)
             await self.config.async_save()
-            return
+            return True
         async with self._block_locks(bid):
             if self.block_book.incoming.get(bid) is not new:
-                return  # saved from the page meanwhile
+                return False  # saved from the page meanwhile
             change = self.block_change(old, new)
             if why := apply.blocked(change, self.runtime.runs, {aid: a.name for aid, a in self.config.automations.items()}):
                 key = f"block:{bid}"
                 if self._deferred.get(key) != new.text:
                     _LOGGER.info("Roomwise: %s.yaml (a block) changed; taken once this is over: %s", bid, why)
                     self._deferred[key] = new.text
-                return
+                return False
             self._deferred.pop(f"block:{bid}", None)
             self.block_book.adopt(bid)
             await self.config.async_save()
             await self._apply_block(old, new, change)
+            return True
 
     # ---- My blocks: an edit reaching its users ------------------------------------------------
 
