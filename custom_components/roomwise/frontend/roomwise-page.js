@@ -4081,7 +4081,8 @@ class RoomwisePage extends HTMLElement {
     ctx.rid = rid;
     ctx.info = this._infoFor(rid, ctx);
     ctx.used = new Set();
-    if (rid === "staircase") return this._stairForm(ctx);
+    // a version 2 copy (its lights are a plain list) keeps the generic form until it takes the update
+    if (rid === "staircase" && !Array.isArray(this._draft?.form?.lights)) return this._stairForm(ctx);
     if (rid === "fan") return this._fanForm(ctx);
     if (rid === "gentle_curtains") return this._gentleForm(ctx);
     if (rid === "wall_switch") return this._switchForm(ctx);

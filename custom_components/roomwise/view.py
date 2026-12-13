@@ -351,6 +351,12 @@ def quick(a: Automation, form: Mapping, names: Mapping[str, str], house: HouseSe
         out = [_q("margin", "Margin", form["margin"], "%", 1)] if form.get("humidity") and form.get("margin") else []
         return [*out, _q("after_s", "After the light goes off", form["after_s"], "min", 1, 60),
                 _q("max_s", "At most", form["max_s"], "min", 5, 60)]
+    if r == "staircase" and isinstance(form.get("lights"), (list, tuple)):  # a version 2 copy: 0.2's fields
+        out = [_q("evening_pct", "Stairs evening", form["evening_pct"], "%", 5), _q("night_pct", "night", form["night_pct"], "%", 5)]
+        if form.get("down_lights"):
+            light = names.get(form["down_lights"][0]) or form["down_lights"][0]
+            out.append(_q("down_night_pct", f"{light} night", form["down_night_pct"], "%", 5))
+        return [*out, _q("window_s", "Other sensor within", form["window_s"], "s", 5)]
     if r == "staircase":
         # a level per time of day while the period's lights share one (lights by time of day)
         out = [_q(f"lights.{p}", label, pct, "%", 5) for p, label in (("evening", "Stairs evening"), ("night", "night"))
