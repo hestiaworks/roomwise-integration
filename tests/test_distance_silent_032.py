@@ -114,3 +114,31 @@ def test_the_page_says_it_under_the_sensor():
     from pathlib import Path
     js = (Path(__file__).parents[1] / "custom_components/roomwise/frontend/roomwise-page.js").read_text()
     assert "info.also?.[e]" in js
+
+
+# --- fix wave N4, N5 -----------------------------------------------------------------------------------------
+
+async def test_episodes_while_the_distance_sensor_is_unavailable_do_not_count(hass, hass_storage, freezer):
+    rw = await _start(hass, hass_storage, freezer, staircase(max_m=2.5))
+    await set_state(hass, BOTTOM_M, "unavailable")
+    await _episodes_plain(hass, DISTANCE_EPISODES + 2)
+    assert BOTTOM_M not in view.automation_detail(rw.coordinator, "staircase_lights", T0)["also"]
+
+
+async def _episodes_plain(hass, n):
+    for _ in range(n):
+        await set_state(hass, BOTTOM, "on")
+        await set_state(hass, BOTTOM, "off")
+
+
+async def test_a_sensor_no_automation_uses_any_more_is_forgotten(hass, hass_storage, freezer):
+    rw = await _start(hass, hass_storage, freezer, staircase(max_m=2.5))
+    await set_state(hass, BOTTOM_M, "0", {"unit_of_measurement": "m"})
+    await _episodes(hass, 2)
+    assert BOTTOM_M in rw.runtime.distance_seen
+    from dataclasses import replace
+    co = rw.coordinator
+    a = co.config.automations["staircase_lights"]
+    co.config.automations["staircase_lights"] = replace(a, enabled=False)
+    co._rewatch()
+    assert BOTTOM_M not in rw.runtime.distance_seen

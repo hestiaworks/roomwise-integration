@@ -1691,6 +1691,8 @@ class RoomwiseCoordinator:
                 gentle_watch.setdefault(cover, set()).add((aid, row_id))
         self._watched_by = watched_by
         self._distance_pairs = self._distances_of()
+        for gone in [k for k in self.runtime.distance_seen if k not in self._distance_pairs]:
+            del self.runtime.distance_seen[gone]   # no automation uses it (or its limit) any more
         self._pressed_by = {d: frozenset(ids) for d, ids in pressed_by.items()}
         self._pressed_on = {t: frozenset(ids) for t, ids in pressed_on.items()}
         self._hear_topics()
@@ -1733,7 +1735,8 @@ class RoomwiseCoordinator:
                 self._notify()
         if new.state == "on" and (old is None or old.state != "on"):
             for distance, sensors in self._distance_pairs.items():
-                if eid in sensors:
+                d = self.hass.states.get(distance)
+                if eid in sensors and d is not None and d.state not in ("unavailable", "unknown"):  # a dead one says nothing
                     mine = seen.setdefault(distance, {"episodes": 0, "read": None})
                     if mine["read"] is None:
                         mine["episodes"] += 1
