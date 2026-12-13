@@ -226,7 +226,7 @@ def _by_time_of_day(kind: str, value: Any, house: HouseSettings) -> tuple[tuple[
     one = [set(lv.values()) for lv in levels.values()]
     if len(sets) <= 1 and all(len(x) == 1 and None not in x for x in one):
         first = next(iter(levels.values()), {})
-        return tuple(first), {"brightness": {p: next(iter(lv.values())) for p, lv in levels.items()}}
+        return tuple(first), {"brightness": {p: next(iter(lv.values())) for p, lv in levels.items()}, "by_time": True}
     return tuple(every), {"levels": levels}
 
 

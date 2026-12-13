@@ -133,7 +133,8 @@ def _holds(c: Condition, ctx: Ctx, period: str, fired: Trigger | None) -> bool:
 
 def _for_period(action: Action, period: str) -> tuple[Action, ...]:
     """The action as it is sent in this period: a brightness by time of day becomes the period's
-    (a period it doesn't list has no lights then: nothing is sent); a level per light (`levels`)
+    (a period it doesn't list has no lights then: nothing is sent, but only for an action the recipe
+    compiler marked `by_time`; any other row keeps 0.2's rule: on, no brightness); a level per light (`levels`)
     becomes one action per distinct level, its lights in order of first appearance (`None`: on,
     no brightness), and nothing when the period has no lights."""
     if action.levels:
@@ -143,7 +144,7 @@ def _for_period(action: Action, period: str) -> tuple[Action, ...]:
                 groups.setdefault(pct, []).append(light)
         return tuple(replace(action, targets=tuple(ts), brightness=pct, levels={}) for pct, ts in groups.items())
     if isinstance(action.brightness, Mapping):
-        if action.kind == "light_on" and action.brightness and period not in action.brightness:
+        if action.by_time and action.kind == "light_on" and action.brightness and period not in action.brightness:
             return ()
         return (replace(action, brightness=action.brightness.get(period)),)
     return (action,)

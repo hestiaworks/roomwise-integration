@@ -67,6 +67,10 @@ class Action:
     # lights by time of day, a level per light: {period: {light: pct | None}} (None: on, no level).
     # The engine sends one command per distinct level in the period; a period not here sends nothing.
     levels: Mapping[str, Mapping[str, int | None]] = field(default_factory=dict)
+    # Set only by the recipe compiler for a lights-by-time-of-day value: a period that value doesn't list
+    # sends nothing. Every other row keeps 0.2's rule (no level for the period: on, no brightness).
+    # Never stored, never compared.
+    by_time: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -131,6 +135,8 @@ def _flat_to(obj) -> dict:
             continue
         if f.name == "kind":
             out["kind"] = v
+            continue
+        if f.name == "by_time":
             continue
         out[_JSON_NAMES.get(f.name, f.name)] = list(v) if isinstance(v, tuple) else _copy(v)
     return out
