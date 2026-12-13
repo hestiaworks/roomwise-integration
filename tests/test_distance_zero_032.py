@@ -26,7 +26,7 @@ from .blocktest import (
     unavailable,
 )
 from .conftest import calls, fire_time, set_state
-from .test_block_direction import BOTTOM_M, SETTINGS, TOP_M, a_on, b_on
+from .test_block_direction import BOTTOM, BOTTOM_M, SETTINGS, TOP_M, a_on, b_on
 from .test_block_presence import NEAR
 from .test_e2e_staircase import (
     BOTTOM_M as E_BOTTOM_M,
@@ -270,3 +270,28 @@ def test_the_bottom_at_zero_still_starts_nothing_when_no_passage_is_open():
 def test_the_bottom_at_zero_after_the_window_does_not_complete():
     r = run(DIR17, [b_on(T0), a_on(T0 + s(40), 0)])
     assert "down" not in outcomes(r)
+
+
+# --- fix wave N1: an end that has arrived in its episode ignores its near readings ---------------------------------
+
+def _bottom_off(t):
+    from .blocktest import sensor_off
+    return sensor_off(t, BOTTOM)
+
+
+def test_no_phantom_one_end_after_a_descent():
+    r = run(DIR17, [b_on(T0), a_on(T0 + s(8), 0), Feed_state(BOTTOM_M, T0 + s(10), 1.5, 0)])
+    assert outcomes(r) == ["down"] and r.memory.get("first") is None
+    assert [t["dir"] for t in trips(r)] == ["down"]
+
+
+def test_no_phantom_after_a_trip_that_started_at_the_bottom_either():
+    r = run(DIR17, [a_on(T0, 0), Feed_state(BOTTOM_M, T0 + s(2), 1.5, 0), b_on(T0 + s(6)),
+                    Feed_state(BOTTOM_M, T0 + s(8), 3.0, 1.5), Feed_state(BOTTOM_M, T0 + s(9), 1.0, 3.0)])
+    assert outcomes(r) == ["up"] and r.memory.get("first") is None
+
+
+def test_the_next_episode_counts_again_once_the_sensor_went_off():
+    r = run(DIR17, [b_on(T0), a_on(T0 + s(8), 0), _bottom_off(T0 + s(20)),
+                    a_on(T0 + s(60), 0), Feed_state(BOTTOM_M, T0 + s(62), 1.5, 0)])
+    assert r.memory.get("first") == "a"

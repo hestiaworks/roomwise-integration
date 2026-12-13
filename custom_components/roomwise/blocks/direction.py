@@ -137,6 +137,8 @@ class Direction:
                     # (the bottom completing an open passage is never filtered; the top keeps its rule)
                 return end
         for end in ("a", "b"):
+            if (memory.get("arrived") or {}).get(end):
+                continue    # it has arrived in this presence episode: its near readings are the same person
             if comes_near(settings.get(f"{end}_distance"), settings.get(f"{end}_max_m"), settings.get(end), "on", inp, ctx):
                 return end
         return None
@@ -174,6 +176,7 @@ class Direction:
         cancel: list[str] = []
         lines: list[LogLine] = []
         window = timedelta(seconds=_window(settings))
+        self._episodes(settings, mem, inp, ctx)
 
         if inp.kind == "start" and mem.get("first"):
             timers.append(Timer(WINDOW, datetime.fromisoformat(mem["at"]) + window))
@@ -186,7 +189,7 @@ class Direction:
             if end == "b" and not _distance(settings, "b", ctx)[1]:
                 self._ignored(settings, "b", ctx, trips, lines)  # walking past upstairs: the passage stays as it was
             elif self._completes(settings, mem, end, ctx):
-                self._passage(settings, mem, live, ctx, out, trips, lines)
+                self._passage(settings, mem, end, live, ctx, out, trips, lines)
                 cancel.append(WINDOW)
             else:
                 self._first(settings, mem, end, live, ctx, trips, timers, lines)
@@ -195,6 +198,27 @@ class Direction:
             cancel.append(WINDOW)
         return Result(mem, outcomes=tuple(out), timers=tuple(timers), cancel=tuple(dict.fromkeys(cancel)),
                       log=tuple(lines), trips=tuple(trips))
+
+    @staticmethod
+    def _episodes(settings: Mapping, mem: dict, inp: Input, ctx: Ctx) -> None:
+        """`arrived`: the ends that have counted in their sensor's current presence episode; an end's sensor
+        turning off (or not being on at a start) ends its episode."""
+        arrived = dict(mem.get("arrived") or {})
+        for end in ("a", "b"):
+            sensor = settings.get(end)
+            if not arrived.get(end) or not sensor:
+                continue
+            if inp.kind == "start":
+                r = ctx.states.get(sensor)
+                gone = r is None or r.state != "on"
+            else:
+                gone = inp.entity == sensor and inp.new is not None and inp.new.state != "on"
+            if gone:
+                arrived.pop(end)
+        if arrived:
+            mem["arrived"] = arrived
+        else:
+            mem.pop("arrived", None)
 
     def _arrived(self, inp: Input) -> bool:
         return (inp.new is not None and inp.new.state == "on"
@@ -208,6 +232,7 @@ class Direction:
                 self._ignored(settings, "a", ctx, trips, lines)
                 return
         again = mem.get("first") == end
+        mem["arrived"] = {**(mem.get("arrived") or {}), end: True}
         mem.update(first=end, at=ctx.now.isoformat(), a_m=m,
                    period=mem["period"] if again else ctx.period,
                    live=(bool(mem.get("live")) or live) if again else live)
@@ -222,8 +247,9 @@ class Direction:
                            ignored=True))
         lines.append(self._ignored_line(settings, ctx, m, limit, end))
 
-    def _passage(self, settings, mem: dict, live: bool, ctx: Ctx, out, trips, lines) -> None:
+    def _passage(self, settings, mem: dict, end: str, live: bool, ctx: Ctx, out, trips, lines) -> None:
         at = datetime.fromisoformat(mem["at"])
+        mem["arrived"] = {**(mem.get("arrived") or {}), end: True}
         dir_ = "up" if mem["first"] == "a" else "down"
         m = mem.get("a_m") if dir_ == "up" else _bottom(settings, ctx)[0]
         # The stairs were lit by the first sensor if it came as a trigger, else by this one.
