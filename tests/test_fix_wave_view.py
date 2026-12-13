@@ -21,3 +21,15 @@ def test_recipes_3_a_version_2_staircase_keeps_0_2s_card_steppers():
     assert fields[-1][0] == "window_s"
     if form.get("down_lights"):
         assert ("down_night_pct", "40") in fields
+
+
+def test_recipes_5_a_staircase_with_day_lights_gets_a_day_stepper():
+    from custom_components.roomwise.house import HouseSettings
+    from custom_components.roomwise.model import Automation, RecipeLink
+
+    lights = {"day": {"dimmable": ["light.s"], "levels": {"light.s": 20}},
+              "evening": {"dimmable": ["light.s"], "levels": {"light.s": 30}},
+              "night": {"dimmable": ["light.s"], "levels": {"light.s": 5}}}
+    a = Automation("s", "Stairs", enabled=True, recipe=RecipeLink("staircase", 3, {}))
+    got = [(q["field"], q["label"], q["val"]) for q in view.quick(a, {"lights": lights, "down_lights": {}, "window_s": 30}, {}, HouseSettings())]
+    assert got[:3] == [("lights.day", "Stairs day", "20"), ("lights.evening", "evening", "30"), ("lights.night", "night", "5")]

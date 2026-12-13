@@ -359,8 +359,8 @@ def quick(a: Automation, form: Mapping, names: Mapping[str, str], house: HouseSe
         return [*out, _q("window_s", "Other sensor within", form["window_s"], "s", 5)]
     if r == "staircase":
         # a level per time of day while the period's lights share one (lights by time of day)
-        out = [_q(f"lights.{p}", label, pct, "%", 5) for p, label in (("evening", "Stairs evening"), ("night", "night"))
-               if (pct := _level_of(form.get("lights"), p, house)) is not None]
+        shown = [(p, pct) for p in ("day", "evening", "night") if (pct := _level_of(form.get("lights"), p, house)) is not None]
+        out = [_q(f"lights.{p}", f"Stairs {p}" if n == 0 else p, pct, "%", 5) for n, (p, pct) in enumerate(shown)]
         down = form.get("down_lights")
         if (pct := _level_of(down, "night", house)) is not None:
             light = down["night"]["dimmable"][0]

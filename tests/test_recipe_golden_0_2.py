@@ -180,3 +180,10 @@ def test_formgen_is_seeded():
 
     r = LIBRARY["wall_switch"]
     assert random_form(r, random.Random(1)) == random_form(r, random.Random(1))
+
+
+@pytest.mark.parametrize("rid", sorted(set(GOLDEN_0_2) - {"staircase"}))
+def test_no_0_2_form_key_is_renamed(rid):
+    """Form keys are never renamed: every key 0.2's fields had is still a field of the Library file (the
+    staircase's four retired keys are pinned in test_staircase_v3)."""
+    assert {f["key"] for f in GOLDEN_0_2[rid]["fields"]} <= {i.key for i in LIBRARY[rid].inputs}
