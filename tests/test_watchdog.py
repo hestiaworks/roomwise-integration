@@ -170,3 +170,40 @@ def test_sensors_silent_is_made_only_when_asked():
     a = new_from_recipe("watchdog", None, {"entities": [E], "sensors_silent": True}, "Sensor watchdog")
     (made,) = [r for r in rows_of(a, HouseSettings()) if r.kind == "makes"]
     assert made.settings["enabled"] is True
+
+
+# --- 0.3.2 (F3): `unknown` is out too, and flipping between the two keeps the count -----------------
+
+def _flip(entity, state_, t, old_state):
+    return state_feed(entity, Reading(state_, {"friendly_name": NAME}, changed=t, reported=t), t,
+                      old=Reading(old_state, {}, changed=t - m(1), reported=t - m(1)))
+
+
+def test_a_real_outage_flipping_between_unavailable_and_unknown_is_told_once_after_the_limit():
+    """The real trace (2.8 h, mostly `unknown`): every flip used to restart the 120 min."""
+    flips = [(1, "unknown", "unavailable"), (3, "unavailable", "unknown"), (5, "unknown", "unavailable"),
+             (60, "unavailable", "unknown"), (61, "unknown", "unavailable"), (110, "unavailable", "unknown")]
+    r = run(WD, [unavailable_at(E, T0, last=T0 - m(5)), *[_flip(E, s_, T0 + m(at), o) for at, s_, o in flips],
+                 timer(E, T0 + m(120))])
+    assert outcomes(r) == ["silent"]
+    assert memory(r)[E] == (T0 - m(5)).isoformat()                    # counted from the first time it went out
+
+
+def test_unknown_alone_counts_as_out():
+    r = run(WD, [_flip(E, "unknown", T0, "21.5"), timer(E, T0 + m(120))])
+    assert outcomes(r) == ["silent"]
+
+
+def test_a_flip_keeps_the_timer():
+    r = run(WD, [unavailable_at(E, T0), _flip(E, "unknown", T0 + m(30), "unavailable")])
+    assert timers(r) == {E: T0 + m(120)} and memory(r)[E] == T0.isoformat()
+
+
+def test_only_a_real_value_ends_it():
+    r = run(WD, [unavailable_at(E, T0), _flip(E, "unknown", T0 + m(30), "unavailable"), back_at(E, T0 + m(40))])
+    assert memory(r) == {} and timers(r) == {} and outcomes(r) == []
+
+
+def test_start_with_the_sensor_unknown_watches_it():
+    r = run(WD, [start(T0)], states={E: Reading("unknown", changed=T0 - m(10), reported=T0 - m(10))})
+    assert memory(r)[E] == (T0 - m(10)).isoformat() and timers(r) == {E: T0 + m(110)}

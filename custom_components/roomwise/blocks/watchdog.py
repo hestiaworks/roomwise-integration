@@ -1,7 +1,7 @@
 """Sensor watchdog: a sensor unavailable (or silent) for a while is reported. Pure module.
 
 Parity with the old "Battery Zigbee sensor stopped reporting" automation: a sensor that stays
-`unavailable` for `for_min` (120) gives the outcome `silent` and, for each sensor, a persistent
+`unavailable` or `unknown` for `for_min` (120) gives the outcome `silent` and, for each sensor, a persistent
 notification ("Zigbee sensor stopped reporting" / "{name} has been silent since {since}. Press
 the button on the device.") and a short message to the phones ("Check the disconnected
 sensors"). `{since}` is when its last reading came (the old one used the reading's last
@@ -24,6 +24,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
+from ..gone import GONE
 from ..model import Action
 from . import register
 from .base import Command, Ctx, HelperValue, Input, Link, LogLine, Outcome, Reading, Result, Timer
@@ -38,7 +39,6 @@ DEFAULTS: Mapping[str, Any] = {
     "phone_message": "Check the disconnected sensors",
     "notify_targets": (PERSISTENT,),
 }
-UNAVAILABLE = "unavailable"
 SINCE_FORMAT = "%d %b %H:%M"
 
 
@@ -72,6 +72,11 @@ def _last(r: Reading | None) -> datetime | None:
     return None if r is None else (r.reported or r.changed)
 
 
+def _out(r: Reading | None) -> bool:
+    """Out of reach: `unavailable` or `unknown` (a dead device flips between the two)."""
+    return r is not None and str(r.state).lower() in GONE
+
+
 def _words(template: str, name: str, since: str) -> str:
     try:
         return str(template).format(name=name, since=since)
@@ -100,12 +105,12 @@ class Watchdog:
         if silent_mode:  # it reported: not silent (any more); wait again from now
             mem.pop(e, None)
             return Result(mem, timers=(Timer(e, ctx.now + _for(settings)),))
-        if inp.new.state != UNAVAILABLE:
+        if not _out(inp.new):  # only a real value ends it: unavailable <-> unknown keeps the count
             back = mem.pop(e, None) is not None
             return Result(mem, cancel=(e,) if back else ())
         if e in mem:
             return Result(mem)
-        since = _last(inp.old) or inp.new.changed or ctx.now
+        since = (inp.old.changed if _out(inp.old) else _last(inp.old)) or inp.new.changed or ctx.now
         mem[e] = since.isoformat()
         # counted from when it went out: a change held back while a sensor counts as gone
         # (Settings › Roomwise, 10 min) arrives late
@@ -129,7 +134,7 @@ class Watchdog:
                 if e not in mem:
                     timers.append(Timer(e, (_last(r) or ctx.now) + _for(settings)))
                 continue
-            out = r is not None and r.state == UNAVAILABLE
+            out = _out(r)
             if out and e not in mem:
                 since = r.changed or ctx.now
                 mem[e] = since.isoformat()
@@ -151,7 +156,7 @@ class Watchdog:
                 return Result(mem, timers=again)
             mem[e] = last.isoformat()
             return self._tell(settings, mem, e, last, ctx, again)
-        if r is None or r.state != UNAVAILABLE:  # back while Home Assistant was off
+        if not _out(r):  # back while Home Assistant was off
             mem.pop(e, None)
             return Result(mem)
         since = _when(mem.get(e)) or r.changed or ctx.now
