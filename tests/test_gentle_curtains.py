@@ -210,6 +210,7 @@ def gentle_automation(rt, area_id: str) -> Automation:
 
 async def test_cover_entity_moves_gently(hass, rw_gentle, freezer):
     await hass.services.async_call("cover", "open_cover", {"entity_id": "cover.living_room_curtains_gentle"}, blocking=True)
+    await hass.async_block_till_done()   # the first step is sent from a task
     assert calls(hass, "cover", "set_cover_position")[0]["position"] == 6
 
 
@@ -373,6 +374,7 @@ async def test_tilt_is_go_there_gently_only_when_allowed(hass, hass_storage, fre
     assert features & CoverEntityFeature.SET_TILT_POSITION
     await hass.services.async_call("cover", "set_cover_tilt_position", {"entity_id": GENTLE, "tilt_position": 100},
                                    blocking=True)
+    await hass.async_block_till_done()   # the first step is sent from a task
     assert positions(hass) == [6]
     a = replace(rt.config.automations[GC], recipe=replace(rt.config.automations[GC].recipe,
                                                           form={**rt.config.automations[GC].recipe.form, "tilt_gentle": False}))
@@ -652,6 +654,7 @@ async def test_switch_over_takes_the_old_entity_id(hass, rw_gentle_import, gentl
     assert hass.states.get(OLD).attributes["automation_id"] == GC
     assert rw_gentle_import.config.taken_ids == {GC: {"cover": {"own": GENTLE, "old": OLD}}}
     await hass.services.async_call("cover", "open_cover", {"entity_id": OLD}, blocking=True)
+    await hass.async_block_till_done()   # the first step is sent from a task
     assert len(positions(hass)) == 1                                  # the old id moves gently, via Roomwise
 
 
