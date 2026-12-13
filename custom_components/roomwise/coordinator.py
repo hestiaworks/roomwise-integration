@@ -1403,6 +1403,11 @@ class RoomwiseCoordinator:
             if a is None or run is None or (key not in run.timers and key not in run.pending):
                 self._awaiting.pop((aid, key), None)
                 return True  # gone meanwhile: nothing to leave
+            waiting = self._awaiting.get((aid, key))
+            cur = run.timers.get(key) or (run.pending[key].due if key in run.pending else None)
+            if waiting is not None and cur != waiting[0]:
+                self._awaiting.pop((aid, key), None)  # replaced meanwhile by a newer one: that one is its own
+                return True
             area = self.area_name(a)
             try:
                 eff = engine.handle(a, self.rows_of(a), run, EngineInput("timer", key=key, late=True, data={"late": late}),
@@ -1457,8 +1462,10 @@ class RoomwiseCoordinator:
         keys = {k for (a, k) in self._awaiting if a == aid}
         if not keys:
             return run
-        return RunState(run.memory, {k: v for k, v in run.timers.items() if k not in keys},
-                        {k: v for k, v in run.pending.items() if k not in keys})
+        waits = {k: v[0] for (a, k), v in self._awaiting.items() if a == aid}
+        # only the very off that waits: a newer one under the same key (a fresh trigger) is its own
+        return RunState(run.memory, {k: v for k, v in run.timers.items() if waits.get(k) != v},
+                        {k: v for k, v in run.pending.items() if waits.get(k) != v.due})
 
     def _await(self, aid: str, key: str, due: datetime, late: str, targets: frozenset[str], now: datetime) -> None:
         """An overdue off that waits until `targets` report (at most `ANSWER_WAIT`); its timer, hold and

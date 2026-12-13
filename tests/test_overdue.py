@@ -230,3 +230,16 @@ async def test_a_light_that_reports_after_the_5_minutes_is_left_alone(hass, hass
     await fire_time(hass)
     await set_state(hass, "light.hall_led", "on", {"friendly_name": "Hall LED"})
     assert calls(hass, "light", "turn_off") == []
+
+
+async def test_a_newer_off_made_while_waiting_is_not_hidden_or_fired_early(hass, hass_storage, freezer):
+    """Fix wave N6: a fresh trigger puts a new `act:<light>` off (due later) while the light is still out."""
+    from dataclasses import replace as _replace
+    rw = await _restart_with(hass, hass_storage, freezer, "unavailable")
+    run = rw.runtime.runs["hall"]
+    old = run.pending["act:light.hall_led"]
+    run.pending["act:light.hall_led"] = _replace(old, due=T0 + h(1))
+    assert "act:light.hall_led" in {k for k in rw.coordinator._not_awaiting("hall", run).pending}
+    await set_state(hass, "light.hall_led", "on", {"friendly_name": "Hall LED"})
+    assert calls(hass, "light", "turn_off") == [] and ("hall", "act:light.hall_led") not in rw.coordinator._awaiting
+    assert rw.runtime.runs["hall"].pending["act:light.hall_led"].due == T0 + h(1)
