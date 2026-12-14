@@ -191,8 +191,9 @@ def _trigger_parts(t: Trigger, names: Mapping[str, str], within: tuple[float, st
     the row had one (this one then "does" the same, as 0.1 said it)."""
     at = f"triggers/{i}"
     if t.kind == "state":
+        # a trigger that "sees someone within" a distance picks among sensors that can see someone
         subject = _ent(t.entity, names, "fn" if t.by_hand else "sn", rid, f"{at}/entity",
-                       "fan" if t.by_hand else "sensor", "something")
+                       "fan" if t.by_hand else "presence" if within is not None else "sensor", "something")
         if within is not None and t.entity:
             return [subject, W("sees someone within"), _numc(num(within[0], "m"), rid, within[1], "m", whole=False)]
         if after_within and t.entity:

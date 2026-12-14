@@ -963,7 +963,7 @@ const TOP_HASH = { Now: "#now", Automations: "#automations", New: "#new", Activi
   Import: "#import", Recipes: "#recipes", Blocks: "#blocks" };
 // Screens under Automations: its tab stays lit, and the header leads back to it.
 const UNDER_AUTOMATIONS = { New: "New automation", Import: "Import from Home Assistant", Recipes: "Recipes", Blocks: "Blocks" };
-const PARTS = { now: "Now", settings: "Settings", steps: "Steps", trips: "Trips" };
+const PARTS = { now: "Now", settings: "Settings", steps: "Steps", yaml: "YAML", trips: "Trips" };
 const RTABS = { settings: "Settings", steps: "Steps", words: "Words", file: "File" };
 // a block's own tabs: the second one is Steps or States, as its file is built
 const BTABS = { settings: "Settings", steps: "Steps", states: "States", file: "File" };
@@ -972,7 +972,7 @@ const BTABS = { settings: "Settings", steps: "Steps", states: "States", file: "F
  * Fan's Settings, not saved yet; anything unknown is Now. */
 const routeOf = (hash) => {
   const h = String(hash || "").replace(/^#/, "");
-  const m = h.match(/^a\/([^/]+)(?:\/(now|settings|steps|trips))?$/);
+  const m = h.match(/^a\/([^/]+)(?:\/(now|settings|steps|yaml|trips))?$/);
   if (m) return { top: "Automations", aid: decodeURIComponent(m[1]), part: PARTS[m[2] || "now"], recipe: null };
   const rr = h.match(/^r\/([^/]+)(?:\/(settings|steps|words|file))?$/);
   if (rr) return { top: "Recipe", aid: null, part: null, recipe: null, rid: decodeURIComponent(rr[1]), tab: RTABS[rr[2] || "settings"] };
@@ -1363,7 +1363,8 @@ class RoomwisePage extends HTMLElement {
     this._root.addEventListener("click", (e) => {
       const sb = e.target.closest(".sb[data-sb]");
       if (sb) { if (e.detail === 0) this._stepBy(sb, Number(sb.dataset.sb)); return; }
-      if (this._rc?.ed?.ac && e.target.closest?.("[data-redit]")) { this._rc.ed.ac = null; this._render(); }
+      const ec = this._edc();
+      if (ec?.ed?.ac && e.target.closest?.("[data-redit]")) { ec.ed.ac = null; this._render(); }
       this._click(e);
     });
     this._root.addEventListener("pointerdown", (e) => { if (e.target.closest(".sb[data-sb]")) this._holdStart(e); });
@@ -1490,7 +1491,7 @@ class RoomwisePage extends HTMLElement {
   _loadRoute() {
     const r = this._s.route;
     if (!this._hass) return;
-    if (r.aid != null) { this._loadDetail(); if (r.part === "Settings") { this._loadAreas(); if (!this._house) this._loadHouse(); } }
+    if (r.aid != null) { this._loadDetail(); if (r.part === "YAML") this._loadYaml(); if (r.part === "Steps") this._candidates("presence"); if (r.part === "Settings") { this._loadAreas(); if (!this._house) this._loadHouse(); } }
     if (r.top === "New") { this._loadRecipes(); this._loadAreas(); }
     if (r.top === "Import") { this._loadRecipes(); this._loadImport(); }
     if (r.top === "Recipes") this._loadRecipes(true);
@@ -1599,6 +1600,9 @@ class RoomwisePage extends HTMLElement {
     // a recipe left with nothing unsaved is read again when next opened: it may change meanwhile
     // (Take it, Make it a setting, an edit in another editor), and a Save from a stale copy would undo that
     if ((was.top === "Recipe" || was.top === "Block") && (r.top !== was.top || r.rid !== was.rid) && !this._rcDirty()) this._rc = null;
+    if (this._ay && (r.aid !== was.aid || r.part !== "YAML")) this._ay = null;
+    if (r.top !== "New") this._folNew = null;
+    this._fol = null;
     this._s.route = r;
     this._s.ask = null;
     this._saveAsk = null;
@@ -1889,7 +1893,7 @@ class RoomwisePage extends HTMLElement {
     const tab = (label, hash, on) => `<button class="${on ? "active" : ""}" role="tab" aria-selected="${on}" data-act="go" data-v="${esc(hash)}">${label}</button>`;
     if (r.aid != null) {
       const stairs = (this._card(r.aid)?.recipe_id || this._details[r.aid]?.recipe_id) === "staircase";
-      const list = [...["Now", "Settings", "Steps"], ...(stairs ? ["Trips"] : [])];
+      const list = [...["Now", "Settings", "Steps", "YAML"], ...(stairs ? ["Trips"] : [])];
       return `<div class="tabs" role="tablist">${list.map((p) => tab(p, hashOf({ aid: r.aid, part: p }), p === r.part)).join("")}</div>`;
     }
     if (r.top === "Recipe") {
@@ -2084,6 +2088,7 @@ class RoomwisePage extends HTMLElement {
     if (r.part === "Now") return this._aNow(d);
     if (r.part === "Trips") return this._aTrips(d);
     if (r.part === "Settings") return this._aSettings(d);
+    if (r.part === "YAML") return this._aYaml(d);
     return this._stepsScreen(d);
   }
 
@@ -2101,7 +2106,7 @@ class RoomwisePage extends HTMLElement {
     const ask = this._s.ask?.id === d.id ? this._confirm({ id: d.id, name: d.name, old: d.old, switch_on: d.switch_on }) : "";
     const foot = d.switch_on ? `<div class="replaces">${esc(d.switch_on.foot)}${d.on ? "" : ` · <button type="button" class="lnk" ${this._on(() => this._set({ ask: { id: d.id, mode: "on" } }))}>Switch on</button>`}</div>` : "";
     const aside = d.replaced ? `<div class="replaces">${esc(d.replaced)}</div>` : "";
-    return `<main>${ask}${aside}${does}<section><div class="sl">Now</div><div class="band">${now}</div></section>${this._madeBand(d)}<section><div class="sl">Its activity</div><div class="band">${log}</div></section>${foot}</main>`;
+    return `<main>${ask}${this._ownBanner(d)}${aside}${does}<section><div class="sl">Now</div><div class="band">${now}</div></section>${this._madeBand(d)}<section><div class="sl">Its activity</div><div class="band">${log}</div></section>${foot}</main>`;
   }
 
   /** The bath fan's last 35 minutes: the humidity, the level from before, where it goes off. */
@@ -2179,12 +2184,140 @@ class RoomwisePage extends HTMLElement {
     // Your own steps (or a recipe's steps made its own): its own times of day; the rows are Steps.
     const own = () => {
       const periods = this._periodsLine();
-      return `${periods.form}<section><div class="sl">Steps <span class="est">— what it does</span></div><div class="band"><div class="does" style="padding:14px 20px"><div class="say ro">${partsHtml(d.does)}</div></div><div class="row"><div class="grow small">${periods.line}</div><button type="button" class="btn sm" data-act="go" data-v="${esc(hashOf({ aid: d.id, part: "Steps" }))}">Steps</button></div></div></section>${this._replaces([], { detail: d })}`;
+      return `${periods.form}<section><div class="sl">Steps <span class="est">— what it does</span></div><div class="band"><div class="does" style="padding:14px 20px"><div class="say ro">${partsHtml(d.does)}</div></div><div class="row"><div class="grow small">${periods.line}</div><button type="button" class="btn sm" data-act="go" data-v="${esc(hashOf({ aid: d.id, part: "Steps" }))}">Steps</button></div></div></section>${this._replaces(d.own_steps ? ["Its settings are its steps now: change them on Steps, or as YAML."] : [], { detail: d })}`;
     };
     const form = (d.recipe_id && this._recipeForm(d.recipe_id, { detail: d })) || own();
+    const banner = d.recipe_id ? "" : this._ownBanner(d);
     const helpers = (d.made_for_ha || []).some((h) => h.enabled)
       ? `<div class="replaces">Deleting this automation removes its sensors from Home Assistant; you’re asked first and shown where they’re used.</div>` : "";
-    return `<main>${this._askRow(`a:${d.id}`)}${this._nameSection({ room: true })}${form}${this._recipeFoot(d)}${helpers}${this._deleteSection(d)}</main>`;
+    return `<main>${this._askRow(`a:${d.id}`)}${banner}${this._nameSection({ room: true })}${form}${this._recipeFoot(d)}${helpers}${this._deleteSection(d)}</main>`;
+  }
+
+  // ---- Own steps: the line that says so, Follow again, Save as a new recipe -------------------------
+
+  /** "Own steps · made from Staircase. Changes to the recipe don’t reach it." with its two actions; Follow
+   *  asks inline (listing what is dropped). Nothing for an automation that never followed a recipe. */
+  _ownBanner(d) {
+    const o = d?.own_steps;
+    if (!o) return "";
+    const asked = this._fol?.aid === d.id;
+    const follow = o.can_follow ? `<button type="button" class="btn sm" aria-expanded="${asked}" ${this._on(() => { this._fol = asked ? null : { aid: d.id }; this._render(); })}>Follow ${esc(o.name)} again</button>` : "";
+    const save = `<button type="button" class="btn sm" ${this._on(() => { this._rec.add = { name: d.name, from: d.id, err: "" }; this._go("#recipes"); })}>Save as a new recipe</button>`;
+    const sure = asked ? `<div class="confirm-row" role="alertdialog" aria-label="Follow ${esc(o.name)} again"><span class="grow"><b>Follow ${esc(o.name)} again?</b> Its own steps and every change you made to them are dropped. ${o.stored
+      ? `It uses ${esc(o.name)} with the settings it had before.`
+      : `It goes back to ${esc(o.name)}; its settings start from the recipe’s defaults and what its steps still say, and you check them before saving.`}</span><button type="button" class="btn sm quiet" ${this._on(() => { this._fol = null; this._render(); })}>Cancel</button><button type="button" class="btn sm primary" ${this._on(() => this._followAgain(d))}>Follow again</button></div>` : "";
+    return `${this._askRow(`f:${d.id}`)}<div class="confirm-row" style="box-shadow:none;border:1px solid var(--line)"><span class="grow"><b>Own steps</b> · made from ${esc(o.name)}. Changes to the recipe don’t reach it.</span>${follow}${save}</div>${sure}`;
+  }
+
+  /** automation/follow: back to the recipe with the settings it had. One made own before 0.3.3 has none
+   *  kept: its settings open as a draft (the recipe’s defaults and what its steps still say), saved with Save. */
+  async _followAgain(d, confirm = false) {
+    const res = await this._ws({ type: "roomwise/automation/follow", automation_id: d.id, ...(confirm ? { confirm: true } : {}) });
+    if (!res) return;
+    if (res.errors) { this._error = Object.values(res.errors)[0]; this._render(); return; }
+    if (res.confirm) { this._saveAsk = { where: `f:${d.id}`, ...res, go: () => this._followAgain(d, true) }; this._render(); window.scrollTo?.(0, 0); return; }
+    this._fol = null;
+    if (res.stored === false) {
+      this._folNew = { aid: d.id, recipe_id: res.recipe_id, form: res.form, name: d.name, area_id: d.area_id ?? null };
+      this._go(`#new/${res.recipe_id}`);
+      return;
+    }
+    this._afterFollow(d.id);
+  }
+
+  _afterFollow(aid) {
+    this._draft = null;
+    this._editFor = null;
+    this._ay = null;
+    delete this._details[aid];
+    this._folNew = null;
+    this._go(hashOf({ aid, part: "Settings" }));
+  }
+
+  /** The draft's Save while following again (the recipe’s form, sent as it stands). */
+  async _saveFollow(confirm = false) {
+    const f = this._folNew;
+    const d = this._draft;
+    if (!f || !d) return;
+    const res = await this._ws({ type: "roomwise/automation/follow", automation_id: f.aid, form: d.form, ...(confirm ? { confirm: true } : {}) });
+    if (!res) return;
+    if (res.errors) { this._showErrors(res.errors, (k) => this._formPath(k)); return; }
+    if (res.confirm) { this._saveAsk = { where: `new:${f.recipe_id}`, ...res, go: () => this._saveFollow(true) }; this._render(); window.scrollTo?.(0, 0); return; }
+    this._afterFollow(f.aid);
+  }
+
+  // ---- YAML: an automation as text -----------------------------------------------------------------
+
+  /** The automation as YAML (automation/dump); `steps`: a recipe automation's built rows too. Kept while
+   *  you stay on the tab (a pushed update doesn't replace what you are typing). */
+  async _loadYaml(steps = false) {
+    const aid = this._s.route.aid;
+    if (aid == null || !this._hass) return;
+    if (this._ay && this._ay.aid === aid && !steps) return;
+    this._ay = { aid, loading: true, text: "", saved: "", problems: [], ed: null, steps };
+    this._render();
+    const res = await this._ws({ type: "roomwise/automation/dump", automation_id: aid, ...(steps ? { steps: true } : {}) });
+    if (!this._ay || this._ay.aid !== aid) return;
+    if (!res) { this._ay = null; this._render(); return; }
+    Object.assign(this._ay, { loading: false, text: res.text, saved: res.text });
+    this._ay.ed = { kind: null, ac: null, acSeq: 0, checkT: null, quiet: false, opened: res.text, focusAt: null };
+    this._render();
+    const kind = await editorKind();
+    if (this._ay?.aid === aid && this._ay.ed) { this._ay.ed.kind = kind; this._render(); }
+  }
+
+  /** automation/load with `dry`: the problems by line, nothing saved. */
+  _yamlCheck(y, text) {
+    y.pending = (async () => {
+      const res = await this._ws({ type: "roomwise/automation/load", automation_id: y.aid, text, dry: true });
+      if (this._ay !== y || y.text !== text || !res) return;
+      y.problems = res.problems || [];
+      this._render();
+    })();
+    return y.pending;
+  }
+
+  /** Save: the server reads and checks the text first; its problems (with their lines) come back and nothing is saved. */
+  async _yamlSave(confirm = false) {
+    const y = this._ay;
+    if (!y || y.saving) return;
+    if (y.ed) { clearTimeout(y.ed.checkT); y.ed.checkT = null; }
+    y.saving = true;
+    const res = await this._ws({ type: "roomwise/automation/load", automation_id: y.aid, text: y.text, ...(confirm ? { confirm: true } : {}) });
+    y.saving = false;
+    if (!res) { this._render(); return; }
+    if (res.problems) { y.problems = res.problems; this._render(); return; }
+    if (res.confirm) { this._saveAsk = { where: `y:${y.aid}`, ...res, go: () => this._yamlSave(true) }; this._render(); window.scrollTo?.(0, 0); return; }
+    const aid = y.aid;
+    this._ay = null;
+    delete this._details[aid];
+    this._savedAt = Date.now();
+    await this._loadDetail();
+    await this._loadYaml();
+  }
+
+  _aYaml(d) {
+    const y = this._ay;
+    const banner = this._ownBanner(d);
+    if (!y || y.aid !== d.id || y.loading) return `<main>${banner}<div class="quiet-line">Reading the YAML…</div></main>`;
+    const dirty = y.text !== y.saved;
+    const probs = y.problems || [];
+    const name = d.recipe_id ? d.recipe_from?.name || this._recipeName(d.recipe_id) : "";
+    const hasSteps = /^steps:/m.test(y.text);
+    // a recipe automation: its form here is the Settings form; steps written here make them its own
+    const notice = d.recipe_id
+      ? (hasSteps ? `<div class="quiet-line">Changing a step makes these this automation’s own steps. ${esc(name)} and the other automations made from it stay as they are.</div>`
+        : `<div class="quiet-line">This is the ${esc(name)} recipe and its settings, as on Settings. To change a step, <button type="button" class="lnk"${dirty ? " disabled" : ` ${this._on(() => this._loadYaml(true))}`}>show the steps here</button>${dirty ? " (save or revert first)" : ""}.</div>`) : "";
+    const file = `${d.id}.yaml`;
+    const first = probs.length ? Number(probs[0].line) : 0;
+    const { box } = this._codeBox(y, file, `Automation YAML editor${first ? `, line ${first} has a problem` : ""}`);
+    const can = dirty && !probs.length && !y.saving;
+    const state = dirty ? (probs.length ? `${probs.length} problem${probs.length === 1 ? "" : "s"}: nothing is saved while anything is wrong` : "Checked on the server before it is saved")
+      : this._savedAt && Date.now() - this._savedAt < 3000 ? "✓ Saved" : "No unsaved changes";
+    const actions = `<div class="rwadd"><button type="button" class="btn sm primary"${can ? ` ${this._on(() => this._yamlSave())}` : " disabled"}>Save</button><button type="button" class="btn sm quiet"${dirty ? ` ${this._on(() => { this._ay = null; this._loadYaml(y.steps); })}` : " disabled"}>Revert</button><span class="small">${esc(state)}</span></div>`;
+    const ha = y.ed?.kind === "ha" ? " The page uses Home Assistant’s own code editor, so it looks and behaves like its YAML editor." : "";
+    return `<main>${this._askRow(`y:${d.id}`)}${banner}${notice}<section><div class="sl">${esc(file)} <span class="est">— checked as you type; nothing is saved while anything is wrong</span></div><div class="band">${box}${actions}</div></section>
+      <div class="replaces">Entity ids are written as they are. A MAKES step makes a helper in Home Assistant, so it is shown but can’t be changed here.${ha}</div></main>`;
   }
 
   /** A save the server asked about first (`{confirm, used}`: helpers it would take out of Home
@@ -2204,6 +2337,7 @@ class RoomwisePage extends HTMLElement {
   /** What a save question was asked about: the draft (Settings, Steps) or the zone being edited. */
   _askSnap(where) {
     if (/^[as]:/.test(where)) return JSON.stringify(this._draft ?? null);
+    if (where.startsWith("y:")) return this._ay?.text ?? "";
     if (where === "tariff") return JSON.stringify(this._zed ? { ...this._zed, err: null, overlap: null } : null);
     return "";
   }
@@ -2257,7 +2391,8 @@ class RoomwisePage extends HTMLElement {
     if (!this._draft || !Array.isArray(this._draft.rows) || !this._stepsDraft()) return "<main></main>";
     const steps = this._stepsNow(d);
     const name = d && d.recipe_id ? d.recipe_from?.name || this._recipeName(d.recipe_id) : "";
-    const banner = d && d.recipe_id ? `<div class="confirm-row" style="box-shadow:none;border:1px solid var(--line)"><span class="grow">Made from the <b>${esc(name)}</b> recipe. Click any chip to change it here, or to make it a setting of the recipe.</span></div>` : "";
+    // before the first change: one quiet line; after it, the automation is its own steps and says so
+    const banner = d && d.recipe_id ? `<div class="quiet-line">Changing a step makes these this automation’s own steps. ${esc(name)} and the other automations made from it stay as they are.</div>` : d ? this._ownBanner(d) : "";
     const makes = steps.some((st) => st.kw === "MAKES");
     const cycle = (d?.made_for_ha || []).find((h) => h.key === "cycle" && h.enabled);
     const foot = d && d.recipe_id ? `<div class="replaces">Every chip offers the same two choices: change it here only (your own copy, as today), or make it a setting of the recipe so the form shows it.</div>`
@@ -2297,7 +2432,9 @@ class RoomwisePage extends HTMLElement {
       return `<button type="button" class="${esc(p.cls)}"${p.edit ? ` ${this._on(() => this._openChip(st, p))}` : ""}>${esc(p.text)}</button>`;
     }).join("");
     const ib = (label, sym, f, off) => `<button type="button" class="ib" aria-label="${label}"${off ? " disabled" : ` ${this._on(f)}`}>${sym}</button>`;
-    const err = st.ids.map((id) => this._rowErrors?.[id]).filter(Boolean).join(" ");
+    // a step stored before that can't run as set shows what is wrong, until it is changed (nothing is repaired)
+    const stored = (id) => (d?.row_problems?.[id] && JSON.stringify(this._findRow(id)) === JSON.stringify(this._findRow(id, d.rows || [])) ? d.row_problems[id] : "");
+    const err = st.ids.map((id) => this._rowErrors?.[id] || stored(id)).filter(Boolean).join(" ");
     // a WHEN, IF or THEN keyword opens what kind of step it is
     // (a step can carry more than one row: a THEN with the IF it reads as one; the keyword's own row)
     const row = st.ids.map((id) => this._findRow(id)).find((x) => x && x.kind === String(st.kw).toLowerCase()) || null;
@@ -2305,9 +2442,26 @@ class RoomwisePage extends HTMLElement {
     const kw = row && ["when", "if", "then"].includes(row.kind)
       ? `<button type="button" class="${esc(st.kw_cls)}" aria-label="${esc(st.kw)}: what kind of step" aria-expanded="${kindOpen}" ${this._on(() => this._openKind(key, row.id))}>${esc(st.kw)}</button>`
       : `<span class="${esc(st.kw_cls)}">${esc(st.kw)}</span>`;
-    return `<div class="rwr${st.ind ? " ind" : ""}" data-step="${esc(key)}" data-at="${esc(st.at)}"><span class="grip" aria-hidden="true"${st.ind ? "" : ' draggable="true"'}>${st.ind ? "" : "⋮⋮"}</span>${kw}<div class="say">${parts}</div><span class="ibs">${
+    // a WHEN of sensors takes another one: "+ sensor" (a new trigger in the same WHEN)
+    const addSensor = row && row.kind === "when" && (row.triggers || []).length && row.triggers.every((t) => t.kind === "state")
+      ? `<button type="button" class="chip add" ${this._on(() => this._addTrigger(row, key))}>+ sensor</button>` : "";
+    return `<div class="rwr${st.ind ? " ind" : ""}" data-step="${esc(key)}" data-at="${esc(st.at)}"><span class="grip" aria-hidden="true"${st.ind ? "" : ' draggable="true"'}>${st.ind ? "" : "⋮⋮"}</span>${kw}<div class="say">${parts}${addSensor}</div><span class="ibs">${
       ib("Move up", "↑", () => this._moveStep(st, -1), k <= 0)}${ib("Move down", "↓", () => this._moveStep(st, 1), k < 0 || k >= units.length - 1)}${ib("Remove", "✕", () => this._removeStep(st))}</span>${
       st.note ? `<div class="blkset">${esc(st.note)}</div>` : ""}${this._chipEditor(key)}${err ? `<div class="blkset" role="alert">${ferrHtml(err)}</div>` : ""}</div>`;
+  }
+
+  /** "+ sensor" on a WHEN: another trigger, turning on like the first; the picker opens for its sensor
+   *  (motion, occupancy and presence sensors when the WHEN is about someone being seen). */
+  _addTrigger(row, key) {
+    const first = row.triggers[0] || {};
+    row.triggers = [...row.triggers, { kind: "state", to: first.to ?? "on", ...(first.from != null ? { from: first.from } : {}) }];
+    const i = row.triggers.length - 1;
+    const path = `${this._rowPath(row.id)}/triggers/${i}/entity`;
+    const sees = !!first.within_m || (this._cand.presence?.entities || []).some((x) => x.entity_id === first.entity);
+    const role = sees ? "presence" : "sensor";
+    this._chipEdit = { step: key, path, edit: { kind: "entity", id: row.id, path: `triggers/${i}/entity`, role } };
+    this._openPick(path, role, false, (x) => { setAt(this._draft, path, x.id); this._chipEdit = null; this._stepsChanged(); });
+    this._previewSteps();
   }
 
   /** A block's outcomes with nothing under them yet: "+ then" puts a THEN row there. */
@@ -3627,7 +3781,8 @@ class RoomwisePage extends HTMLElement {
       const upd = r.update ? `<button type="button" class="upd" aria-expanded="${open}" ${this._on(() => this._openUpdate(open ? null : r.id))}>Update available</button>` : "";
       // never removed while an automation links to it: the button is off and the row says who
       const users = r.used_by || [];
-      const sub = users.length ? `Used by ${andList(users)}` : r.sub;
+      const made = (r.own_steps || []).length ? ` · ${andList(r.own_steps)} made from it, with own steps` : "";
+      const sub = (users.length ? `Used by ${andList(users)}` : r.sub) + made;
       const asked = rc.rm && rc.rm.id === r.id;
       const remove = `<button type="button" class="btn sm quiet"${users.length ? ` disabled title="${esc(`Used by ${andList(users)} — delete or change those first.`)}"` : ` aria-expanded="${!!asked}" ${this._on(() => this._askRemove(r.id))}`}>Remove</button>`;
       return `<div class="lib"><b>${esc(r.name)}</b><div class="say ro"><span class="w">${esc(sub)}</span></div><div class="acts">${upd}<button type="button" class="btn sm" data-act="go" data-v="#r/${esc(encodeURIComponent(r.id))}/settings">Edit</button>${remove}</div></div>${open ? this._updatePanel(r) : ""}${asked ? this._removeRow(r) : ""}`;
@@ -3842,6 +3997,11 @@ class RoomwisePage extends HTMLElement {
   _draftScreen() {
     const rid = this._s.route.recipe;
     if (!this._draft || this._editFor !== `new:${rid}`) return this._recipes && !this._recipeName(rid) ? `<main><div class="quiet-line">There is no recipe ${esc(rid)}.</div></main>` : "<main></main>";
+    const f = this._folNew && this._folNew.recipe_id === rid ? this._folNew : null;
+    if (f) {
+      const note = `<div class="confirm-row" style="box-shadow:none;border:1px solid var(--line)"><span class="grow"><b>Follow ${esc(this._recipeName(rid))} again.</b> These settings start from the recipe’s defaults and what ${esc(f.name)}’s steps still say. Check them, then Save: its own steps are dropped.</span><button type="button" class="btn sm quiet" ${this._on(() => { this._folNew = null; this._go(hashOf({ aid: f.aid, part: "Settings" })); })}>Cancel</button></div>`;
+      return `<main>${this._askRow(`new:${rid}`)}${note}${this._recipeForm(rid, { isNew: true })}</main>`;
+    }
     return `<main>${this._nameSection()}${this._recipeForm(rid, { isNew: true })}</main>`;
   }
 
@@ -3906,6 +4066,11 @@ class RoomwisePage extends HTMLElement {
       if (!tile || !this._cand.light) return null;
       const form = {};
       for (const f of tile.fields || []) form[f.key] = clone(f.default);
+      if (this._folNew && this._folNew.recipe_id === key.slice(4)) {
+        const fn = this._folNew;
+        const draft = { name: fn.name, area_id: fn.area_id, form: { ...form, ...clone(fn.form) }, overrides: {} };
+        return { draft, saved: { ...clone(draft), new: true } };
+      }
       const area = this._areaList().find((a) => a.id === this._parea());
       const name = area && area.id != null ? `${area.name} ${tile.name.charAt(0).toLowerCase()}${tile.name.slice(1)}` : tile.name;
       const draft = { name, area_id: area ? area.id : null, form, overrides: {} };
@@ -3928,6 +4093,7 @@ class RoomwisePage extends HTMLElement {
 
   _revert() {
     if (!this._draft) return;
+    if (this._folNew) { const aid = this._folNew.aid; this._folNew = null; this._go(hashOf({ aid, part: "Settings" })); return; }
     if (this._editFor && this._editFor.startsWith("new:")) { this._go("#new"); return; }
     const { new: _n, ...saved } = clone(this._settings);
     this._draft = saved;
@@ -3973,6 +4139,7 @@ class RoomwisePage extends HTMLElement {
   }
 
   async _saveNew(recipe) {
+    if (this._folNew && this._folNew.recipe_id === recipe) { await this._saveFollow(); return; }
     const d = this._draft;
     const res = await this._ws({ type: "roomwise/automation/create", recipe, area_id: d.area_id, form: d.form, name: d.name });
     if (!res) return;
@@ -4500,8 +4667,8 @@ class RoomwisePage extends HTMLElement {
     const trig = m.edit.path.replace(/\/entity$/, "");
     const base = this._rowPath(m.edit.id);
     if (m.opt === "within") {
+      // the limit comes with its distance sensor: nothing is set until one is picked
       m.label = `${m.first} sensor counts within`;
-      if (getAt(this._draft, `${base}/${trig}/within_m`) == null) setAt(this._draft, `${base}/${trig}/within_m`, 1.5);
       this._candidates("distance");
     } else if (m.opt === "for") {
       m.label = `${m.first} sensor sees someone for`;
@@ -4530,19 +4697,23 @@ class RoomwisePage extends HTMLElement {
     const head = `<div class="ph">${esc(p.text)}${fedI ? `<small>${esc(fedI.label || human(fedKey))} · comes from the recipe’s “${esc(fedI.label || human(fedKey))}” setting</small>` : ""}</div>`;
     const trigger = e.kind === "entity" && /^triggers\/\d+\/entity$/.test(e.path);
     const o = (k, text) => `<button type="button" class="po${m.opt === k ? " on" : ""}" ${this._on(() => this._mkOpt(k, null, p))}>${text}</button>`;
-    const opts = trigger ? `<div>${o("pick", "Pick another sensor")}${o("within", "Count it only within a distance")}${o("for", "Only once it has seen someone for a while")}</div>` : "";
+    // "sees someone" options only for a sensor that can: a motion, occupancy or presence sensor
+    const sees = trigger && (this._cand.presence?.entities || []).some((x) => x.entity_id === getAt(this._draft, `${this._rowPath(e.id)}/${e.path}`));
+    const opts = trigger ? `<div>${o("pick", "Pick another sensor")}${sees ? `${o("within", "Count it only within a distance")}${o("for", "Only once it has seen someone for a while")}` : ""}</div>` : "";
     const f = this._mkField();
     if (!f) return `<div class="pop" role="dialog" aria-label="${esc(p.text)}">${head}${opts}</div>`;
     const base = this._rowPath(e.id);
-    const field = `<div class="field"><span class="fl">${esc(f.label)}</span><div class="inpu">${this._num(`${base}/${f.path}`, { label: `${f.label}, ${f.kind}`, int: f.int, scale: f.scale, step: f.step || 1, min: f.min ?? 0, max: f.max ?? null })}<span class="small">${esc(f.unit)}</span></div></div>`;
-    let dist = "";
+    let dist = "", cur = null;
     if (f.distance) {
-      const cur = getAt(this._draft, `${base}/${f.distance}`);
+      cur = getAt(this._draft, `${base}/${f.distance}`);
       const list = this._cand.distance?.entities || [];
+      const limit = `${base}/${f.path}`;
       dist = `<div class="field"><span class="fl">Distance from</span>${this._ddHtml(`dd:mk-distance`, cur ? this._name(cur) : "Not picked", [
-        { label: "Not picked", on: !cur, pick: () => setAt(this._draft, `${base}/${f.distance}`, null) },
-        ...list.map((x) => ({ label: x.name, on: x.entity_id === cur, pick: () => setAt(this._draft, `${base}/${f.distance}`, x.entity_id) }))], "Distance from")}</div>`;
+        { label: "Not picked", on: !cur, pick: () => { setAt(this._draft, `${base}/${f.distance}`, null); setAt(this._draft, limit, null); } },
+        ...list.map((x) => ({ label: x.name, on: x.entity_id === cur, pick: () => { setAt(this._draft, `${base}/${f.distance}`, x.entity_id); if (getAt(this._draft, limit) == null) setAt(this._draft, limit, 1.5); } }))], "Distance from")}${list.length ? "" : `<span class="hint">No distance sensor found: one with the distance class, or reading in metres.</span>`}</div>`;
     }
+    // a distance limit is offered only with its distance sensor
+    const field = f.distance && !cur ? "" : `<div class="field"><span class="fl">${esc(f.label)}</span><div class="inpu">${this._num(`${base}/${f.path}`, { label: `${f.label}, ${f.kind}`, int: f.int, scale: f.scale, step: f.step || 1, min: f.min ?? 0, max: f.max ?? null })}<span class="small">${esc(f.unit)}</span></div></div>`;
     // a value the recipe already fills from a setting can only change here (the setting is on Settings)
     const settable = !!d.recipe_id && !d.chip_inputs?.[`${e.id}/${f.path}`];
     const secs = d.sections || [];
@@ -4553,7 +4724,7 @@ class RoomwisePage extends HTMLElement {
     const add = toRecipe ? `<button type="button" class="btn primary" ${this._on(() => this._mkSave(d, f, "recipe"))}>Add to the ${esc(name)} recipe</button>` : "";
     const own = `<button type="button" class="btn${toRecipe ? " quiet" : " primary"}" ${this._on(() => this._mkSave(d, f, "own"))}>Only this automation · it becomes your own copy</button>`;
     const lib = toRecipe && d.recipe_from?.library ? `<span class="small">${esc(name)} came from the Library, so this first makes it yours to change and keeps this automation linked. Library updates never overwrite yours.</span>` : "";
-    return `<div class="pop" role="dialog" aria-label="${esc(p.text)}">${head}${opts}<div class="pf">${field}${dist}${more}</div><div class="pa">${add}${own}${lib}</div></div>`;
+    return `<div class="pop" role="dialog" aria-label="${esc(p.text)}">${head}${opts}<div class="pf">${f.distance ? dist + field : field + dist}${more}</div><div class="pa">${add}${own}${lib}</div></div>`;
   }
 
   /** automation/make_setting: `recipe` (asked first when other automations change: the recipe's
@@ -4562,6 +4733,7 @@ class RoomwisePage extends HTMLElement {
     const m = this._mk;
     const base = this._rowPath(m.edit.id);
     const value = getAt(this._draft, `${base}/${f.path}`);
+    if (f.distance && !getAt(this._draft, `${base}/${f.distance}`)) { this._error = "Pick the distance sensor first."; this._render(); return; }
     if (value == null) { this._error = "Set a value first."; this._render(); return; }
     const label = String(m.label || f.label).trim();
     const msg = { type: "roomwise/automation/make_setting", automation_id: d.id, row_id: m.edit.id, path: f.path, value, to,
@@ -4571,6 +4743,19 @@ class RoomwisePage extends HTMLElement {
   }
 
   async _mkSend(d, f, to, msg, distance) {
+    if (to === "own" && f.distance && distance) {
+      // its own copy gets the distance sensor first: a limit with none is refused
+      const pre = { ...msg, path: f.distance, value: distance };
+      const first = await this._ws(pre);
+      if (!first) return;
+      if (first.errors) { this._error = Object.values(first.errors)[0]; this._render(); return; }
+      if (first.confirm) {
+        this._saveAsk = { where: `s:${d.id}`, ...first, go: async () => { const again = await this._ws({ ...pre, confirm: true }); if (again && !again.errors) await this._mkSend(d, f, to, msg, null); } };
+        this._render();
+        return;
+      }
+      distance = null;
+    }
     const res = await this._ws(msg);
     if (!res) return;
     if (res.errors) { this._error = Object.values(res.errors)[0]; this._render(); return; }
@@ -4582,12 +4767,6 @@ class RoomwisePage extends HTMLElement {
     }
     this._mk = null;
     if (to === "own") {
-      // the sensor's distance rides along: the automation is its own copy now, so it's set on its rows
-      // (the same rows' sensor: nothing it makes changes, so no question; confirm only if one comes)
-      if (distance !== undefined && distance !== null) {
-        const more = await this._ws({ type: "roomwise/automation/make_setting", automation_id: d.id, row_id: msg.row_id, path: f.distance, value: distance, to: "own", input: msg.input });
-        if (more?.confirm) this._error = `${more.confirm} The distance sensor wasn’t set: set it on Steps.`;
-      }
       this._draft = null;
       this._editFor = null;
       await this._loadDetail();
@@ -4785,7 +4964,7 @@ class RoomwisePage extends HTMLElement {
     if (!res) { this._rc = { rid, gone: true }; this._render(); return; }
     this._rc = {
       rid, file: res.file, text: res.text, savedText: res.text, model: res.model || null, saved: clone(res.model || null),
-      problems: res.problems || [], tabs: RecipeTabs(res), used_by: res.used_by || [], update: res.update,
+      problems: res.problems || [], tabs: RecipeTabs(res), used_by: res.used_by || [], own_steps: res.own_steps || [], update: res.update,
       edit: null, addSec: null, chip: null, hole: null, tplEdit: null, ask: null, seq: 0, pending: null,
     };
     this._render();
@@ -4912,7 +5091,8 @@ class RoomwisePage extends HTMLElement {
     const sub = !n ? "Not used by any automation yet."
       : m.from ? `Used by ${n} automation${n === 1 ? "" : "s"} · ${esc(rc.used_by.join(", "))}. When the Library’s ${esc(m.name)} improves, you’ll see what changed and decide whether to take it.`
         : `Used by ${n} automation${n === 1 ? "" : "s"} · ${esc(rc.used_by.join(", "))}.`;
-    const head = `<section><div class="band"><div class="row tall"><div class="grow"><div>${from}</div><div class="sub">${sub}</div></div><button type="button" class="btn sm quiet" data-act="go" data-v="#recipes">All recipes</button></div></div></section>`;
+    const made = (rc.own_steps || []).length ? ` ${esc(rc.own_steps.join(", "))} ${rc.own_steps.length === 1 ? "was" : "were"} made from it, with own steps: a change here doesn’t reach ${rc.own_steps.length === 1 ? "it" : "them"}.` : "";
+    const head = `<section><div class="band"><div class="row tall"><div class="grow"><div>${from}</div><div class="sub">${sub}${made}</div></div><button type="button" class="btn sm quiet" data-act="go" data-v="#recipes">All recipes</button></div></div></section>`;
     const paired = new Set((m.inputs || []).map((i) => i.pair).filter(Boolean));
     const savedKeys = new Set((rc.saved?.inputs || []).map((i) => i.key));
     const secs = this._rcSections().map((sec, k) => {
@@ -5249,6 +5429,17 @@ class RoomwisePage extends HTMLElement {
     const probs = rc.problems || [];
     const errs = [...new Set(probs.filter((p) => p.severity !== "warning").map((p) => Number(p.line)))];
     const label = `${rc.kind === "block" ? "Block" : "Recipe"} file editor${errs.length ? `, line ${errs[0]} has a problem` : ""}`;
+    const { box } = this._codeBox(rc, name, label);
+    const ha = rc.ed.kind === "ha" ? " The page uses Home Assistant’s own code editor, so it looks and behaves like its YAML editor." : "";
+    return `<section><div class="sl">${esc(name)} <span class="est">— checked as you type; Save stays off while anything is wrong</span></div><div class="band">${box}</div></section>
+      <div class="replaces">Completion offers what fits where the cursor is: setting kinds after <span class="mono">type:</span>, your inputs after <span class="mono">$</span>, step and block names, and entity ids from Home Assistant.${ha}</div>`;
+  }
+
+  /** The code editor and the problems under it (`line N` and the words): Home Assistant's editor
+   *  when it is there, else a textarea over the coloured text. `rc` holds `ed`, `text`, `problems`. */
+  _codeBox(rc, name, label) {
+    const probs = rc.problems || [];
+    const errs = [...new Set(probs.filter((p) => p.severity !== "warning").map((p) => Number(p.line)))];
     const ac = this._edAc();
     let ed;
     if (rc.ed.kind === "ha") {
@@ -5263,14 +5454,12 @@ class RoomwisePage extends HTMLElement {
       ed = `<div class="ed" role="group" aria-label="${esc(label)}"><div class="gut">${gut}</div><div class="src"><div class="edw">${src}${ta}</div>${ac}</div></div>`;
     }
     const errl = probs.map((p) => `<div class="errl"><b>line ${esc(p.line)}</b><span>${problemWords(p)}</span></div>`).join("");
-    const ha = rc.ed.kind === "ha" ? " The page uses Home Assistant’s own code editor, so it looks and behaves like its YAML editor." : "";
-    return `<section><div class="sl">${esc(name)} <span class="est">— checked as you type; Save stays off while anything is wrong</span></div><div class="band">${ed}${errl}</div></section>
-      <div class="replaces">Completion offers what fits where the cursor is: setting kinds after <span class="mono">type:</span>, your inputs after <span class="mono">$</span>, step and block names, and entity ids from Home Assistant.${ha}</div>`;
+    return { box: `${ed}${errl}`, errs };
   }
 
   /** The suggestions, drawn under the cursor's line. */
   _edAc() {
-    const a = this._rc.ed.ac;
+    const a = this._edc().ed.ac;
     if (!a || !a.items.length) return "";
     return `<div class="ac" role="listbox" aria-label="Suggestions" style="left:${a.left}px;top:${a.top}">${a.items.map((x, i) =>
       `<div${i === a.on ? ' class="on"' : ""} role="option" aria-selected="${i === a.on}" ${this._on(() => this._edPick(i))}>${esc(x.text)} <small>${esc(x.detail || "")}</small></div>`).join("")}</div>`;
@@ -5287,19 +5476,26 @@ class RoomwisePage extends HTMLElement {
     }
   }
 
+  /** The editor on show: the recipe's File tab, or an automation's YAML tab. */
+  _edc() {
+    const r = this._s.route;
+    return r.aid != null && r.part === "YAML" ? this._ay : this._rc;
+  }
+
   _edMount() {
-    const ed = this._rc?.ed;
+    const rc = this._edc();
+    const ed = rc?.ed;
     if (!ed?.kind) return;
     const el = this._root.querySelector("[data-redit]");
     if (!el) return;
     if (el.tagName === "HA-CODE-EDITOR") {
       el.hass = this._hass;
-      if (!el._rwFilled) { el._rwFilled = true; el.value = this._rc.text; }
+      if (!el._rwFilled) { el._rwFilled = true; el.value = rc.text; }
     }
     const at = ed.focusAt;
     if (!at) return;
     ed.focusAt = null;
-    const text = String(this._rc.text ?? "");
+    const text = String(rc.text ?? "");
     const off = text.split("\n").slice(0, at.line - 1).reduce((n, l) => n + l.length + 1, 0) + at.col;
     setTimeout(() => {
       if (el.tagName === "TEXTAREA") { el.focus(); el.setSelectionRange(off, off); } else el.codemirror?.dispatch({ selection: { anchor: off } });
@@ -5325,7 +5521,7 @@ class RoomwisePage extends HTMLElement {
 
   /** A key typed (or the text changed in Home Assistant's editor): checked after a pause, completion asked. */
   _edInput(text) {
-    const rc = this._rc;
+    const rc = this._edc();
     if (!rc?.ed) return;
     rc.text = text;
     clearTimeout(rc.ed.checkT);
@@ -5336,14 +5532,15 @@ class RoomwisePage extends HTMLElement {
 
   /** recipe/check: the problems by line; a text that reads gives the other tabs its model. */
   _edCheck() {
-    const rc = this._rc;
+    const rc = this._edc();
     if (!rc?.ed) return null;
     clearTimeout(rc.ed.checkT);
     rc.ed.checkT = null;
     const text = rc.text;
+    if (rc === this._ay) return this._yamlCheck(rc, text);
     rc.pending = (async () => {
       const res = await this._ws((rc.kind === "block" ? { type: "roomwise/block/check", block_id: rc.rid, text } : { type: "roomwise/recipe/check", recipe_id: rc.rid, text }));
-      if (this._rc !== rc || rc.text !== text || !res) return;
+      if (this._edc() !== rc || rc.text !== text || !res) return;
       rc.problems = res.problems || [];
       if (rc.kind === "block") { if (res.kind) { rc.model = res; rc.tabs = RecipeTabs(res); } } else
       if (res.model) { rc.model = res.model; rc.tabs = RecipeTabs(res); if (!rc.saved) rc.saved = clone(res.model); }
@@ -5354,13 +5551,13 @@ class RoomwisePage extends HTMLElement {
 
   /** recipe/complete when the cursor is where something fits; the list closes anywhere else. */
   async _edComplete() {
-    const rc = this._rc;
+    const rc = this._edc();
     const c = this._edCaret();
-    if (!rc?.ed || !c) return;
+    if (!rc?.ed || !c || rc === this._ay) return;
     const seq = ++rc.ed.acSeq;
     if (!COMPLETES.test(c.before)) { if (rc.ed.ac) { rc.ed.ac = null; this._render(); } return; }
     const res = await this._ws((rc.kind === "block" ? { type: "roomwise/block/complete", text: c.text, line: c.line, col: c.col } : { type: "roomwise/recipe/complete", text: c.text, line: c.line, col: c.col }));
-    if (this._rc !== rc || !rc.ed || seq !== rc.ed.acSeq) return;
+    if (this._edc() !== rc || !rc.ed || seq !== rc.ed.acSeq) return;
     const items = (res?.suggestions || []).slice(0, 8);
     rc.ed.ac = items.length ? { items, on: 0, ...this._edAcPlace(c, items.length) } : null;
     this._render();
@@ -5391,7 +5588,7 @@ class RoomwisePage extends HTMLElement {
 
   /** A suggestion taken: it replaces what was typed of it. */
   _edPick(i) {
-    const rc = this._rc;
+    const rc = this._edc();
     const a = rc?.ed?.ac;
     const c = this._edCaret();
     if (!a || !c || !a.items[i]) return;
@@ -5414,12 +5611,12 @@ class RoomwisePage extends HTMLElement {
 
   /** ↑ ↓ move through the suggestions, Enter or Tab takes one, Escape closes them. */
   _edKey(e) {
-    const a = this._rc?.ed?.ac;
+    const a = this._edc()?.ed?.ac;
     if (!a || !e.composedPath?.().some((n) => n?.dataset?.redit !== undefined)) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") a.on = (a.on + (e.key === "ArrowDown" ? 1 : -1) + a.items.length) % a.items.length;
     else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); e.stopPropagation(); this._edPick(a.on); return; }
-    else if (e.key === "Escape") this._rc.ed.ac = null;
-    else { if (/^(ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/.test(e.key)) { this._rc.ed.ac = null; this._render(); } return; }
+    else if (e.key === "Escape") this._edc().ed.ac = null;
+    else { if (/^(ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/.test(e.key)) { this._edc().ed.ac = null; this._render(); } return; }
     e.preventDefault();
     e.stopPropagation();
     this._render();

@@ -27,9 +27,10 @@ from custom_components.roomwise.activity import Entry, Link, days, foot  # noqa:
 from custom_components.roomwise.blocks.base import Ctx, Pending, Reading  # noqa: E402
 from custom_components.roomwise.engine import RunState  # noqa: E402
 from custom_components.roomwise.house import HouseSettings  # noqa: E402
-from custom_components.roomwise.model import Action, Known, Replaced  # noqa: E402
+from custom_components.roomwise import automation_yaml  # noqa: E402
+from custom_components.roomwise.model import Action, Known, Replaced, Row, Trigger  # noqa: E402
 from custom_components.roomwise.periods import Sun  # noqa: E402
-from custom_components.roomwise.recipes import LIBRARY, RECIPES, new_from_recipe, rows_of, words  # noqa: E402
+from custom_components.roomwise.recipes import LIBRARY, RECIPES, edit_steps, new_from_recipe, new_own, rows_of, words  # noqa: E402
 from custom_components.roomwise.view import automation_detail, build_data  # noqa: E402
 from custom_components.roomwise.recipes import ensure_library  # noqa: E402
 from custom_components.roomwise.tariff_zones import (  # noqa: E402
@@ -55,7 +56,7 @@ NAMES = {
     "sensor.stairs_bottom_distance": "Staircase Down Distance", "binary_sensor.entryway": "Датчик у коридорі",
     "light.staircase_led": "Staircase LED", "light.fixture_rail_led": "Handrail LED", "light.kitchen_led": "Kitchen LED",
     "light.fixture_counter_led": "Kitchen Sink LED",
-    "sensor.bath_humidity": "Bathroom Temp Sensor", "switch.bath_fan": "Bathroom fan", "light.bath_led": "Bathroom LED",
+    "sensor.dryer_plug_energy": "Dryer plug energy", "sensor.bath_humidity": "Bathroom Temp Sensor", "switch.bath_fan": "Bathroom fan", "light.bath_led": "Bathroom LED",
     "light.bath_ceiling": "Bathroom Ceiling Light", "light.mirror_led": "Mirror LED",
     "switch.toilet_fan": "Toilet fan", "light.toilet_led": "Toilet LED", "binary_sensor.toilet": "Toilet Presence Sensor",
     "binary_sensor.wardrobe": "Wardrobe Sensor", "light.wardrobe_led": "Wardrobe LED",
@@ -160,7 +161,15 @@ def automations():
     # 0.3.1: the 0.1 Tariff sync, left over while the Electricity tariff is on ("Replaced by Electricity tariff")
     sync = replace(made("tariff", "Tariff sync", {"source": "binary_sensor.night_tariff",
                                                   "selects": ["select.washing_machine_monthly"]}, None), enabled=False)
-    return [stairs, switch, bath, bath_sw, toilet, toilet_light, hallway, wardrobe, curtains, pantry, watchdog, washer, sync]
+    # 0.3.3: a second Staircase that took its own steps (it keeps which recipe, and the settings it had), and one
+    # stored with a step that can't run as set (an energy sensor that "sees someone within" a distance, none picked)
+    landing = edit_steps(made("staircase", "Landing stairs", {
+        "bottom": "binary_sensor.stairs_bottom", "top": "binary_sensor.stairs_top", "lights": STAIR_LIGHTS}, "staircase"), HOUSE)
+    odd = replace(new_own("hallway", [
+        Row("dryer.when", "when", triggers=(Trigger("state", entity="sensor.dryer_plug_energy", to="on", for_s=5, within_m=1.5),)),
+        Row("dryer.then", "then", action=Action("light_on", ("light.hallway_led",)))], "Dryer presence"), enabled=True)
+    return [stairs, switch, bath, bath_sw, toilet, toilet_light, hallway, wardrobe, curtains, pantry, watchdog, washer, sync,
+            landing, odd]
 
 
 def runs(autos):
@@ -296,7 +305,8 @@ def coordinator(problems: bool):
         config=config, runtime=SimpleNamespace(runs=runs(autos)), failed={}, buttons_heard=True, helpers=Hub(),
         history=History(entries(), trips_), rows_of=lambda a: rows_of(a, HOUSE), ctx=ctx, area_name=room,
         entity_area=lambda e: "Kitchen" if e.startswith("light.kitchen") else None, sun_for=sun_for,
-        known=lambda: Known(entities=frozenset(NAMES), blocks={k: b.outcomes for k, b in blocks.REGISTRY.items()}))
+        known=lambda: Known(entities=frozenset(NAMES), blocks={k: b.outcomes for k, b in blocks.REGISTRY.items()},
+                            can_see=lambda e: e.startswith("binary_sensor.")))
 
 
 # What `roomwise/candidates` would list, by role: the made-up house's entities by domain.
@@ -317,7 +327,8 @@ def candidates() -> dict:
                    key=lambda a: a["name"])
     out = {}
     for role, domains in ROLE_DOMAINS.items():
-        ents = [{"entity_id": e, "name": n, "area": area(e)} for e, n in NAMES.items() if e.split(".")[0] in domains]
+        ents = [{"entity_id": e, "name": n, "area": area(e)} for e, n in NAMES.items() if e.split(".")[0] in domains
+                and (role != "distance" or "Distance" in n)]
         devices = [{"device_id": "dev1", "name": "Staircase Down Switch", "topic": "zigbee2mqtt/Staircase Down Switch/action", "area": "staircase"},
                    {"device_id": "dev2", "name": "Bathroom Inside Switch", "topic": "zigbee2mqtt/Bathroom Inside Switch/action", "area": "bathroom"}] if role == "switch" else []
         out[role] = {"entities": sorted(ents, key=lambda x: x["entity_id"]), "areas": areas, "devices": devices}
@@ -339,7 +350,9 @@ def recipe_book(aside: bool = False) -> dict:
         if a.recipe is not None:
             users.setdefault(a.recipe.id, []).append(a.name)
     word = lambda n: f"used by {n} automation{'s' if n != 1 else ''}"  # noqa: E731
-    mine = [{"id": rid, "name": LIBRARY[rid].name, "sub": word(len(names)), "update": rid == "staircase", "used_by": names}
+    own = sorted(a.name for a in automations() if a.recipe is None and a.made_from == "staircase")
+    mine = [{"id": rid, "name": LIBRARY[rid].name, "sub": word(len(names)), "update": rid == "staircase", "used_by": names,
+             "own_steps": own if rid == "staircase" else []}
             for rid, names in users.items()]
     # 0.2.1: one added from the Library and not used yet, so its row can be removed
     spare = next(rid for rid in sorted(LIBRARY) if rid not in users)
@@ -570,12 +583,18 @@ def main() -> None:
     quiet = build_data(coordinator(problems=False), NOW)
     details = {aid: automation_detail(co, aid, NOW) for aid in co.config.automations}
     every = entries()
+    yaml_text = {}
+    for aid in ("staircase_lights", "landing_stairs", "dryer_presence"):
+        a = co.config.automations[aid]
+        rows = rows_of(a, HOUSE)
+        yaml_text[aid] = {"text": automation_yaml.dump(a.recipe.id, a.recipe.form, None) if a.recipe else automation_yaml.dump(None, None, a.rows),
+                          "steps": automation_yaml.dump(a.recipe.id, a.recipe.form, rows) if a.recipe else None}
     act = {k: {"days": days(every, NOW, TZ, k == "all"), "foot": foot(every, k == "all")} for k in ("key", "all")}
     blob = json.dumps({"activity": act, "data": data, "no_problems": quiet["problems"], "details": details, "recipes": recipe_tiles(True), "book": recipe_book(True),
                        "recipes_tariff_off": recipe_tiles(), "book_tariff_off": recipe_book(),
                        "stairs_update": STAIRS_UPDATE, "import_rows": IMPORT_ROWS, "import_line": IMPORT_LINE,
                        "recipe_get": {rid: recipe_get(rid) for rid in ("staircase", "fan")}, "editor": editor(),
-                       "blocks": blocks_book(), "block_get": {b: block_get(b) for b in ("light_for_a_while", "cycle_states")},
+                       "yaml": yaml_text, "blocks": blocks_book(), "block_get": {b: block_get(b) for b in ("light_for_a_while", "cycle_states")},
                        "block_editor": block_editor(),
                        "candidates": candidates(), "buttons": BUTTONS, "tariff": tariff_view(), "engine": ENGINE,
                        "made": [{"name": n, "by": b, "id": i, "state": st, "sub": sub, "automation_id": None} for n, b, i, st, sub in MADE_BY],
@@ -605,6 +624,13 @@ FIXTURE_HASS = """(() => {
     "roomwise/automation/enable": () => ({ ok: true }),
     "roomwise/automation/disable": () => ({ ok: true }),
     "roomwise/automation/save": () => ({ ok: true }),
+    "roomwise/automation/dump": (m) => ({ text: m.steps ? F.yaml[m.automation_id].steps : F.yaml[m.automation_id].text, follows: F.details[m.automation_id].recipe_id }),
+    "roomwise/automation/load": (m) => {
+      const at = m.text.split("\\n").findIndex((l) => /colour:/.test(l));
+      return at >= 0 ? { problems: [{ line: at + 1, text: "“colour” is not something a step has. It has: id, kind, triggers, condition, action, block, settings, branches.", suggestion: null, severity: "error" }] }
+        : m.dry ? { problems: [] } : { ok: true };
+    },
+    "roomwise/automation/follow": (m) => ({ ok: true }),
     "roomwise/automation/delete": () => ({ ok: true, ids: [] }),
     "roomwise/automation/create": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
     "roomwise/recipes": () => (off ? { tiles: F.recipes_tariff_off, ...F.book_tariff_off } : { tiles: F.recipes, ...F.book }),

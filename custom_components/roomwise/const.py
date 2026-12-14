@@ -5,7 +5,7 @@ DOMAIN = "roomwise"
 IMPORT_OLD = "import_old"
 # The device classes of a sensor that can "see someone" (the Presence picker and a trigger's distance limit).
 PRESENCE_CLASSES = ("motion", "occupancy", "presence")
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 
 PAGE_COMPONENT = "roomwise-page"
 PAGE_URL_PATH = "roomwise"

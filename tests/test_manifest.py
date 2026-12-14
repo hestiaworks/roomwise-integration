@@ -15,7 +15,7 @@ def _manifest() -> dict:
 
 def test_manifest():
     m = _manifest()
-    assert (m["domain"], m["version"], m["config_flow"]) == ("roomwise", "0.3.2", True)
+    assert (m["domain"], m["version"], m["config_flow"]) == ("roomwise", "0.3.3", True)
     assert m["iot_class"] == "local_push" and m["integration_type"] == "service"
     assert m["dependencies"] == ["frontend", "http"]
     # hassfest's known categories (homeassistant/components/homeassistant/strings.json, 2026.12); HACS warns without
@@ -26,8 +26,8 @@ def test_manifest():
 
 
 def test_versions_agree():
-    assert const.VERSION == _manifest()["version"] == "0.3.2"
-    assert const.PAGE_MODULE_URL.endswith("?v=0.3.2")
+    assert const.VERSION == _manifest()["version"] == "0.3.3"
+    assert const.PAGE_MODULE_URL.endswith("?v=0.3.3")
 
 
 def test_hacs_json():

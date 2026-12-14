@@ -100,7 +100,7 @@ def test_routes_in_the_address():
 
 def test_tabs_and_app_bar():
     js = PAGE.read_text()
-    for here in ('["Now", "Automations", "Activity", "Settings"]', '["Now", "Settings", "Steps"]', '"Trips"',
+    for here in ('["Now", "Automations", "Activity", "Settings"]', '["Now", "Settings", "Steps", "YAML"]', '"Trips"',
                  "New automation", 'class="crumb"', "period_word", 'class="mark"'):
         assert here in js, here
 
@@ -319,7 +319,7 @@ COPY_37 = [
     'role="menu" aria-label="Add a step"', 'role="menuitem"', 'aria-label="${label}"', '"Move up", "↑"', '"Move down", "↓"',
     '"Remove", "✕"', '<span class="grip" aria-hidden="true"',
     # 0.2 Task 23: the banner says what a chip offers now ("Staircase · Steps · make it a setting")
-    '<div class="confirm-row" style="box-shadow:none;border:1px solid var(--line)"><span class="grow">Made from the <b>${esc(name)}</b> recipe.',
+    '<div class="quiet-line">Changing a step makes these this automation’s own steps.',
 ]
 
 
@@ -663,7 +663,7 @@ COPY_23 = [
     "Distance from", "Make it a setting of the recipe", "Every automation made from it gets this field in Settings",
     ">Label<", ">Section<", ">Help line<", "Add to the ${esc(name)} recipe", "Only this automation · it becomes your own copy",
     "${esc(name)} came from the Library, so this first makes it yours to change and keeps this automation linked. Library updates never overwrite yours.",
-    "Made from the <b>${esc(name)}</b> recipe. Click any chip to change it here, or to make it a setting of the recipe.",
+    "Changing a step makes these this automation’s own steps. ${esc(name)} and the other automations made from it stay as they are.",
     "Every chip offers the same two choices: change it here only (your own copy, as today), or make it a setting of the recipe so the form shows it.",
     "Made from your <b>${esc(rf.name)}</b> recipe · ", ">edit the recipe</button>", " · a change there updates every automation made from it.",
     "Made for Home Assistant", "— lives as long as this automation", "Open in Home Assistant",

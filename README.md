@@ -290,8 +290,42 @@ copy shows **Update available**, with what changed, and you decide.
 
 Every automation, recipe or not, is a list of steps on its **Steps** tab:
 **WHEN** something happens, **IF** only while something is true, **THEN** do
-something. Changing a step of a recipe automation makes it your own copy; the
-recipe and the other automations made from it do not change.
+something. Changing a step of a recipe automation makes **that automation's
+steps its own**; the recipe and the other automations made from it do not
+change. Before the first change the Steps tab says so in one line. After it,
+the automation shows "Own steps · made from <recipe>. Changes to the recipe
+don't reach it." with two actions:
+
+- **Follow <recipe> again** puts the recipe link back with the settings the
+  automation had when it took its own steps (kept for exactly this). Its own
+  steps are dropped; you are asked first. One that took its own steps before
+  0.3.3 has no kept settings: the recipe's form opens with the defaults and
+  what its steps still say, and you save it.
+- **Save as a new recipe** opens the new-recipe form on My recipes, filled with
+  this automation. The automation keeps its own steps; it does not follow the
+  new recipe.
+
+To change **one** automation (say, another motion sensor in its WHEN), use its
+Steps tab: **+ sensor** on a WHEN adds a trigger. To change **every**
+automation that follows a recipe, edit the recipe under My recipes. "Used by"
+on My recipes lists only the automations that follow it; ones made from it
+with their own steps are named apart, and never stop you removing it.
+
+Every automation also has a **YAML** tab. A recipe automation shows its recipe
+and its settings (the same as its Settings tab); *show the steps here* adds
+the rows the recipe builds, and saving changed steps makes them its own, as
+above. An automation with its own steps shows its steps. Entity ids are
+written as they are. Saving is checked on the server first: a mistake comes
+back with its line and nothing is saved. MAKES steps (the helpers an
+automation makes in Home Assistant) are shown but can't be changed, added or
+removed there.
+
+The step editor only offers what runs: "sees someone within a distance" is
+offered for motion, occupancy and presence sensors, and the distance limit
+comes with its distance sensor (device class distance, or a length unit).
+Saving or loading a step that has a limit and no distance sensor, or that
+"sees someone" on another kind of sensor, is refused. A step stored before
+that rule shows a problem line (and is listed in Problems); nothing is repaired.
 
 Roomwise also has some built-in blocks, ready-made steps that remember things between runs. They are chosen on the Steps tab and aren't files:
 
@@ -418,6 +452,16 @@ a used helper is never offered for deletion.
   room and Delete.
 
 The page works at phone width.
+
+## What's new in 0.3.3
+
+- One automation changed alone: its steps become its own (the recipe and the
+  others are untouched), it says so, and it can follow the recipe again.
+- A YAML tab on every automation.
+- A step editor that only offers what runs: a distance limit needs a distance
+  sensor, "sees someone" needs a sensor that can; steps stored wrongly before
+  show a problem line.
+- Fixed: a recipe's by-time light rule is kept when its steps are saved from the page.
 
 ## What's new in 0.3.2
 

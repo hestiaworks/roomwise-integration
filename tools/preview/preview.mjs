@@ -16,7 +16,8 @@
  *             "Settings · Electricity tariff", "Settings · Made by Roomwise", "Settings · Roomwise",
  *             "Washing machine · Now" | "Settings" | "Steps"; 0.3: "Blocks", "Blocks · remove" | "update" | "new",
  *             "Block · Settings" | "Steps" | "Settings · states" | "States" | "File" | "File · editing" | "Save confirm",
- *             "Staircase · Settings · by time of day" | "upgraded"
+ *             "Staircase · Settings · by time of day" | "upgraded"; 0.3.3: "Staircase · YAML", "Landing stairs · Now" |
+ *             "Settings" | "Steps" | "YAML" (it took its own steps), "Dryer presence · Steps" (a stored step that can't run as set)
  * --problems  One | None
  * --confirm   "Switching on Pantry light": the moving-over question under the Pantry light row
  * --expanded  an automation's name ("Bath fan"), opened in place on Automations
@@ -46,7 +47,8 @@ const only = opt("only", "");
 
 // The canvas's screens: the address they open at, and what the page is told after it loads.
 const WHO = { "Bath fan": "bath_fan", "Staircase": "staircase_lights", "Staircase switch": "staircase_down_switch",
-  "Toilet fan": "toilet_fan", "Gentle curtains": "gentle_curtains", "Washing machine": "washing_machine" };
+  "Toilet fan": "toilet_fan", "Gentle curtains": "gentle_curtains", "Washing machine": "washing_machine",
+  "Landing stairs": "landing_stairs", "Dryer presence": "dryer_presence" };
 const TOP = { "Now": "#now", "Automations": "#automations", "Automations · running now": "#automations",
   "Automations · Relations": "#automations", "New automation": "#new", "Activity": "#activity",
   "Activity · why open": "#activity", "Settings": "#settings",

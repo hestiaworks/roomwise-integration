@@ -393,6 +393,24 @@ window.RW_FIXTURE = {
     "automation_id": "bath_fan",
     "automation": "Bath fan",
     "since": "2026-12-10T20:00:00+00:00"
+   },
+   {
+    "key": "row:dryer_presence:dryer.when:“Within 1.5 m” needs a distance sensor, and none is picked. Pick one, or take the distance limit away.",
+    "severity": "warning",
+    "title": "Dryer presence can’t run as set up",
+    "detail": "“Within 1.5 m” needs a distance sensor, and none is picked. Pick one, or take the distance limit away.",
+    "automation_id": "dryer_presence",
+    "automation": "Dryer presence",
+    "since": null
+   },
+   {
+    "key": "row:dryer_presence:dryer.when:sensor.dryer_plug_energy is not a motion, occupancy or presence sensor, so it can’t see someone. Pick one that is, or take the distance limit away.",
+    "severity": "warning",
+    "title": "Dryer presence can’t run as set up",
+    "detail": "sensor.dryer_plug_energy is not a motion, occupancy or presence sensor, so it can’t see someone. Pick one that is, or take the distance limit away.",
+    "automation_id": "dryer_presence",
+    "automation": "Dryer presence",
+    "since": null
    }
   ],
   "now_rows": [
@@ -742,6 +760,56 @@ window.RW_FIXTURE = {
       "foot": "Last ran 01:08",
       "replaced": "",
       "spark_aria": ""
+     },
+     {
+      "id": "dryer_presence",
+      "name": "Dryer presence",
+      "recipe": "Your own steps",
+      "recipe_id": null,
+      "on": true,
+      "old": "",
+      "line": [
+       {
+        "text": "When ",
+        "cls": ""
+       },
+       {
+        "text": "Dryer plug energy",
+        "cls": "k"
+       },
+       {
+        "text": " sees someone within ",
+        "cls": ""
+       },
+       {
+        "text": "1.5 m",
+        "cls": "k"
+       },
+       {
+        "text": " → ",
+        "cls": ""
+       },
+       {
+        "text": "Hallway LED",
+        "cls": "k"
+       },
+       {
+        "text": " on",
+        "cls": ""
+       }
+      ],
+      "running": false,
+      "held": false,
+      "live": "",
+      "live_sub": "",
+      "live_cls": "",
+      "spark": "",
+      "map": [],
+      "quick": [],
+      "short": "",
+      "foot": "Not run yet",
+      "replaced": "",
+      "spark_aria": ""
      }
     ]
    },
@@ -964,6 +1032,104 @@ window.RW_FIXTURE = {
       "quick": [],
       "short": "Last press 00:31",
       "foot": "Last ran 00:31 · 1 press today",
+      "replaced": "",
+      "spark_aria": ""
+     },
+     {
+      "id": "landing_stairs",
+      "name": "Landing stairs",
+      "recipe": "Your own steps",
+      "recipe_id": null,
+      "on": true,
+      "old": "",
+      "line": [
+       {
+        "text": "When ",
+        "cls": ""
+       },
+       {
+        "text": "Staircase Down Motion Sensor",
+        "cls": "k"
+       },
+       {
+        "text": " turns on · or ",
+        "cls": ""
+       },
+       {
+        "text": "Hallway Motion Sensor",
+        "cls": "k"
+       },
+       {
+        "text": " turns on it is ",
+        "cls": ""
+       },
+       {
+        "text": "evening",
+        "cls": "k"
+       },
+       {
+        "text": " or ",
+        "cls": ""
+       },
+       {
+        "text": "night",
+        "cls": "k"
+       },
+       {
+        "text": " → ",
+        "cls": ""
+       },
+       {
+        "text": "Staircase LED",
+        "cls": "k"
+       },
+       {
+        "text": " ",
+        "cls": ""
+       },
+       {
+        "text": "Handrail LED",
+        "cls": "k"
+       },
+       {
+        "text": " on at ",
+        "cls": ""
+       },
+       {
+        "text": "30 %",
+        "cls": "k"
+       },
+       {
+        "text": " evening, ",
+        "cls": ""
+       },
+       {
+        "text": "10 %",
+        "cls": "k"
+       },
+       {
+        "text": " night and Direction — bottom then top within ",
+        "cls": ""
+       },
+       {
+        "text": "30 s",
+        "cls": "k"
+       },
+       {
+        "text": " is up, the other way down",
+        "cls": ""
+       }
+      ],
+      "running": false,
+      "held": false,
+      "live": "No trips yet",
+      "live_sub": "",
+      "live_cls": "",
+      "spark": "",
+      "map": [],
+      "quick": [],
+      "short": "No trips yet",
+      "foot": "Not run yet",
       "replaced": "",
       "spark_aria": ""
      }
@@ -1461,6 +1627,53 @@ window.RW_FIXTURE = {
      }
     ],
     "open": "wardrobe_light"
+   },
+   {
+    "room": "Staircase · Landing stairs",
+    "srcs": [
+     {
+      "cls": "node sensor",
+      "name": "Staircase Down Motion Sensor",
+      "sub": "turns on"
+     },
+     {
+      "cls": "node sensor",
+      "name": "Hallway Motion Sensor",
+      "sub": "turns on"
+     }
+    ],
+    "block": "Your own steps",
+    "sub": "4 steps",
+    "outs": [
+     {
+      "cls": "chip lt",
+      "name": "Staircase LED"
+     },
+     {
+      "cls": "chip lt",
+      "name": "Handrail LED"
+     }
+    ],
+    "open": "landing_stairs"
+   },
+   {
+    "room": "Hallway · Dryer presence",
+    "srcs": [
+     {
+      "cls": "node sensor",
+      "name": "Dryer plug energy",
+      "sub": "turns on"
+     }
+    ],
+    "block": "Your own steps",
+    "sub": "2 steps",
+    "outs": [
+     {
+      "cls": "chip lt",
+      "name": "Hallway LED"
+     }
+    ],
+    "open": "dryer_presence"
    }
   ],
   "day_line": {
@@ -1610,7 +1823,26 @@ window.RW_FIXTURE = {
    }
   }
  },
- "no_problems": [],
+ "no_problems": [
+  {
+   "key": "row:dryer_presence:dryer.when:“Within 1.5 m” needs a distance sensor, and none is picked. Pick one, or take the distance limit away.",
+   "severity": "warning",
+   "title": "Dryer presence can’t run as set up",
+   "detail": "“Within 1.5 m” needs a distance sensor, and none is picked. Pick one, or take the distance limit away.",
+   "automation_id": "dryer_presence",
+   "automation": "Dryer presence",
+   "since": null
+  },
+  {
+   "key": "row:dryer_presence:dryer.when:sensor.dryer_plug_energy is not a motion, occupancy or presence sensor, so it can’t see someone. Pick one that is, or take the distance limit away.",
+   "severity": "warning",
+   "title": "Dryer presence can’t run as set up",
+   "detail": "sensor.dryer_plug_energy is not a motion, occupancy or presence sensor, so it can’t see someone. Pick one that is, or take the distance limit away.",
+   "automation_id": "dryer_presence",
+   "automation": "Dryer presence",
+   "since": null
+  }
+ ],
  "details": {
   "staircase_lights": {
    "sections": [
@@ -2245,6 +2477,8 @@ window.RW_FIXTURE = {
     "window_s": 30
    },
    "cdown": null,
+   "own_steps": null,
+   "row_problems": {},
    "steps": [
     {
      "kw": "WHEN",
@@ -2257,7 +2491,7 @@ window.RW_FIXTURE = {
         "id": "stairs.when",
         "path": "triggers/0/entity",
         "kind": "entity",
-        "role": "sensor"
+        "role": "presence"
        }
       },
       {
@@ -3236,6 +3470,8 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "own_steps": null,
+   "row_problems": {},
    "steps": [
     {
      "kw": "WHEN",
@@ -4453,6 +4689,8 @@ window.RW_FIXTURE = {
    },
    "trip": null,
    "cdown": null,
+   "own_steps": null,
+   "row_problems": {},
    "steps": [
     {
      "kw": "WHEN",
@@ -5178,6 +5416,8 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "own_steps": null,
+   "row_problems": {},
    "steps": [
     {
      "kw": "WHEN",
@@ -6266,6 +6506,8 @@ window.RW_FIXTURE = {
     "pct": 40.0,
     "aria": "6 of 15 minutes gone"
    },
+   "own_steps": null,
+   "row_problems": {},
    "steps": [
     {
      "kw": "WHEN",
@@ -6988,6 +7230,8 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "own_steps": null,
+   "row_problems": {},
    "steps": [
     {
      "kw": "WHEN",
@@ -7618,6 +7862,8 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "own_steps": null,
+   "row_problems": {},
    "steps": [
     {
      "kw": "WHEN",
@@ -8254,6 +8500,8 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "own_steps": null,
+   "row_problems": {},
    "steps": [
     {
      "kw": "WHEN",
@@ -8845,6 +9093,8 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "own_steps": null,
+   "row_problems": {},
    "steps": [
     {
      "kw": "WHEN",
@@ -9537,6 +9787,8 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "own_steps": null,
+   "row_problems": {},
    "steps": [
     {
      "kw": "WHEN",
@@ -10108,6 +10360,8 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "own_steps": null,
+   "row_problems": {},
    "steps": [
     {
      "kw": "WHEN",
@@ -11143,6 +11397,8 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "own_steps": null,
+   "row_problems": {},
    "steps": [
     {
      "kw": "BLOCK",
@@ -11780,6 +12036,15 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "own_steps": null,
+   "row_problems": {
+    "tariff.on.when": "binary_sensor.night_tariff is not in Home Assistant any more.",
+    "tariff.on.if": "binary_sensor.night_tariff is not in Home Assistant any more.",
+    "tariff.on.set": "select.washing_machine_monthly is not in Home Assistant any more.",
+    "tariff.off.when": "binary_sensor.night_tariff is not in Home Assistant any more.",
+    "tariff.off.if": "binary_sensor.night_tariff is not in Home Assistant any more.",
+    "tariff.off.set": "select.washing_machine_monthly is not in Home Assistant any more."
+   },
    "steps": [
     {
      "kw": "WHEN",
@@ -12094,6 +12359,916 @@ window.RW_FIXTURE = {
      "house_key": null
     }
    ],
+   "made_for_ha": [],
+   "house_brightness": {
+    "day": 70,
+    "evening": 30,
+    "night": 10
+   },
+   "house_from": []
+  },
+  "landing_stairs": {
+   "sections": [],
+   "inputs": [],
+   "new_inputs": [],
+   "recipe_from": null,
+   "chip_inputs": {},
+   "also": {},
+   "cycle": null,
+   "pw": [],
+   "switch_on": null,
+   "replaced": "",
+   "id": "landing_stairs",
+   "name": "Landing stairs",
+   "room": "Staircase",
+   "on": true,
+   "area_id": "staircase",
+   "recipe_id": null,
+   "old": "",
+   "overrides": {},
+   "names": {},
+   "does": [
+    {
+     "text": "When",
+     "cls": "w"
+    },
+    {
+     "text": "Staircase Down Motion Sensor",
+     "cls": "chip sn"
+    },
+    {
+     "text": "turns on",
+     "cls": "w"
+    },
+    {
+     "text": "· or",
+     "cls": "w"
+    },
+    {
+     "text": "Hallway Motion Sensor",
+     "cls": "chip sn"
+    },
+    {
+     "text": "turns on",
+     "cls": "w"
+    },
+    {
+     "text": "it is",
+     "cls": "w"
+    },
+    {
+     "text": "evening",
+     "cls": "chip"
+    },
+    {
+     "text": "or",
+     "cls": "w"
+    },
+    {
+     "text": "night",
+     "cls": "chip"
+    },
+    {
+     "text": "→",
+     "cls": "w"
+    },
+    {
+     "text": "Staircase LED",
+     "cls": "chip lt",
+     "edit": {
+      "id": "stairs.then",
+      "path": "action/targets",
+      "kind": "entities",
+      "role": "light"
+     }
+    },
+    {
+     "text": "Handrail LED",
+     "cls": "chip lt",
+     "edit": {
+      "id": "stairs.then",
+      "path": "action/targets",
+      "kind": "entities",
+      "role": "light"
+     }
+    },
+    {
+     "text": "on at",
+     "cls": "w"
+    },
+    {
+     "text": "30 %",
+     "cls": "chip num",
+     "edit": {
+      "id": "stairs.then",
+      "path": "action/levels/evening",
+      "kind": "number",
+      "unit": "%",
+      "scale": 1,
+      "int": true,
+      "min": 1,
+      "max": 100
+     }
+    },
+    {
+     "text": "evening,",
+     "cls": "w"
+    },
+    {
+     "text": "10 %",
+     "cls": "chip num",
+     "edit": {
+      "id": "stairs.then",
+      "path": "action/levels/night",
+      "kind": "number",
+      "unit": "%",
+      "scale": 1,
+      "int": true,
+      "min": 1,
+      "max": 100
+     }
+    },
+    {
+     "text": "night",
+     "cls": "w"
+    },
+    {
+     "text": "and",
+     "cls": "w"
+    },
+    {
+     "text": "Direction",
+     "cls": ""
+    },
+    {
+     "text": "— bottom then top within",
+     "cls": "w"
+    },
+    {
+     "text": "30 s",
+     "cls": "chip num",
+     "edit": {
+      "id": "stairs.direction",
+      "path": "settings/window_s",
+      "kind": "number",
+      "unit": "s",
+      "scale": 1
+     }
+    },
+    {
+     "text": "is up, the other way down",
+     "cls": "w"
+    }
+   ],
+   "hero": "No trips yet",
+   "hero_sub": "",
+   "hero_cls": "",
+   "facts": [
+    {
+     "k": "Time of day",
+     "v": "Night · until 07:58"
+    },
+    {
+     "k": "Staircase LED · Handrail LED",
+     "v": "10 %"
+    },
+    {
+     "k": "Today",
+     "v": "0 up · 0 down"
+    }
+   ],
+   "log": [],
+   "chart": null,
+   "trip": {
+    "last": null,
+    "dots": [],
+    "rows": [],
+    "summary": "No trips in 24 h",
+    "calibration": "With 2.6 m at the bottom: no trip missed, no walk-pasts.",
+    "window_s": 30
+   },
+   "cdown": null,
+   "own_steps": {
+    "recipe_id": "staircase",
+    "name": "Staircase",
+    "can_follow": true,
+    "stored": true
+   },
+   "row_problems": {},
+   "steps": [
+    {
+     "kw": "WHEN",
+     "kw_cls": "kw when",
+     "parts": [
+      {
+       "text": "Staircase Down Motion Sensor",
+       "cls": "chip sn",
+       "edit": {
+        "id": "stairs.when",
+        "path": "triggers/0/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
+      },
+      {
+       "text": "turns on",
+       "cls": "w"
+      },
+      {
+       "text": "· or",
+       "cls": "w"
+      },
+      {
+       "text": "Hallway Motion Sensor",
+       "cls": "chip sn",
+       "edit": {
+        "id": "stairs.when",
+        "path": "triggers/1/entity",
+        "kind": "entity",
+        "role": "sensor"
+       }
+      },
+      {
+       "text": "turns on",
+       "cls": "w"
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "stairs.when"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "IF",
+     "kw_cls": "kw if",
+     "parts": [
+      {
+       "text": "it is",
+       "cls": "w"
+      },
+      {
+       "text": "evening",
+       "cls": "chip",
+       "edit": {
+        "id": "stairs.if",
+        "path": "condition/periods",
+        "kind": "periods"
+       }
+      },
+      {
+       "text": "or",
+       "cls": "w"
+      },
+      {
+       "text": "night",
+       "cls": "chip",
+       "edit": {
+        "id": "stairs.if",
+        "path": "condition/periods",
+        "kind": "periods"
+       }
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "stairs.if"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "THEN",
+     "kw_cls": "kw then",
+     "parts": [
+      {
+       "text": "Staircase LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "stairs.then",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
+      },
+      {
+       "text": "Handrail LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "stairs.then",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
+      },
+      {
+       "text": "on at",
+       "cls": "w"
+      },
+      {
+       "text": "30 %",
+       "cls": "chip num",
+       "edit": {
+        "id": "stairs.then",
+        "path": "action/levels/evening",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 1,
+        "max": 100
+       }
+      },
+      {
+       "text": "evening,",
+       "cls": "w"
+      },
+      {
+       "text": "10 %",
+       "cls": "chip num",
+       "edit": {
+        "id": "stairs.then",
+        "path": "action/levels/night",
+        "kind": "number",
+        "unit": "%",
+        "scale": 1,
+        "int": true,
+        "min": 1,
+        "max": 100
+       }
+      },
+      {
+       "text": "night",
+       "cls": "w"
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "stairs.then"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "BLOCK",
+     "kw_cls": "kw blk",
+     "parts": [
+      {
+       "text": "Direction",
+       "cls": ""
+      },
+      {
+       "text": "— bottom then top within",
+       "cls": "w"
+      },
+      {
+       "text": "30 s",
+       "cls": "chip num",
+       "edit": {
+        "id": "stairs.direction",
+        "path": "settings/window_s",
+        "kind": "number",
+        "unit": "s",
+        "scale": 1
+       }
+      },
+      {
+       "text": "is up, the other way down",
+       "cls": "w"
+      }
+     ],
+     "note": "Remembers which end saw someone first, through a restart. Every trip shows in Trips.",
+     "ind": false,
+     "ids": [
+      "stairs.direction"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "up",
+     "kw_cls": "kw br",
+     "parts": [
+      {
+       "text": "then",
+       "cls": "w"
+      },
+      {
+       "text": "Staircase LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "stairs.up",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
+      },
+      {
+       "text": "Handrail LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "stairs.up",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
+      },
+      {
+       "text": "off",
+       "cls": "w"
+      },
+      {
+       "text": "after",
+       "cls": "w"
+      },
+      {
+       "text": "10 s",
+       "cls": "chip num",
+       "edit": {
+        "id": "stairs.up",
+        "path": "action/after_s",
+        "kind": "number",
+        "unit": "s",
+        "scale": 1
+       }
+      }
+     ],
+     "note": "",
+     "ind": true,
+     "ids": [
+      "stairs.up"
+     ],
+     "at": "stairs.direction/up"
+    },
+    {
+     "kw": "down",
+     "kw_cls": "kw br",
+     "parts": [
+      {
+       "text": "then",
+       "cls": "w"
+      },
+      {
+       "text": "Staircase LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "stairs.down_stairs",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
+      },
+      {
+       "text": "Handrail LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "stairs.down_stairs",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
+      },
+      {
+       "text": "off",
+       "cls": "w"
+      },
+      {
+       "text": "after",
+       "cls": "w"
+      },
+      {
+       "text": "10 s",
+       "cls": "chip num",
+       "edit": {
+        "id": "stairs.down_stairs",
+        "path": "action/after_s",
+        "kind": "number",
+        "unit": "s",
+        "scale": 1
+       }
+      }
+     ],
+     "note": "",
+     "ind": true,
+     "ids": [
+      "stairs.down_stairs"
+     ],
+     "at": "stairs.direction/down"
+    },
+    {
+     "kw": "one end",
+     "kw_cls": "kw br",
+     "parts": [
+      {
+       "text": "then",
+       "cls": "w"
+      },
+      {
+       "text": "Staircase LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "stairs.one_end",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
+      },
+      {
+       "text": "Handrail LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "stairs.one_end",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
+      },
+      {
+       "text": "off",
+       "cls": "w"
+      },
+      {
+       "text": "after",
+       "cls": "w"
+      },
+      {
+       "text": "20 s",
+       "cls": "chip num",
+       "edit": {
+        "id": "stairs.one_end",
+        "path": "action/after_s",
+        "kind": "number",
+        "unit": "s",
+        "scale": 1
+       }
+      }
+     ],
+     "note": "",
+     "ind": true,
+     "ids": [
+      "stairs.one_end"
+     ],
+     "at": "stairs.direction/one_end"
+    }
+   ],
+   "rows": [
+    {
+     "id": "stairs.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "state",
+       "entity": "binary_sensor.stairs_bottom",
+       "to": "on",
+       "from": "off"
+      },
+      {
+       "kind": "state",
+       "entity": "binary_sensor.stairs_top",
+       "to": "on",
+       "from": "off"
+      }
+     ]
+    },
+    {
+     "id": "stairs.if",
+     "kind": "if",
+     "condition": {
+      "kind": "period",
+      "periods": [
+       "evening",
+       "night"
+      ]
+     }
+    },
+    {
+     "id": "stairs.then",
+     "kind": "then",
+     "action": {
+      "kind": "light_on",
+      "targets": [
+       "light.staircase_led",
+       "light.fixture_rail_led"
+      ],
+      "levels": {
+       "evening": {
+        "light.staircase_led": 30,
+        "light.fixture_rail_led": 30
+       },
+       "night": {
+        "light.staircase_led": 10,
+        "light.fixture_rail_led": 10
+       }
+      }
+     },
+     "settings": {
+      "holds": true
+     }
+    },
+    {
+     "id": "stairs.direction",
+     "kind": "block",
+     "block": "direction",
+     "settings": {
+      "a": "binary_sensor.stairs_bottom",
+      "b": "binary_sensor.stairs_top",
+      "a_distance": null,
+      "a_max_m": 2.6,
+      "b_distance": null,
+      "b_max_m": 1.5,
+      "window_s": 30,
+      "did": {
+       "up": {
+        "evening": "Stairs 30 %",
+        "night": "Stairs 10 %"
+       },
+       "down": {
+        "evening": "Stairs 30 %",
+        "night": "Stairs 10 %"
+       },
+       "one_end": "One end only · stairs lit 20 s"
+      },
+      "say": {
+       "up": {
+        "evening": {
+         "so": "Evening, so the stairs and handrail went to 30 % and off 10 s after.",
+         "light": [
+          "Stairs 30 %",
+          "off 10 s after"
+         ]
+        },
+        "night": {
+         "so": "Night, so the stairs and handrail went to 10 % and off 10 s after.",
+         "light": [
+          "Stairs 10 %",
+          "off 10 s after"
+         ]
+        }
+       },
+       "down": {
+        "evening": {
+         "so": "It’s evening, so the stairs and handrail went to 30 % and off 10 s after.",
+         "light": [
+          "Stairs 30 %",
+          "off 10 s after"
+         ]
+        },
+        "night": {
+         "so": "It’s night, so the stairs and handrail went to 10 % and off 10 s after.",
+         "light": [
+          "Stairs 10 %",
+          "off 10 s after"
+         ]
+        }
+       },
+       "one_end": {
+        "evening": {
+         "so": "It’s evening, so the stairs go off 20 s later.",
+         "light": [
+          "Stairs 30 %",
+          "off 20 s after"
+         ]
+        },
+        "night": {
+         "so": "It’s night, so the stairs go off 20 s later.",
+         "light": [
+          "Stairs 10 %",
+          "off 20 s after"
+         ]
+        }
+       }
+      }
+     },
+     "branches": {
+      "up": [
+       {
+        "id": "stairs.up",
+        "kind": "then",
+        "action": {
+         "kind": "light_off",
+         "targets": [
+          "light.staircase_led",
+          "light.fixture_rail_led"
+         ],
+         "after_s": 10
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ],
+      "down": [
+       {
+        "id": "stairs.down_stairs",
+        "kind": "then",
+        "action": {
+         "kind": "light_off",
+         "targets": [
+          "light.staircase_led",
+          "light.fixture_rail_led"
+         ],
+         "after_s": 10
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ],
+      "one_end": [
+       {
+        "id": "stairs.one_end",
+        "kind": "then",
+        "action": {
+         "kind": "light_off",
+         "targets": [
+          "light.staircase_led",
+          "light.fixture_rail_led"
+         ],
+         "after_s": 20
+        },
+        "settings": {
+         "holds": true
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "recipe_note": "",
+   "form": {},
+   "fields": [],
+   "made_for_ha": [],
+   "house_brightness": {
+    "day": 70,
+    "evening": 30,
+    "night": 10
+   },
+   "house_from": []
+  },
+  "dryer_presence": {
+   "sections": [],
+   "inputs": [],
+   "new_inputs": [],
+   "recipe_from": null,
+   "chip_inputs": {},
+   "also": {},
+   "cycle": null,
+   "pw": [],
+   "switch_on": null,
+   "replaced": "",
+   "id": "dryer_presence",
+   "name": "Dryer presence",
+   "room": "Hallway",
+   "on": true,
+   "area_id": "hallway",
+   "recipe_id": null,
+   "old": "",
+   "overrides": {},
+   "names": {},
+   "does": [
+    {
+     "text": "When",
+     "cls": "w"
+    },
+    {
+     "text": "Dryer plug energy",
+     "cls": "chip sn"
+    },
+    {
+     "text": "sees someone within",
+     "cls": "w"
+    },
+    {
+     "text": "1.5 m",
+     "cls": "chip num"
+    },
+    {
+     "text": "→",
+     "cls": "w"
+    },
+    {
+     "text": "Hallway LED",
+     "cls": "chip lt",
+     "edit": {
+      "id": "dryer.then",
+      "path": "action/targets",
+      "kind": "entities",
+      "role": "light"
+     }
+    },
+    {
+     "text": "on",
+     "cls": "w"
+    }
+   ],
+   "hero": "",
+   "hero_sub": "",
+   "hero_cls": "",
+   "facts": [],
+   "log": [],
+   "chart": null,
+   "trip": null,
+   "cdown": null,
+   "own_steps": null,
+   "row_problems": {
+    "dryer.when": "“Within 1.5 m” needs a distance sensor, and none is picked. Pick one, or take the distance limit away. sensor.dryer_plug_energy is not a motion, occupancy or presence sensor, so it can’t see someone. Pick one that is, or take the distance limit away."
+   },
+   "steps": [
+    {
+     "kw": "WHEN",
+     "kw_cls": "kw when",
+     "parts": [
+      {
+       "text": "Dryer plug energy",
+       "cls": "chip sn",
+       "edit": {
+        "id": "dryer.when",
+        "path": "triggers/0/entity",
+        "kind": "entity",
+        "role": "presence"
+       }
+      },
+      {
+       "text": "sees someone within",
+       "cls": "w"
+      },
+      {
+       "text": "1.5 m",
+       "cls": "chip num",
+       "edit": {
+        "id": "dryer.when",
+        "path": "triggers/0/within_m",
+        "kind": "number",
+        "unit": "m",
+        "scale": 1,
+        "int": false,
+        "min": 0,
+        "max": null
+       }
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "dryer.when"
+     ],
+     "at": ""
+    },
+    {
+     "kw": "THEN",
+     "kw_cls": "kw then",
+     "parts": [
+      {
+       "text": "Hallway LED",
+       "cls": "chip lt",
+       "edit": {
+        "id": "dryer.then",
+        "path": "action/targets",
+        "kind": "entities",
+        "role": "light"
+       }
+      },
+      {
+       "text": "on",
+       "cls": "w"
+      }
+     ],
+     "note": "",
+     "ind": false,
+     "ids": [
+      "dryer.then"
+     ],
+     "at": ""
+    }
+   ],
+   "rows": [
+    {
+     "id": "dryer.when",
+     "kind": "when",
+     "triggers": [
+      {
+       "kind": "state",
+       "entity": "sensor.dryer_plug_energy",
+       "to": "on",
+       "for_s": 5,
+       "within_m": 1.5
+      }
+     ]
+    },
+    {
+     "id": "dryer.then",
+     "kind": "then",
+     "action": {
+      "kind": "light_on",
+      "targets": [
+       "light.hallway_led"
+      ]
+     }
+    }
+   ],
+   "recipe_note": "",
+   "form": {},
+   "fields": [],
    "made_for_ha": [],
    "house_brightness": {
     "day": 70,
@@ -13004,7 +14179,8 @@ window.RW_FIXTURE = {
     "update": false,
     "used_by": [
      "Washing machine"
-    ]
+    ],
+    "own_steps": []
    },
    {
     "id": "fan",
@@ -13014,7 +14190,8 @@ window.RW_FIXTURE = {
     "used_by": [
      "Bath fan",
      "Toilet fan"
-    ]
+    ],
+    "own_steps": []
    },
    {
     "id": "gentle_curtains",
@@ -13023,7 +14200,8 @@ window.RW_FIXTURE = {
     "update": false,
     "used_by": [
      "Gentle curtains"
-    ]
+    ],
+    "own_steps": []
    },
    {
     "id": "motion_light",
@@ -13035,7 +14213,8 @@ window.RW_FIXTURE = {
      "Hallway light",
      "Wardrobe light",
      "Pantry light"
-    ]
+    ],
+    "own_steps": []
    },
    {
     "id": "watchdog",
@@ -13044,7 +14223,8 @@ window.RW_FIXTURE = {
     "update": false,
     "used_by": [
      "Silent battery sensors"
-    ]
+    ],
+    "own_steps": []
    },
    {
     "id": "staircase",
@@ -13053,6 +14233,9 @@ window.RW_FIXTURE = {
     "update": true,
     "used_by": [
      "Staircase lights"
+    ],
+    "own_steps": [
+     "Landing stairs"
     ]
    },
    {
@@ -13062,7 +14245,8 @@ window.RW_FIXTURE = {
     "update": false,
     "used_by": [
      "Tariff sync"
-    ]
+    ],
+    "own_steps": []
    },
    {
     "id": "wall_switch",
@@ -13072,7 +14256,8 @@ window.RW_FIXTURE = {
     "used_by": [
      "Staircase Down Switch",
      "Bathroom switches"
-    ]
+    ],
+    "own_steps": []
    }
   ],
   "library": [
@@ -14108,7 +15293,8 @@ window.RW_FIXTURE = {
     "update": false,
     "used_by": [
      "Washing machine"
-    ]
+    ],
+    "own_steps": []
    },
    {
     "id": "fan",
@@ -14118,7 +15304,8 @@ window.RW_FIXTURE = {
     "used_by": [
      "Bath fan",
      "Toilet fan"
-    ]
+    ],
+    "own_steps": []
    },
    {
     "id": "gentle_curtains",
@@ -14127,7 +15314,8 @@ window.RW_FIXTURE = {
     "update": false,
     "used_by": [
      "Gentle curtains"
-    ]
+    ],
+    "own_steps": []
    },
    {
     "id": "motion_light",
@@ -14139,7 +15327,8 @@ window.RW_FIXTURE = {
      "Hallway light",
      "Wardrobe light",
      "Pantry light"
-    ]
+    ],
+    "own_steps": []
    },
    {
     "id": "watchdog",
@@ -14148,7 +15337,8 @@ window.RW_FIXTURE = {
     "update": false,
     "used_by": [
      "Silent battery sensors"
-    ]
+    ],
+    "own_steps": []
    },
    {
     "id": "staircase",
@@ -14157,6 +15347,9 @@ window.RW_FIXTURE = {
     "update": true,
     "used_by": [
      "Staircase lights"
+    ],
+    "own_steps": [
+     "Landing stairs"
     ]
    },
    {
@@ -14166,7 +15359,8 @@ window.RW_FIXTURE = {
     "update": false,
     "used_by": [
      "Tariff sync"
-    ]
+    ],
+    "own_steps": []
    },
    {
     "id": "wall_switch",
@@ -14176,7 +15370,8 @@ window.RW_FIXTURE = {
     "used_by": [
      "Staircase Down Switch",
      "Bathroom switches"
-    ]
+    ],
+    "own_steps": []
    }
   ],
   "library": [
@@ -14759,7 +15954,7 @@ window.RW_FIXTURE = {
         "id": "stairs.when",
         "path": "triggers/0/entity",
         "kind": "entity",
-        "role": "sensor",
+        "role": "presence",
         "blank": "bottom"
        }
       },
@@ -14793,7 +15988,7 @@ window.RW_FIXTURE = {
         "id": "stairs.when",
         "path": "triggers/1/entity",
         "kind": "entity",
-        "role": "sensor",
+        "role": "presence",
         "blank": "top"
        }
       },
@@ -16674,6 +17869,20 @@ window.RW_FIXTURE = {
    }
   ]
  },
+ "yaml": {
+  "staircase_lights": {
+   "text": "recipe: staircase\nform:\n  bottom: binary_sensor.stairs_bottom\n  top: binary_sensor.stairs_top\n  bottom_distance: sensor.stairs_bottom_distance\n  max_m: 2.6\n  top_distance: null\n  top_max_m: 1.5\n  window_s: 30\n  lights:\n    day:\n      regular: []\n      dimmable: []\n    evening:\n      regular: []\n      dimmable:\n      - light.staircase_led\n      - light.fixture_rail_led\n    night:\n      regular: []\n      dimmable:\n      - light.staircase_led\n      - light.fixture_rail_led\n  off_after_s: 10\n  one_end_s: 20\n  down_lights:\n    day:\n      regular: []\n      dimmable: []\n    evening:\n      regular: []\n      dimmable:\n      - light.kitchen_led\n      levels:\n        light.kitchen_led: 60\n    night:\n      regular: []\n      dimmable:\n      - light.kitchen_led\n      levels:\n        light.kitchen_led: 40\n  down_for_s: 180\n  keep_on_while: binary_sensor.entryway\n",
+   "steps": "recipe: staircase\nform:\n  bottom: binary_sensor.stairs_bottom\n  top: binary_sensor.stairs_top\n  bottom_distance: sensor.stairs_bottom_distance\n  max_m: 2.6\n  top_distance: null\n  top_max_m: 1.5\n  window_s: 30\n  lights:\n    day:\n      regular: []\n      dimmable: []\n    evening:\n      regular: []\n      dimmable:\n      - light.staircase_led\n      - light.fixture_rail_led\n    night:\n      regular: []\n      dimmable:\n      - light.staircase_led\n      - light.fixture_rail_led\n  off_after_s: 10\n  one_end_s: 20\n  down_lights:\n    day:\n      regular: []\n      dimmable: []\n    evening:\n      regular: []\n      dimmable:\n      - light.kitchen_led\n      levels:\n        light.kitchen_led: 60\n    night:\n      regular: []\n      dimmable:\n      - light.kitchen_led\n      levels:\n        light.kitchen_led: 40\n  down_for_s: 180\n  keep_on_while: binary_sensor.entryway\nsteps:\n- id: stairs.when\n  kind: when\n  triggers:\n  - kind: state\n    entity: binary_sensor.stairs_bottom\n    to: 'on'\n    from: 'off'\n    within_m: 2.6\n    distance: sensor.stairs_bottom_distance\n  - kind: state\n    entity: binary_sensor.stairs_top\n    to: 'on'\n    from: 'off'\n- id: stairs.if\n  kind: if\n  condition:\n    kind: period\n    periods:\n    - evening\n    - night\n- id: stairs.then\n  kind: then\n  action:\n    kind: light_on\n    targets:\n    - light.staircase_led\n    - light.fixture_rail_led\n    brightness:\n      evening: 30\n      night: 10\n  settings:\n    holds: true\n- id: stairs.direction\n  kind: block\n  block: direction\n  settings:\n    a: binary_sensor.stairs_bottom\n    b: binary_sensor.stairs_top\n    a_distance: sensor.stairs_bottom_distance\n    a_max_m: 2.6\n    b_distance: null\n    b_max_m: 1.5\n    window_s: 30\n    did:\n      up:\n        evening: Stairs 30 %\n        night: Stairs 10 %\n      down:\n        evening: Stairs 30 %, {light.kitchen_led} 60 % for 3 min\n        night: Stairs 10 %, {light.kitchen_led} 40 % for 3 min\n      one_end: One end only · stairs lit 20 s\n    say:\n      up:\n        evening:\n          so: Evening, so the stairs and handrail went to 30 % and off 10 s after.\n          light:\n          - Stairs 30 %\n          - off 10 s after\n        night:\n          so: Night, so the stairs and handrail went to 10 % and off 10 s after.\n          light:\n          - Stairs 10 %\n          - off 10 s after\n      down:\n        evening:\n          so: It’s evening, so the stairs and handrail went to 30 % and the {light.kitchen_led} to 60\n            % for 3 min, longer while {binary_sensor.entryway} sees someone.\n          light:\n          - '{light.kitchen_led} 60 %'\n          - for 3 min\n        night:\n          so: It’s night, so the stairs and handrail went to 10 % and the {light.kitchen_led} to 40 %\n            for 3 min, longer while {binary_sensor.entryway} sees someone.\n          light:\n          - '{light.kitchen_led} 40 %'\n          - for 3 min\n      one_end:\n        evening:\n          so: It’s evening, so the stairs go off 20 s later.\n          light:\n          - Stairs 30 %\n          - off 20 s after\n        night:\n          so: It’s night, so the stairs go off 20 s later.\n          light:\n          - Stairs 10 %\n          - off 20 s after\n  branches:\n    up:\n    - id: stairs.up\n      kind: then\n      action:\n        kind: light_off\n        targets:\n        - light.staircase_led\n        - light.fixture_rail_led\n        after_s: 10\n      settings:\n        holds: true\n    down:\n    - id: stairs.down\n      kind: then\n      action:\n        kind: light_on\n        targets:\n        - light.kitchen_led\n        brightness:\n          evening: 60\n          night: 40\n        for_s: 180\n        keep_on_while: binary_sensor.entryway\n      settings:\n        holds: true\n    - id: stairs.down_stairs\n      kind: then\n      action:\n        kind: light_off\n        targets:\n        - light.staircase_led\n        - light.fixture_rail_led\n        after_s: 10\n      settings:\n        holds: true\n    one_end:\n    - id: stairs.one_end\n      kind: then\n      action:\n        kind: light_off\n        targets:\n        - light.staircase_led\n        - light.fixture_rail_led\n        after_s: 20\n      settings:\n        holds: true\n"
+  },
+  "landing_stairs": {
+   "text": "steps:\n- id: stairs.when\n  kind: when\n  triggers:\n  - kind: state\n    entity: binary_sensor.stairs_bottom\n    to: 'on'\n    from: 'off'\n  - kind: state\n    entity: binary_sensor.stairs_top\n    to: 'on'\n    from: 'off'\n- id: stairs.if\n  kind: if\n  condition:\n    kind: period\n    periods:\n    - evening\n    - night\n- id: stairs.then\n  kind: then\n  action:\n    kind: light_on\n    targets:\n    - light.staircase_led\n    - light.fixture_rail_led\n    levels:\n      evening:\n        light.staircase_led: 30\n        light.fixture_rail_led: 30\n      night:\n        light.staircase_led: 10\n        light.fixture_rail_led: 10\n  settings:\n    holds: true\n- id: stairs.direction\n  kind: block\n  block: direction\n  settings:\n    a: binary_sensor.stairs_bottom\n    b: binary_sensor.stairs_top\n    a_distance: null\n    a_max_m: 2.6\n    b_distance: null\n    b_max_m: 1.5\n    window_s: 30\n    did:\n      up:\n        evening: Stairs 30 %\n        night: Stairs 10 %\n      down:\n        evening: Stairs 30 %\n        night: Stairs 10 %\n      one_end: One end only · stairs lit 20 s\n    say:\n      up:\n        evening:\n          so: Evening, so the stairs and handrail went to 30 % and off 10 s after.\n          light:\n          - Stairs 30 %\n          - off 10 s after\n        night:\n          so: Night, so the stairs and handrail went to 10 % and off 10 s after.\n          light:\n          - Stairs 10 %\n          - off 10 s after\n      down:\n        evening:\n          so: It’s evening, so the stairs and handrail went to 30 % and off 10 s after.\n          light:\n          - Stairs 30 %\n          - off 10 s after\n        night:\n          so: It’s night, so the stairs and handrail went to 10 % and off 10 s after.\n          light:\n          - Stairs 10 %\n          - off 10 s after\n      one_end:\n        evening:\n          so: It’s evening, so the stairs go off 20 s later.\n          light:\n          - Stairs 30 %\n          - off 20 s after\n        night:\n          so: It’s night, so the stairs go off 20 s later.\n          light:\n          - Stairs 10 %\n          - off 20 s after\n  branches:\n    up:\n    - id: stairs.up\n      kind: then\n      action:\n        kind: light_off\n        targets:\n        - light.staircase_led\n        - light.fixture_rail_led\n        after_s: 10\n      settings:\n        holds: true\n    down:\n    - id: stairs.down_stairs\n      kind: then\n      action:\n        kind: light_off\n        targets:\n        - light.staircase_led\n        - light.fixture_rail_led\n        after_s: 10\n      settings:\n        holds: true\n    one_end:\n    - id: stairs.one_end\n      kind: then\n      action:\n        kind: light_off\n        targets:\n        - light.staircase_led\n        - light.fixture_rail_led\n        after_s: 20\n      settings:\n        holds: true\n",
+   "steps": null
+  },
+  "dryer_presence": {
+   "text": "steps:\n- id: dryer.when\n  kind: when\n  triggers:\n  - kind: state\n    entity: sensor.dryer_plug_energy\n    to: 'on'\n    for_s: 5\n    within_m: 1.5\n- id: dryer.then\n  kind: then\n  action:\n    kind: light_on\n    targets:\n    - light.hallway_led\n",
+   "steps": null
+  }
+ },
  "blocks": {
   "mine": [
    {
@@ -16923,7 +18132,7 @@ window.RW_FIXTURE = {
   },
   "cycle_states": {
    "file": "roomwise/blocks/cycle_states.yaml",
-   "text": "block: cycle_states\nname: Appliance cycle (states)\nkind: states\nversion: 1\ninputs:\n  power:        {type: sensor, label: Power}\n  start_w:      {type: watts, default: 10, label: Running above · for, pair: start_min,\n                 help: \"Standby on most plugs is a few watts.\"}\n  start_min:    {type: minutes, default: 2}\n  idle_w:       {type: watts, default: 5, label: Finished below · for, pair: finish_min,\n                 help: \"Long enough that a pause mid-wash doesn’t count.\"}\n  finish_min:   {type: minutes, default: 3}\n  finished_min: {type: minutes, default: 60, label: Shows “finished” for, help: Then back to idle.}\n  lockout_min:  {type: minutes, default: 5, label: Ignore a restart within,\n                 help: \"Opening the door after finishing doesn’t start a new cycle.\"}\noutputs: [started, finished]\nremember: {started_at: null, finished_at: null}\nstart: idle\n# The Appliance block's cycle detector, as states: the same changes at the same moments.\nstates:\n  idle:\n    on:\n      - {when: {sensor: $power, above: $start_w}, for: $start_min, go: running,\n         set: {started_at: now, finished_at: null}, give: started, say: \"Started: {power} above {start_w} for {start_min}\"}\n  running:\n    on:\n      - {when: {sensor: $power, below: $idle_w}, for: $finish_min, go: finished,\n         set: {finished_at: now}, give: finished, say: \"Finished: {power} below {idle_w} for {finish_min}\"}\n  finished:\n    on:\n      # a restart soon after finishing (the door opened) doesn't count: the lockout\n      - {when: {sensor: $power, above: $start_w}, for: $start_min, if: {memory: finished_at, older_than: $lockout_min},\n         go: running, set: {started_at: now, finished_at: null}, give: started,\n         say: \"Started again: {power} above {start_w} for {start_min}\"}\n    after: {in: $finished_min, go: idle}\nmakes:\n  state: {value: state, domain: sensor, name: \"{automation_name} cycle\", options: [idle, running, finished]}\n",
+   "text": "block: cycle_states\nname: Appliance cycle (states)\nkind: states\nversion: 1\ninputs:\n  power:        {type: sensor, label: Power}\n  start_w:      {type: watts, default: 10, label: Running above · for, pair: start_min,\n                 help: \"Standby on most plugs is a few watts.\"}\n  start_min:    {type: minutes, default: 2}\n  idle_w:       {type: watts, default: 5, label: Finished below · for, pair: finish_min,\n                 help: \"Long enough that a pause mid-wash doesn’t count.\"}\n  finish_min:   {type: minutes, default: 10}\n  finished_min: {type: minutes, default: 60, label: Shows “finished” for, help: Then back to idle.}\n  lockout_min:  {type: minutes, default: 5, label: Ignore a restart within,\n                 help: \"Opening the door after finishing doesn’t start a new cycle.\"}\noutputs: [started, finished]\nremember: {started_at: null, finished_at: null}\nstart: idle\n# The Appliance block's cycle detector, as states: the same changes at the same moments, without its\n# plug-dropout pause and its resume after a long pause (0.3.2), which a states file can't say.\nstates:\n  idle:\n    on:\n      - {when: {sensor: $power, above: $start_w}, for: $start_min, go: running,\n         set: {started_at: now, finished_at: null}, give: started, say: \"Started: {power} above {start_w} for {start_min}\"}\n  running:\n    on:\n      - {when: {sensor: $power, below: $idle_w}, for: $finish_min, go: finished,\n         set: {finished_at: now}, give: finished, say: \"Finished: {power} below {idle_w} for {finish_min}\"}\n  finished:\n    on:\n      # a restart soon after finishing (the door opened) doesn't count: the lockout\n      - {when: {sensor: $power, above: $start_w}, for: $start_min, if: {memory: finished_at, older_than: $lockout_min},\n         go: running, set: {started_at: now, finished_at: null}, give: started,\n         say: \"Started again: {power} above {start_w} for {start_min}\"}\n    after: {in: $finished_min, go: idle}\nmakes:\n  state: {value: state, domain: sensor, name: \"{automation_name} cycle\", options: [idle, running, finished]}\n",
    "problems": [],
    "name": "Appliance cycle (states)",
    "kind": "states",
@@ -17005,7 +18214,7 @@ window.RW_FIXTURE = {
     {
      "key": "finish_min",
      "kind": "minutes",
-     "default": 3,
+     "default": 10,
      "label": "",
      "help": "",
      "section": null,
@@ -17057,11 +18266,11 @@ window.RW_FIXTURE = {
    "states": [
     {
      "name": "idle",
-     "line": 21,
+     "line": 22,
      "start": true,
      "ways": [
       {
-       "line": 23,
+       "line": 24,
        "when": {
         "sensor": "$power",
         "above": "$start_w"
@@ -17082,11 +18291,11 @@ window.RW_FIXTURE = {
     },
     {
      "name": "running",
-     "line": 25,
+     "line": 26,
      "start": false,
      "ways": [
       {
-       "line": 27,
+       "line": 28,
        "when": {
         "sensor": "$power",
         "below": "$idle_w"
@@ -17106,11 +18315,11 @@ window.RW_FIXTURE = {
     },
     {
      "name": "finished",
-     "line": 29,
+     "line": 30,
      "start": false,
      "ways": [
       {
-       "line": 32,
+       "line": 33,
        "when": {
         "sensor": "$power",
         "above": "$start_w"
@@ -17131,7 +18340,7 @@ window.RW_FIXTURE = {
       }
      ],
      "after": {
-      "line": 35,
+      "line": 36,
       "when": null,
       "for": "$finished_min",
       "if": null,
@@ -17352,54 +18561,9 @@ window.RW_FIXTURE = {
   "distance": {
    "entities": [
     {
-     "entity_id": "sensor.bath_humidity",
-     "name": "Bathroom Temp Sensor",
-     "area": "bathroom"
-    },
-    {
-     "entity_id": "sensor.room_1_temperature",
-     "name": "Room 1 Temp Sensor",
-     "area": null
-    },
-    {
-     "entity_id": "sensor.room_2_temperature",
-     "name": "Room 2 Temp Sensor",
-     "area": null
-    },
-    {
-     "entity_id": "sensor.room_3_temperature",
-     "name": "Room 3 Temp Sensor",
-     "area": null
-    },
-    {
-     "entity_id": "sensor.room_4_temperature",
-     "name": "Room 4 Temp Sensor",
-     "area": null
-    },
-    {
-     "entity_id": "sensor.room_5_temperature",
-     "name": "Room 5 Temp Sensor",
-     "area": null
-    },
-    {
      "entity_id": "sensor.stairs_bottom_distance",
      "name": "Staircase Down Distance",
      "area": "staircase"
-    },
-    {
-     "entity_id": "sensor.washer_cycle",
-     "name": "Washing machine",
-     "area": null
-    },
-    {
-     "entity_id": "sensor.washer_plug_energy",
-     "name": "Washing Machine Plug Energy",
-     "area": null
-    },
-    {
-     "entity_id": "sensor.washer_plug_power",
-     "name": "Washing Machine Plug Power",
-     "area": null
     }
    ],
    "areas": [
@@ -17448,6 +18612,11 @@ window.RW_FIXTURE = {
      "entity_id": "sensor.bath_humidity",
      "name": "Bathroom Temp Sensor",
      "area": "bathroom"
+    },
+    {
+     "entity_id": "sensor.dryer_plug_energy",
+     "name": "Dryer plug energy",
+     "area": null
     },
     {
      "entity_id": "sensor.room_1_temperature",
@@ -17822,6 +18991,11 @@ window.RW_FIXTURE = {
      "area": "bathroom"
     },
     {
+     "entity_id": "sensor.dryer_plug_energy",
+     "name": "Dryer plug energy",
+     "area": null
+    },
+    {
      "entity_id": "sensor.room_1_temperature",
      "name": "Room 1 Temp Sensor",
      "area": null
@@ -17915,6 +19089,11 @@ window.RW_FIXTURE = {
      "area": "bathroom"
     },
     {
+     "entity_id": "sensor.dryer_plug_energy",
+     "name": "Dryer plug energy",
+     "area": null
+    },
+    {
      "entity_id": "sensor.room_1_temperature",
      "name": "Room 1 Temp Sensor",
      "area": null
@@ -18006,6 +19185,11 @@ window.RW_FIXTURE = {
      "entity_id": "sensor.bath_humidity",
      "name": "Bathroom Temp Sensor",
      "area": "bathroom"
+    },
+    {
+     "entity_id": "sensor.dryer_plug_energy",
+     "name": "Dryer plug energy",
+     "area": null
     },
     {
      "entity_id": "sensor.room_1_temperature",
@@ -18503,6 +19687,13 @@ window.RW_FIXTURE = {
     "roomwise/automation/enable": () => ({ ok: true }),
     "roomwise/automation/disable": () => ({ ok: true }),
     "roomwise/automation/save": () => ({ ok: true }),
+    "roomwise/automation/dump": (m) => ({ text: m.steps ? F.yaml[m.automation_id].steps : F.yaml[m.automation_id].text, follows: F.details[m.automation_id].recipe_id }),
+    "roomwise/automation/load": (m) => {
+      const at = m.text.split("\n").findIndex((l) => /colour:/.test(l));
+      return at >= 0 ? { problems: [{ line: at + 1, text: "“colour” is not something a step has. It has: id, kind, triggers, condition, action, block, settings, branches.", suggestion: null, severity: "error" }] }
+        : m.dry ? { problems: [] } : { ok: true };
+    },
+    "roomwise/automation/follow": (m) => ({ ok: true }),
     "roomwise/automation/delete": () => ({ ok: true, ids: [] }),
     "roomwise/automation/create": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
     "roomwise/recipes": () => (off ? { tiles: F.recipes_tariff_off, ...F.book_tariff_off } : { tiles: F.recipes, ...F.book }),
