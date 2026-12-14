@@ -6,7 +6,7 @@ JSON as stored uses the keys `from` and `is`; in code they are `from_` and `is_`
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
@@ -108,6 +108,10 @@ class Automation:
     paused_reason: str | None = None
     recipe: RecipeLink | None = None
     made_from: str | None = None
+    # The recipe form (and its version) as it was when the automation took its own steps: what
+    # "Follow <recipe> again" puts back. Set only with `made_from`; automations made own before 0.3.3 have none.
+    made_from_form: Mapping[str, Any] | None = None
+    made_from_version: int | None = None
     replaces: tuple[Replaced, ...] = ()
     overrides: Mapping[str, Any] = field(default_factory=dict)
     rows: tuple[Row, ...] = ()
@@ -190,6 +194,27 @@ def own_rows(rows) -> tuple[Row, ...]:
     return tuple(out)
 
 
+def own_rows_like(rows, built) -> tuple[Row, ...]:
+    """Rows sent back from the page for an automation that followed a recipe, as its own: a light
+    action the recipe built `by_time` (a period not listed sends nothing) keeps that rule, written
+    as its `levels` (the marker is never stored, so the page's copy has lost it)."""
+    marked: set[str] = set()
+
+    def mark(items) -> None:
+        for r in items:
+            if r.action is not None and r.action.by_time:
+                marked.add(r.id)
+            for sub in r.branches.values():
+                mark(sub)
+
+    def restore(items) -> tuple[Row, ...]:
+        return tuple(replace(r, action=replace(r.action, by_time=True) if r.id in marked and r.action is not None else r.action,
+                             branches={k: restore(v) for k, v in r.branches.items()}) for r in items)
+
+    mark(built)
+    return own_rows(restore(tuple(rows)))
+
+
 def automation_from_dict(d: Mapping) -> Automation:
     recipe = d.get("recipe")
     return Automation(
@@ -200,6 +225,8 @@ def automation_from_dict(d: Mapping) -> Automation:
         paused_reason=d.get("paused_reason"),
         recipe=RecipeLink(recipe["id"], int(recipe["version"]), dict(recipe.get("form") or {})) if recipe else None,
         made_from=d.get("made_from"),
+        made_from_form=dict(d["made_from_form"]) if d.get("made_from_form") is not None else None,
+        made_from_version=int(d["made_from_version"]) if d.get("made_from_version") is not None else None,
         replaces=tuple(Replaced(x["kind"], x["id"], x["name"]) for x in d.get("replaces") or ()),
         overrides=dict(d.get("overrides") or {}),
         rows=tuple(row_from_dict(r) for r in d.get("rows") or ()),
@@ -222,6 +249,10 @@ def automation_to_dict(a: Automation) -> dict:
         "overrides": dict(a.overrides),
         "schema": a.schema,
     }
+    if a.made_from_form is not None:
+        out["made_from_form"] = dict(a.made_from_form)
+        if a.made_from_version is not None:
+            out["made_from_version"] = a.made_from_version
     if a.recipe is None:
         out["rows"] = [row_to_dict(r) for r in a.rows]
     return out
@@ -253,6 +284,9 @@ class RowProblem:
 class Known:
     entities: frozenset[str] = frozenset()
     blocks: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # block kind -> outcomes
+    # Whether an entity can "see someone" (a motion, occupancy or presence sensor): a trigger with a
+    # distance limit asks it. None: not asked (what the entities are isn't known).
+    can_see: Callable[[str], bool] | None = None
 
 
 def _words(name: str) -> str:
@@ -326,6 +360,13 @@ def _check_row(r: Row, known: Known, problems: list[RowProblem]) -> None:
             problems.append(RowProblem(r.id, f"There is no “{_words(str(t.kind))}” trigger."))
         elif t.kind == "time" and not (isinstance(t.at, str) and _CLOCK.fullmatch(t.at)):
             problems.append(RowProblem(r.id, "A time of day is written as 23:00."))
+        if t.kind == "state" and _number(t.within_m) and t.within_m > 0:
+            if not t.distance:
+                problems.append(RowProblem(r.id, f"“Within {t.within_m:g} m” needs a distance sensor, and none is picked. "
+                                                 "Pick one, or take the distance limit away."))
+            if t.entity and known.can_see is not None and not known.can_see(t.entity):
+                problems.append(RowProblem(r.id, f"{t.entity} is not a motion, occupancy or presence sensor, so it can’t see "
+                                                 "someone. Pick one that is, or take the distance limit away."))
     if r.condition is not None:
         if r.condition.kind not in CONDITION_KINDS:
             problems.append(RowProblem(r.id, f"There is no “{_words(str(r.condition.kind))}” condition."))

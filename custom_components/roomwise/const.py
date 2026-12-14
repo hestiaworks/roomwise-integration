@@ -3,6 +3,8 @@
 DOMAIN = "roomwise"
 # The entry's one choice, made when Roomwise is added: copy the old automations (switched off).
 IMPORT_OLD = "import_old"
+# The device classes of a sensor that can "see someone" (the Presence picker and a trigger's distance limit).
+PRESENCE_CLASSES = ("motion", "occupancy", "presence")
 VERSION = "0.3.2"
 
 PAGE_COMPONENT = "roomwise-page"

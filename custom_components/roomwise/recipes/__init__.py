@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..house import HouseSettings, resolve, validate_house
-from ..model import Automation, RecipeLink, Row, own_rows
+from ..model import Automation, RecipeLink, Row, own_rows, own_rows_like
 from ..sentence import Part
 from .kinds import field_error
 
@@ -139,11 +139,23 @@ def new_own(area_id: str | None, rows, name: str) -> Automation:
     return Automation(id=_slug(name), name=name, area_id=area_id, rows=tuple(rows))
 
 
+def made_own(a: Automation, rows, house: HouseSettings | None = None) -> Automation:
+    """The automation with `rows` as its own steps. One that followed a recipe leaves it: it keeps
+    which recipe it was made from and the form values it had (and their version), so it can follow
+    again; one that was already its own keeps what it has. `rows` are the page's (or YAML's) copy
+    of the built rows, which is why a recipe's by-time light rule is put back first."""
+    if a.recipe is None:
+        return replace(a, rows=tuple(rows))
+    built = rows_of(a, house) if house is not None else ()
+    return replace(a, rows=own_rows_like(rows, built), recipe=None, made_from=a.recipe.id,
+                   made_from_form=copy.deepcopy(dict(a.recipe.form)), made_from_version=a.recipe.version)
+
+
 def edit_steps(a: Automation, house: HouseSettings) -> Automation:
     """The automation with its built rows as its own; the form goes, nothing else changes."""
     if a.recipe is None:
         return a
-    return replace(a, rows=own_rows(rows_of(a, house)), recipe=None, made_from=a.recipe.id)
+    return made_own(a, rows_of(a, house), house)
 
 
 def recipe_note(recipe_id: str) -> str:

@@ -671,7 +671,7 @@ async def test_recipes_lists_mine_and_the_library(hass, rw_stairs, hass_ws_clien
     r = (await ask(ws, {"type": "roomwise/recipes"}))["result"]
     mine = {x["id"]: x for x in r["mine"]}
     assert mine["staircase"] == {"id": "staircase", "name": "Staircase", "sub": "used by 1 automation", "update": False,
-                                 "used_by": [STAIRS.name]}
+                                 "used_by": [STAIRS.name], "own_steps": []}
     lib = {x["id"]: x for x in r["library"]}
     assert lib["staircase"]["added"] is True and lib["fan"]["added"] is False and lib["fan"]["sub"]
     assert {"staircase", "fan", "motion_light"} <= {t["id"] for t in r["tiles"]}
@@ -871,9 +871,14 @@ async def test_make_setting_own_copy_leaves_recipe(hass, hass_ws_client, hass_ad
     book = rw_two_stairs.coordinator.book
     before = book.path("staircase").read_text(encoding="utf-8")
     ws = await ws_now(hass, hass_ws_client, hass_admin_user)
-    r = await ask(ws, {"type": "roomwise/automation/make_setting", "automation_id": STAIRS.id, "row_id": "stairs.when",
-                       "path": "triggers/1/within_m", "value": 1.5, "to": "own",
-                       "input": {"key": "top_max_m", "kind": "metres", "label": "Top sensor counts within"}})
+    msg = {"type": "roomwise/automation/make_setting", "automation_id": STAIRS.id, "row_id": "stairs.when", "to": "own",
+           "input": {"key": "top_max_m", "kind": "metres", "label": "Top sensor counts within"}}
+    hass.states.async_set("sensor.stairs_top_distance", "1.0", {"device_class": "distance", "unit_of_measurement": "m"})
+    # a distance limit needs its distance sensor: alone it is refused, and nothing changes
+    r = await ask(ws, {**msg, "path": "triggers/1/within_m", "value": 1.5})
+    assert list(r["result"]["errors"]) == ["stairs.when"] and rw_two_stairs.config.automations[STAIRS.id].recipe is not None
+    assert (await ask(ws, {**msg, "path": "triggers/1/distance", "value": "sensor.stairs_top_distance"}))["result"] == {"ok": True}
+    r = await ask(ws, {**msg, "path": "triggers/1/within_m", "value": 1.5})
     assert r["result"] == {"ok": True}
     a = rw_two_stairs.config.automations[STAIRS.id]
     assert a.recipe is None and a.made_from == "staircase" and a.rows[0].triggers[1].within_m == 1.5

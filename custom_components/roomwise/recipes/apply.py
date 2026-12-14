@@ -508,3 +508,36 @@ def set_row_value(rows, row_id: str, path: str, value: Any):
     if not walk(dicts):
         raise KeyError(f"There is no step {row_id}")
     return own_rows(restore(tuple(row_from_dict(d) for d in dicts), by_time))
+
+
+def read_back(recipe, rows) -> dict:
+    """A recipe's form read back from rows that were once built from it: its defaults, and for every
+    value a row still holds at a place the recipe fills from a setting, that value. (What was built into
+    maps, such as lights by time of day, can't be read back; those keep their defaults.)"""
+    from ..model import row_to_dict
+    from .compile import blanks
+
+    form = {f.key: copy.deepcopy(f.default) for f in recipe.fields}
+    if recipe.file is None:
+        return form
+    held: dict[str, dict] = {}
+
+    def walk(items) -> None:
+        for r in items:
+            held[r.id] = row_to_dict(r)
+            for sub in r.branches.values():
+                walk(sub)
+
+    walk(rows)
+    for rid, paths in blanks(recipe.file).items():
+        row = held.get(rid)
+        for path, key in paths.items():
+            spot: Any = row
+            try:
+                for k in (_JSON.get(p, p) for p in path.split("/") if p):
+                    spot = spot[int(k)] if isinstance(spot, list) else spot[k]
+            except (KeyError, IndexError, TypeError, ValueError):
+                continue
+            if row is not None and spot is not None and key in form and not isinstance(form[key], dict):
+                form[key] = copy.deepcopy(spot)
+    return form

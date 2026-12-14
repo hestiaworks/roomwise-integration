@@ -82,7 +82,7 @@ from .blocks.gates import DISTANCE_EPISODES, limited_distances
 from .blocks.recovery import TRIES as PLUG_TRIES
 from .blocks.recovery import TRY_EVERY as PLUG_EVERY
 from .blocks.base import Command, Ctx, Link, LogLine, Reading
-from .const import IMPORT_OLD
+from .const import IMPORT_OLD, PRESENCE_CLASSES
 from .engine import EngineInput, RunState
 from .gentle import block as gentle
 from .gentle import mover
@@ -1633,7 +1633,17 @@ class RoomwiseCoordinator:
     def known(self) -> Known:
         """What exists in Home Assistant and which blocks there are, for `problems.evaluate`."""
         entities = frozenset(self.hass.states.async_entity_ids()) | frozenset(er.async_get(self.hass).entities)
-        return Known(entities=entities, blocks={k: b.outcomes for k, b in blocks.REGISTRY.items()})
+        return Known(entities=entities, blocks={k: b.outcomes for k, b in blocks.REGISTRY.items()},
+                     can_see=self._can_see)
+
+    def _can_see(self, entity_id: str) -> bool:
+        """Whether an entity can "see someone": a binary sensor that is a motion, occupancy or presence
+        sensor, or says no class (a template, many mmWave sensors: the pickers offer those too). One
+        that isn't in Home Assistant is the "not there" problem's to report."""
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            return True
+        return entity_id.startswith("binary_sensor.") and state.attributes.get("device_class") in (None, *PRESENCE_CLASSES)
 
     def entity_area(self, entity_id: str) -> str | None:
         """The name of the area an entity is in (its own, else its device's)."""

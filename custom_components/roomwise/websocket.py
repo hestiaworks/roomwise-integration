@@ -6,7 +6,9 @@
   `{errors: {field | row id: words}}`), `quick` (one stepper of the expanded row, saved at once),
   `create` (from a recipe, or your own steps: `rows`), `enable` (error `old_on` with the old ones'
   `names`), `disable`, `edit_steps`, `delete` (one that makes helpers asks first: `{confirm, used}`);
-  `steps/view` words rows being edited.
+  `steps/view` words rows being edited; `automation/dump` and `automation/load` (the YAML tab: its text,
+  and the text checked and saved, or its problems with their lines); `automation/follow` (an automation with
+  its own steps follows the recipe it was made from again).
 - Helpers: `helper/rename` (a helper's entity id; asked first), `made` (every helper Roomwise makes).
 - The electricity tariff: `tariff/get`, `tariff/save` (`{errors: {zones}}` or `{ok}`), `tariff/enable`
   (error `old_on` with the old ones' `names`, as an automation's), `tariff/disable`.
@@ -50,8 +52,8 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from . import activity, electricity, importing, moving, recipes, trips, unused, usage, view, zigbee
-from .const import DOMAIN
+from . import activity, automation_yaml, electricity, importing, moving, recipes, trips, unused, usage, view, zigbee
+from .const import DOMAIN, PRESENCE_CLASSES
 from .coordinator import RecipeBusy
 from .house import EngineSettings, HouseSettings, resolve, validate_engine, validate_house
 from .model import Automation, Replaced, row_from_dict, row_to_dict, validate_rows
@@ -84,7 +86,7 @@ _FORM_CHECKS: dict[str, Callable[[Mapping], dict[str, str]]] = {"wall_switch": k
 # Picker role → (domains, device classes or None for any); "switch" lists Zigbee2MQTT switches.
 ROLES: dict[str, tuple[tuple[str, ...], tuple[str, ...] | None]] = {
     "light": (("light",), None),
-    "presence": (("binary_sensor",), ("motion", "occupancy", "presence")),
+    "presence": (("binary_sensor",), PRESENCE_CLASSES),
     "distance": (("sensor",), ("distance",)),
     "humidity": (("sensor",), ("humidity",)),
     "power": (("sensor",), ("power",)),
@@ -97,6 +99,7 @@ ROLES: dict[str, tuple[tuple[str, ...], tuple[str, ...] | None]] = {
     "sensor": (("sensor", "binary_sensor"), None),
     "switch": ((), None),
 }
+LENGTH_UNITS = ("m", "cm", "mm", "km", "in", "ft", "yd", "mi")
 PERSISTENT = {"entity_id": "persistent", "name": "Home Assistant notifications", "area": None}
 
 
@@ -355,8 +358,8 @@ async def ws_save(hass, connection, msg, co) -> None:
         if (rows := _rows(connection, msg)) is None:
             return
         errors.update(_row_errors(rows, co))
-        # changing a step keeps the automation's own version and drops the form
-        new = replace(new, rows=rows, recipe=None, made_from=a.recipe.id if a.recipe is not None else a.made_from)
+        # changing a step makes them the automation's own; the recipe, and the others made from it, stay as they are
+        new = recipes.made_own(new, rows, co.config.house)
     if await _store(connection, msg, co, new, errors):
         connection.send_result(msg["id"], {"ok": True})
 
@@ -518,6 +521,122 @@ async def ws_edit_steps(hass, connection, msg, co) -> None:
         return
     await co.async_put_automation(recipes.edit_steps(a, co.config.house), keep_switch=True)
     connection.send_result(msg["id"], {"ok": True})
+
+
+# --- one automation as YAML, and following its recipe again ------------------------------------
+
+def _yaml_problem(p: automation_yaml.Problem) -> dict:
+    return {"line": p.line, "text": p.text, "suggestion": None, "severity": "error"}
+
+
+def _yaml_header(a: Automation, steps: bool) -> str:
+    if a.recipe is not None:
+        name = recipes.RECIPES[a.recipe.id].name if a.recipe.id in recipes.RECIPES else a.recipe.id
+        text = f"# Follows the {name} recipe: these are its settings, as on the Settings tab."
+        return text + ("\n# Saving steps makes them this automation’s own; the recipe stays as it is." if steps else "")
+    made = f" Made from {recipes.RECIPES[a.made_from].name}." if a.made_from in recipes.RECIPES else ""
+    return f"# This automation’s own steps.{made}"
+
+
+@_command({"type": "automation/dump", vol.Required("automation_id"): str, vol.Optional("steps", default=False): bool},
+          is_async=False)
+def ws_automation_dump(hass, connection, msg, co) -> None:
+    """The automation as YAML: `{text, follows}`. A recipe automation: its recipe and form values (with
+    `steps: true`, also the rows the recipe builds, to be changed and so made its own); its own steps: the rows."""
+    if (a := _automation(connection, msg, co)) is None:
+        return
+    if a.recipe is not None:
+        steps = msg["steps"]
+        text = automation_yaml.dump(a.recipe.id, a.recipe.form, co.rows_of(a) if steps else None, header=_yaml_header(a, steps))
+    else:
+        text = automation_yaml.dump(None, None, a.rows, header=_yaml_header(a, True))
+    connection.send_result(msg["id"], {"text": text, "follows": a.recipe.id if a.recipe is not None else None})
+
+
+def _read_yaml(hass, co, a: Automation, text: str) -> tuple[Automation | None, list[automation_yaml.Problem]]:
+    """The automation the text says, or the problems (with their lines) that stop it."""
+    parsed = automation_yaml.parse(text, follows=a.recipe.id if a.recipe is not None else None)
+    problems = list(parsed.problems)
+    if problems:
+        return None, problems
+    new, house = a, co.config.house
+    if parsed.form is not None:
+        rid = a.recipe.id
+        keys = {f.key for f in recipes.RECIPES[rid].fields}
+        problems += [automation_yaml.Problem(parsed.form_lines.get(k, parsed.form_line), f"The recipe has no setting “{k}”.")
+                     for k in parsed.form if k not in keys]
+        given = recipes.known_fields(rid, parsed.form)
+        found = {**recipes.form_errors(rid, given)}
+        full = {f.key: copy.deepcopy(f.default) for f in recipes.RECIPES[rid].fields}
+        form, own = _house_values_stay_put(a, {**full, **given}, a.overrides)
+        found.update(_form_errors(rid, form))
+        problems += [automation_yaml.Problem(parsed.form_lines.get(k, parsed.form_line), f"{k}: {v}") for k, v in found.items()]
+        new = replace(a, recipe=replace(a.recipe, form=form), overrides=own)
+    if parsed.rows is not None:
+        old = co.rows_of(a)
+        problems += automation_yaml.protected(old, parsed.rows, parsed)
+        unchanged = a.recipe is not None and [row_to_dict(r) for r in parsed.rows] == [row_to_dict(r) for r in old]
+        if not unchanged:
+            problems += [automation_yaml.Problem(automation_yaml.row_line(parsed, k), v)
+                         for k, v in _row_errors(parsed.rows, co).items()]
+            if not problems:
+                new = recipes.made_own(new, parsed.rows, house)
+    if problems:
+        return None, problems
+    errors = co.check(new)
+    problems = [automation_yaml.Problem(parsed.form_line if k == "form" else automation_yaml.row_line(parsed, k), v)
+                for k, v in errors.items()]
+    return (None, problems) if problems else (new, [])
+
+
+@_command({"type": "automation/load", vol.Required("automation_id"): str, vol.Required("text"): str,
+           vol.Optional("dry", default=False): bool, vol.Optional("confirm", default=False): bool})
+async def ws_automation_load(hass, connection, msg, co) -> None:
+    """The YAML tab's text read, checked and saved: `{ok}`; `{problems: [{line, text}]}` and nothing saved when
+    anything is wrong (`dry: true` only checks); `{confirm, used}` first when a helper would go (as `save` asks)."""
+    if (a := _automation(connection, msg, co)) is None:
+        return
+    new, problems = _read_yaml(hass, co, a, msg["text"])
+    if new is None:
+        connection.send_result(msg["id"], {"problems": [_yaml_problem(p) for p in problems]})
+        return
+    if msg["dry"]:
+        connection.send_result(msg["id"], {"problems": []})
+        return
+    if await _store(connection, msg, co, new, {}):
+        connection.send_result(msg["id"], {"ok": True})
+
+
+@_command({"type": "automation/follow", vol.Required("automation_id"): str, vol.Optional("form"): dict,
+           vol.Optional("confirm", default=False): bool})
+async def ws_follow(hass, connection, msg, co) -> None:
+    """An automation with its own steps follows the recipe it was made from again: its own steps are dropped
+    and the recipe's form values it had (kept when it took its own steps) come back. One made own before
+    0.3.3 has none kept: without `form` the answer is `{form, stored: false}` (the recipe's defaults with what
+    its steps still say, nothing saved) for the page to show; sent again with `form` it follows."""
+    if (a := _automation(connection, msg, co)) is None:
+        return
+    rid = a.made_from
+    if a.recipe is not None or rid is None or rid not in recipes.RECIPES:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"{a.name} has no recipe to follow")
+        return
+    recipe = recipes.RECIPES[rid]
+    if "form" not in msg and a.made_from_form is None:
+        connection.send_result(msg["id"], {"stored": False, "recipe_id": rid, "form": apply.read_back(recipe, co.rows_of(a))})
+        return
+    given = recipes.known_fields(rid, msg["form"] if "form" in msg else a.made_from_form)
+    errors = {**recipes.form_errors(rid, given), **_form_errors(rid, given)}
+    full = {f.key: copy.deepcopy(f.default) for f in recipe.fields}
+    version = a.made_from_version if "form" not in msg and a.made_from_version is not None else recipe.version
+    new = replace(a, recipe=recipes.RecipeLink(rid, version, {**full, **given}), rows=(), made_from=None,
+                  made_from_form=None, made_from_version=None)
+    if not errors:
+        errors = co.check(new)
+    if errors:
+        connection.send_result(msg["id"], {"errors": errors})
+        return
+    if await _store(connection, msg, co, new, {}):
+        connection.send_result(msg["id"], {"ok": True})
 
 
 @_command({"type": "automation/delete", vol.Required("automation_id"): str,
@@ -885,6 +1004,11 @@ def _used_by(co, recipe_id: str) -> list[str]:
     return [a.name for a in co.config.automations.values() if a.recipe is not None and a.recipe.id == recipe_id]
 
 
+def _own_steps(co, recipe_id: str) -> list[str]:
+    """The automations made from the recipe that have their own steps now: they don't follow it."""
+    return sorted(a.name for a in co.config.automations.values() if a.recipe is None and a.made_from == recipe_id)
+
+
 def _used_words(n: int) -> str:
     return "not used yet" if not n else f"used by {n} automation{'s' if n != 1 else ''}"
 
@@ -903,7 +1027,7 @@ def ws_recipes(hass, connection, msg, co) -> None:
     aside = view.tariff_steps_aside(co)  # Tariff sync is not offered while the Electricity tariff is on
     updates = book.updates()
     mine = [{"id": rid, "name": r.name, "sub": _used_words(len(_used_by(co, rid))), "update": rid in updates,
-             "used_by": _used_by(co, rid)}
+             "used_by": _used_by(co, rid), "own_steps": _own_steps(co, rid)}
             for rid, r in sorted(book.mine.items(), key=lambda x: x[1].name.lower())]
     added = {r.from_[0] for r in book.mine.values() if r.from_ is not None} | set(book.mine)
     used = {a.recipe.id for a in co.config.automations.values() if a.recipe is not None}
@@ -972,7 +1096,7 @@ def ws_recipe_get(hass, connection, msg, co) -> None:
         "problems": [_problem(p) for p in book.problems.get(rid, ())],
         "sections": [], "inputs": [], "template_steps": [], "words": {},
         **(_tabs(hass, co, rid, r) if r else {}),
-        "used_by": _used_by(co, rid),
+        "used_by": _used_by(co, rid), "own_steps": _own_steps(co, rid),
         "update": {**asdict(update), "changes": list(update.changes), "lost": list(update.lost)} if update else None,
     })
 
@@ -1643,6 +1767,8 @@ def _entities(hass: HomeAssistant, role: str) -> list[dict]:
         cls = state.attributes.get("device_class")
         if classes is not None and cls is not None and cls not in classes:
             continue  # one with no class (a template, many mmWave sensors) can still be picked
+        if role == "distance" and cls is None and state.attributes.get("unit_of_measurement") not in LENGTH_UNITS:
+            continue  # …but a distance sensor is a distance class or reads in a length unit
         out.append({"entity_id": state.entity_id, "name": state.name, "area": _area_id(hass, state.entity_id)})
     if role == "notify":
         out += [{"entity_id": f"notify.{s}", "name": s.replace("_", " "), "area": None}
@@ -1709,7 +1835,7 @@ COMMANDS = (ws_subscribe, ws_get, ws_save, ws_quick, ws_create, ws_enable, ws_di
             ws_recipe_save, ws_recipe_update, ws_make_setting, ws_helper_rename, ws_helper_remove, ws_made, ws_unused,
             ws_tariff_get, ws_tariff_save, ws_tariff_check, ws_tariff_enable, ws_tariff_disable, ws_engine_get, ws_engine_save,
             ws_import_list, ws_import_run, ws_blocks, ws_block_get, ws_block_check, ws_block_complete, ws_block_add,
-            ws_block_new, ws_block_save, ws_block_remove, ws_block_update)
+            ws_block_new, ws_block_save, ws_block_remove, ws_block_update, ws_automation_dump, ws_automation_load, ws_follow)
 
 
 @callback

@@ -30,7 +30,7 @@ from .blocks.presence import _all_lights
 from .house import HouseSettings, own_keys, resolve
 from .importer import switch_on_words
 from .gentle.block import covers_of
-from .model import Automation, lanes, row_to_dict
+from .model import Automation, lanes, row_to_dict, validate_rows
 from .recipes import kinds_buttons
 from .recipes.kinds import kind_words, with_house_levels
 from .sentence import C, W
@@ -909,6 +909,27 @@ def hhmm_tz(t: datetime, tz) -> str:
     return t.astimezone(tz).strftime("%H:%M")
 
 
+def _own_steps(a: Automation) -> dict | None:
+    """What the "Own steps · made from …" line needs: an automation that took its own steps from a recipe."""
+    if a.recipe is not None or a.made_from is None:
+        return None
+    known = a.made_from in recipes.RECIPES
+    return {"recipe_id": a.made_from, "name": recipes.RECIPES[a.made_from].name if known else a.made_from,
+            "can_follow": known, "stored": a.made_from_form is not None}
+
+
+def _row_problems(co, rows) -> dict[str, str]:
+    """{row id: what is wrong with the step}, for the problem line under a stored step that can't run as set."""
+    out: dict[str, str] = {}
+    try:
+        found = validate_rows(rows, co.known())
+    except Exception:  # noqa: BLE001 - a step that can't be checked shows no line, never an error
+        return out
+    for p in found:
+        out[p.row_id] = f"{out[p.row_id]} {p.text}" if p.row_id in out else p.text
+    return out
+
+
 def automation_detail(co, automation_id: str, now: datetime) -> dict:
     """One automation's screens: its sentence, what it is doing, its Steps and its form. Raises
     KeyError for an unknown id."""
@@ -957,6 +978,7 @@ def automation_detail(co, automation_id: str, now: datetime) -> dict:
         "names": _form_names(form, names),
         "does": does, "hero": live["hero"], "hero_sub": live["hero_sub"], "hero_cls": live["hero_cls"],
         "facts": facts, "log": _log(co, a, now, ctx.tz), "chart": chart, "trip": trip, "cdown": cdown,
+        "own_steps": _own_steps(a), "row_problems": _row_problems(co, rows),
         "steps": steps_view(rows, names, h), "rows": [row_to_dict(r) for r in rows], "recipe_note": note, "form": form, "fields": fields,
         "made_for_ha": _made(co, a.id), "house_brightness": dict(resolve(h, a.overrides).brightness),
         "house_from": [f.key for f in recipes.RECIPES[a.recipe.id].fields if _follows_house(a, f)]
