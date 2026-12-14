@@ -264,3 +264,11 @@ def test_upgrade_writes_back():
     again, _ = parse(dump(STAIRS_V3), "stairs")
     assert again.upgrade == STAIRS_V3.upgrade == {2: {"lights": "$lights|by_period:evening=evening_pct,night=night_pct"}}
     assert next(i for i in again.inputs if i.key == "lights").per_light
+
+
+def test_make_setting_on_a_rise_window_is_not_a_distance_limit():
+    """A rise trigger's `within` is a time window: making it a setting needs no distance sensor."""
+    rise = _file(STAIRS_TEXT.replace('{sensor: $top, to: "on", from: "off"}', '{rise: sensor.humidity_x, by: 8, within: 600}'))
+    r = make_setting(rise, "stairs.when", "triggers/1/within_s", 600,
+                     Input("rise_within_s", "seconds", 600, "Within", "", "sensors"))
+    assert r.steps[0]["when"][1]["within"] == "$rise_within_s"

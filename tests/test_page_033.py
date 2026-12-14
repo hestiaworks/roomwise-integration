@@ -26,3 +26,13 @@ def test_fix_wave_page_wiring():
         assert here in PAGE, here
     assert 'recipe_id || this._details[r.aid]?.recipe_id) === "staircase"' not in PAGE
     assert "const settable = !!d.recipe_id && !d.chip_inputs?.[`${e.id}/${f.path}`] && !f.distance;" in PAGE   # I4
+
+
+def test_limit_fix_only_for_a_sensor_that_cant_see_someone():
+    """The one-click fix never offers itself for a working limit whose line is about something else."""
+    src = (ROOT / "custom_components/roomwise/frontend/roomwise-page.js").read_text(encoding="utf-8") if "ROOT" in globals() else \
+        __import__("pathlib").Path(__file__).resolve().parents[1].joinpath("custom_components/roomwise/frontend/roomwise-page.js").read_text(encoding="utf-8")
+    fix = src[src.index("_limitFix(st, err) {"):]
+    fix = fix[:fix.index("Remove the distance limit")]
+    assert "is not a motion, occupancy or presence sensor" in fix
+    assert "String(err).includes(t.entity)" not in fix

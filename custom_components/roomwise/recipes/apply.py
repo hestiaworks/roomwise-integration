@@ -456,7 +456,7 @@ def make_setting(r: RecipeFile, row_id: str, path: str, value: Any, new_input: I
     for k in keys[:-1]:
         spec = spec.setdefault(k, {})
     spec[keys[-1]] = f"${new_input.key}"
-    if isinstance(spec, dict) and "within" in spec and "distance" not in spec:
+    if isinstance(spec, dict) and "within" in spec and "distance" not in spec and "rise" not in spec:  # a rise's within is time
         raise ValueError("A distance limit needs its distance sensor, and this step names none. "
                          "Pick the distance sensor on this step first (or make it a setting too).")
     if new_input.default is None and value is not None:

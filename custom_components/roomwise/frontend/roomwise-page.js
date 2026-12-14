@@ -2464,7 +2464,7 @@ class RoomwisePage extends HTMLElement {
   /** On a step whose line says a distance limit can't work (no distance sensor, or a sensor that can't see someone):
    *  one click takes the limit away, from the triggers the line is about. */
   _limitFix(st, err) {
-    const bad = (t) => t && t.kind === "state" && Number(t.within_m) > 0 && (!t.distance || String(err).includes(t.entity));
+    const bad = (t) => t && t.kind === "state" && Number(t.within_m) > 0 && (!t.distance || String(err).includes(`${t.entity} is not a motion, occupancy or presence sensor`));
     const rows = st.ids.map((id) => this._findRow(id)).filter((r) => r && (r.triggers || []).some(bad));
     if (!rows.length) return "";
     return ` <button type="button" class="btn sm quiet" ${this._on(() => {
