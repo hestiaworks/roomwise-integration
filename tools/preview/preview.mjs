@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * Render the Roomwise page against a stand-in Home Assistant (fixture.js, written by
- * make_fixture.py from view.py) and take its picture, at desktop width and at 390 px (iPhone 13,
+ * make_fixture.py from view.py on every run, not committed) and take its picture, at desktop width and at 390 px (iPhone 13,
  * WebKit, the notch's 47 px in place of env(safe-area-inset-top)).
  *
- *   NODE_PATH=<dir with playwright> node tools/preview/preview.mjs --screen Now --out /tmp/rw-now
+ *   NODE_PATH=<dir with playwright> PYTHON=<venv>/bin/python node tools/preview/preview.mjs --screen Now --out /tmp/rw-now
  *
  * --screen    one of the canvas's screens: "Now", "Automations", "Automations · running now",
  *             "Automations · Relations", "New automation", "Bath fan · Now", "Bath fan · Settings",
@@ -31,6 +31,7 @@
  */
 import { createRequire } from "node:module";
 import { readFileSync, readdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -38,6 +39,9 @@ const require = createRequire(import.meta.url);
 const { webkit, devices } = require("playwright");
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../../custom_components/roomwise/frontend");
+// The fixture is not committed: make it from view.py on every run.
+try { execFileSync(process.env.PYTHON || "python3", [resolve(HERE, "make_fixture.py")], { stdio: ["ignore", "ignore", "pipe"] }); }
+catch (e) { console.error("make_fixture.py failed: set PYTHON=<a python with the test requirements installed>"); process.exit(1); }
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(`--${n}`); return i >= 0 ? (args[i + 1] ?? "1") : d; };
 const screen = opt("screen", "Now");

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Write tools/preview/fixture.js: the page's data for a made-up house, made by view.py.
 
+preview.mjs runs this on every run; fixture.js is git-ignored. To run it by hand:
+
     .venv/bin/python tools/preview/make_fixture.py
 
 The house is the canvas's situation at 01:10, at night: the staircase just went down, the bath fan
