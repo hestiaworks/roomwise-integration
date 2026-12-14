@@ -16,9 +16,10 @@ from custom_components.roomwise.tariff_zones import Tariff, Zone, check, overlap
 from .blocktest import T0
 from .conftest import config_storage, start
 from .test_websocket import _zones_tariff, ask, ws_now
+from custom_components.roomwise.page import page_source
 
 ROOT = Path(__file__).resolve().parent.parent
-JS = (ROOT / "custom_components" / "roomwise" / "frontend" / "roomwise-page.js").read_text()
+JS = page_source()
 METERS = ("select.washer_monthly", "select.dryer_monthly")
 
 

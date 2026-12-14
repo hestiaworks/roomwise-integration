@@ -1,7 +1,8 @@
 """0.3.3 page copy and wiring (the page is one file, so these read it)."""
 from pathlib import Path
+from custom_components.roomwise.page import page_source
 
-PAGE = (Path(__file__).parents[1] / "custom_components/roomwise/frontend/roomwise-page.js").read_text()
+PAGE = page_source()
 
 
 def test_copy_and_commands():
@@ -30,8 +31,7 @@ def test_fix_wave_page_wiring():
 
 def test_limit_fix_only_for_a_sensor_that_cant_see_someone():
     """The one-click fix never offers itself for a working limit whose line is about something else."""
-    src = (ROOT / "custom_components/roomwise/frontend/roomwise-page.js").read_text(encoding="utf-8") if "ROOT" in globals() else \
-        __import__("pathlib").Path(__file__).resolve().parents[1].joinpath("custom_components/roomwise/frontend/roomwise-page.js").read_text(encoding="utf-8")
+    src = page_source()
     fix = src[src.index("_limitFix(st, err) {"):]
     fix = fix[:fix.index("Remove the distance limit")]
     assert "is not a motion, occupancy or presence sensor" in fix

@@ -9,7 +9,7 @@ VERSION = "0.3.3"
 
 PAGE_COMPONENT = "roomwise-page"
 PAGE_URL_PATH = "roomwise"
-PAGE_MODULE_URL = f"/{DOMAIN}/frontend/roomwise-page.js?v={VERSION}"
+PAGE_MODULE_URL = f"/{DOMAIN}/page.js?v={VERSION}"
 
 # Modules that must stay free of any `homeassistant` import. Each appears in
 # its own task; tests/test_purity.py checks the ones that exist.

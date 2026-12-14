@@ -16,7 +16,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGE = ROOT / "custom_components/roomwise/frontend/roomwise-page.js"
+PARTS = ROOT / "custom_components/roomwise/frontend/page"
+
+
+def page_source() -> str:
+    """The page's fragments joined with nothing in between (as custom_components.roomwise.page does)."""
+    return "".join(p.read_bytes().decode("utf-8") for p in sorted(PARTS.glob("*.js"), key=lambda p: p.name))
+
+
 RECORDED = ROOT / "tests/golden/page_selectors_0_2_2.txt"
 
 _TEMPLATE = re.compile(r"^const (FONT_FACES|[A-Z_]*STYLES) = `(.*?)`;$", re.M | re.S)
@@ -77,7 +84,7 @@ def selectors(js: str) -> set[str]:
 
 
 def main() -> int:
-    found = sorted(selectors(PAGE.read_text()))
+    found = sorted(selectors(page_source()))
     if "--record" in sys.argv:
         RECORDED.write_text("".join(f"{s}\n" for s in found))
         print(f"{len(found)} selectors -> {RECORDED.relative_to(ROOT)}")

@@ -8,14 +8,14 @@ from pathlib import Path
 import pytest
 
 from tests.test_page_fixes import _run
+from custom_components.roomwise.page import page_source
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components/roomwise/frontend"
-PAGE = ROOT / "roomwise-page.js"
 NODE = shutil.which("node")
 
 
 def _src() -> str:
-    return PAGE.read_text(encoding="utf-8")
+    return page_source()
 
 
 # -- 1. paired number fields ------------------------------------------------------------------------

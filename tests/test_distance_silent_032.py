@@ -13,6 +13,7 @@ from .conftest import config_storage, set_state, start
 from .test_block_presence import NEAR
 from .test_e2e_staircase import BOTTOM, BOTTOM_M, KITCHEN_MOTION, TOP, TOP_M, _start, staircase
 from .blocktest import DISTANCE, SENSOR
+from custom_components.roomwise.page import page_source
 
 KITCHEN_DISTANCE = "sensor.kitchen_motion_distance"
 
@@ -112,7 +113,7 @@ async def test_what_was_seen_survives_a_restart(hass, hass_storage, freezer):
 
 def test_the_page_says_it_under_the_sensor():
     from pathlib import Path
-    js = (Path(__file__).parents[1] / "custom_components/roomwise/frontend/roomwise-page.js").read_text()
+    js = page_source()
     assert "info.also?.[e]" in js
 
 

@@ -8,9 +8,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import yaml
+from custom_components.roomwise.page import page_source
 
 ROOT = Path(__file__).resolve().parent.parent / "custom_components" / "roomwise"
-JS = (ROOT / "frontend" / "roomwise-page.js").read_text()
+JS = page_source()
 LIB = ROOT / "recipes" / "library"
 
 TITLE = 'Dimmable lights <span class="est">— how bright a light comes on, and how a double click dims it</span>'

@@ -6,9 +6,9 @@ from pathlib import Path
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, DATA_PANELS
 
 from custom_components.roomwise import const, runtime_of
+from custom_components.roomwise.page import page_source
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components/roomwise"
-PAGE = ROOT / "frontend/roomwise-page.js"
 
 
 def _manifest() -> dict:
@@ -16,11 +16,11 @@ def _manifest() -> dict:
 
 
 def test_cache_key_follows_manifest():
-    assert const.PAGE_MODULE_URL == f"/roomwise/frontend/roomwise-page.js?v={_manifest()['version']}"
+    assert const.PAGE_MODULE_URL == f"/roomwise/page.js?v={_manifest()['version']}"
 
 
 def test_defines_panel_element():
-    assert '"ha-panel-roomwise-page"' in PAGE.read_text()
+    assert '"ha-panel-roomwise-page"' in page_source()
 
 
 async def test_registered_admin_only(hass, rw):
@@ -41,7 +41,7 @@ async def test_removed_on_unload_and_back_on_setup(hass, rw):
     assert "roomwise" in hass.data[DATA_PANELS]
 
 
-async def test_static_path_served(hass, rw, hass_client):
+async def test_page_module_and_fonts_served(hass, rw, hass_client):
     client = await hass_client()
     res = await client.get(const.PAGE_MODULE_URL)
     assert res.status == 200

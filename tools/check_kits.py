@@ -19,8 +19,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGE = ROOT / "custom_components/roomwise/frontend/roomwise-page.js"
+PARTS = ROOT / "custom_components/roomwise/frontend/page"
 UFH = ROOT.parent / "underfloor-heating-integration/custom_components/underfloor_heating/frontend/underfloor-heating-page.js"
+
+def page_source() -> str:
+    """The page's fragments joined with nothing in between (as custom_components.roomwise.page does)."""
+    return "".join(p.read_bytes().decode("utf-8") for p in sorted(PARTS.glob("*.js"), key=lambda p: p.name))
+
 
 # name -> (start marker, end marker, end included). The block runs from the start marker
 # to the first end marker after it.
@@ -45,7 +50,7 @@ def digest(text: str) -> str:
 
 
 def main() -> int:
-    page = PAGE.read_text(encoding="utf-8")
+    page = page_source()
     if "--hashes" in sys.argv:
         for name in KITS:
             print(f'    "{name}": "{digest(block(page, name))}",')

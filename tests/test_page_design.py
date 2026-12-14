@@ -6,9 +6,9 @@ copies. They prove copying, not rendering — tools/preview/preview.mjs is the l
 
 import importlib.util
 from pathlib import Path
+from custom_components.roomwise.page import page_source
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGE = ROOT / "custom_components/roomwise/frontend/roomwise-page.js"
 _spec = importlib.util.spec_from_file_location("check_kits", ROOT / "tools/check_kits.py")
 check_kits = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(check_kits)
@@ -77,36 +77,36 @@ COPY += ["● Running now · ${n}", '"List", "Relations"',
 
 
 def test_canvas_declarations_present():
-    css = PAGE.read_text()
+    css = page_source()
     for d in DECLS:
         assert d in css, d
 
 
 def test_canvas_copy_present():
-    js = PAGE.read_text()
+    js = page_source()
     for c in COPY:
         assert c in js, c
 
 
 def test_no_class_collisions_with_kits():   # the UFH 0.6.0 lesson: .ck is the chart kit's
-    assert ".ck{" not in own_css(PAGE.read_text())
+    assert ".ck{" not in own_css(page_source())
 
 
 def test_routes_in_the_address():
-    js = PAGE.read_text()
+    js = page_source()
     for here in ('"#automations"', "#a/", "/steps", "hashchange", "popstate", "history.pushState"):
         assert here in js, here
 
 
 def test_tabs_and_app_bar():
-    js = PAGE.read_text()
+    js = page_source()
     for here in ('["Now", "Automations", "Activity", "Settings"]', '["Now", "Settings", "Steps", "YAML"]', '"Trips"',
                  "New automation", 'class="crumb"', "period_word", 'class="mark"'):
         assert here in js, here
 
 
 def test_now_reads_the_page_data():
-    js = PAGE.read_text()
+    js = page_source()
     for here in ("d.problems", "d.now_rows", "d.nothing_line", "d.today", "d.today_line", 'class="nrow"',
                  'class="row tall"', "SEV[p.severity]", 'class="row log"', 'class="logfoot"', 'data-v="#activity"',
                  'part: "Settings"'):
@@ -114,7 +114,7 @@ def test_now_reads_the_page_data():
 
 
 def test_automations_talk_to_the_websocket():
-    js = PAGE.read_text()
+    js = page_source()
     for here in ('type: "roomwise/automation/enable", automation_id: id, turn_old_off: old',
                  'type: "roomwise/automation/disable", automation_id: id, turn_old_on: old',
                  'type: "roomwise/automation/quick", automation_id: id, field, value',
@@ -136,13 +136,13 @@ COPY_34 = ["1 · Where", "2 · What should it do", "— pick one; the dashed par
 
 
 def test_new_automation_declarations_and_copy():
-    js = PAGE.read_text()
+    js = page_source()
     for d in DECLS_34 + COPY_34:
         assert d in js, d
 
 
 def test_new_automation_talks_to_the_websocket():
-    js = PAGE.read_text()
+    js = page_source()
     for here in ('type: "roomwise/recipes"', 'type: "roomwise/automation/create"', 'class="tilepick"',
                  'class="tiles2"', '"#new/"', 'role: "light"', '"House"'):
         assert here in js, here
@@ -174,13 +174,13 @@ COPY_35 = ['<div class="sl">What it does</div>', '<div class="sl">Now</div>', '<
 
 
 def test_automation_now_and_trips_declarations_and_copy():
-    js = PAGE.read_text()
+    js = page_source()
     for d in DECLS_35 + COPY_35:
         assert d in js, d
 
 
 def test_automation_now_reads_its_detail():
-    js = PAGE.read_text()
+    js = page_source()
     for here in ("d.does", "d.hero_cls", "d.chart", "c.aria", "c.points", "d.trip", "t.dots", "t.rows",
                  "t.calibration", "t.summary", "d.cdown", "d.facts", "d.log", 'class="cd-win"', 'class="hc-p" role="img"',
                  'class="pass" role="img"', 'class="meter" role="img"'):
@@ -263,13 +263,13 @@ COPY_36 = [
 
 
 def test_settings_declarations_and_copy():
-    js = PAGE.read_text()
+    js = page_source()
     for d in DECLS_36 + COPY_36:
         assert d in js, d
 
 
 def test_settings_talk_to_the_websocket():
-    js = PAGE.read_text()
+    js = page_source()
     for here in ('type: "roomwise/automation/save"', 'type: "roomwise/lights/save"', 'type: "roomwise/house/save"',
                  'type: "roomwise/switch/listen"', 'type: "roomwise/switch/buttons"', "day_line", 'class="swgrid"',
                  'class="tl-bar"', 'class="replaces"', "house_from"):
@@ -277,7 +277,7 @@ def test_settings_talk_to_the_websocket():
 
 
 def test_the_dropped_fan_test_is_not_named():   # spec: Fan test is dropped, nothing replaces it
-    assert "Fan test" not in PAGE.read_text()
+    assert "Fan test" not in page_source()
 
 
 # --- Task 37: the Steps editor --------------------------------------------------------------------
@@ -324,13 +324,13 @@ COPY_37 = [
 
 
 def test_steps_declarations_and_copy():
-    js = PAGE.read_text()
+    js = page_source()
     for d in DECLS_37 + COPY_37:
         assert d in js, d
 
 
 def test_steps_talk_to_the_websocket():
-    js = PAGE.read_text()
+    js = page_source()
     for here in ('type: "roomwise/automation/save", automation_id: id, rows: this._draft.rows',
                  'type: "roomwise/automation/create", rows: d.rows, area_id: d.area_id, name: d.name',
                  'type: "roomwise/steps/view", rows', "d.steps", "d.rows", "st.kw_cls", "st.note", "st.ind", "st.ids",
@@ -365,13 +365,13 @@ COPY_38 = [
 
 
 def test_activity_declarations_and_copy():
-    js = PAGE.read_text()
+    js = page_source()
     for d in DECLS_38 + COPY_38:
         assert d in js, d
 
 
 def test_activity_talks_to_the_websocket():
-    js = PAGE.read_text()
+    js = page_source()
     for here in ('type: "roomwise/activity", everything', "res.days", "res.foot", "e.sentence", "e.chain", "n.cls",
                  'aria-expanded="${open}"', 'class="logday"', 'class="logfoot"', "IntersectionObserver"):
         assert here in js, here
@@ -380,12 +380,12 @@ def test_activity_talks_to_the_websocket():
 # --- Final review fixes -------------------------------------------------------------------------
 
 def test_settings_and_steps_draft_from_a_fresh_read():   # I1: never from a cached detail
-    js = PAGE.read_text()
+    js = page_source()
     assert 'if (r.aid != null && (r.part === "Settings" || r.part === "Steps")) delete this._details[r.aid];' in js
 
 
 def test_steps_rows_change_kind_and_presence_lights():   # I2
-    js = PAGE.read_text()
+    js = page_source()
     for here in ('["state", "Something turns on or off"], ["time", "A time of day"], ["ha_start", "Home Assistant starts"]',
                  '["period", "A time of day"], ["state", "Something is on or off"], ["numeric", "A value is above or below"]',
                  '["light_on", "Lights on"], ["light_off", "Lights off"], ["turn_on", "Turn on"], ["turn_off", "Turn off"]',
@@ -399,7 +399,7 @@ def test_steps_rows_change_kind_and_presence_lights():   # I2
 
 
 def test_settings_delete():   # I3
-    js = PAGE.read_text()
+    js = page_source()
     for here in ('type: "roomwise/automation/delete", automation_id: d.id, import_again: again',
                  "this._deleteSection(d)", ">Delete automation</button>",
                  "<b>Delete ${esc(d.name)}?</b> It is switched off first; the old automation stays as it is.",
@@ -410,7 +410,7 @@ def test_settings_delete():   # I3
 
 
 def test_settings_name_room_and_own_steps():   # I4
-    js = PAGE.read_text()
+    js = page_source()
     for here in ("this._nameSection({ room: true })", "(d.recipe_id && this._recipeForm(d.recipe_id, { detail: d })) || own()",
                  "area_id: d.area_id ?? null, form", "{ area_id: d.area_id ?? null }", 'if (key === "name" || key === "area_id") return key;',
                  '<div>Where</div><div class="flt" role="group" aria-label="Area"'):
@@ -418,7 +418,7 @@ def test_settings_name_room_and_own_steps():   # I4
 
 
 def test_subscription_ending_is_followed():   # I5
-    js = PAGE.read_text()
+    js = page_source()
     for here in ("if (data && data.closed) { this._reconnect(UNLOADED, 5000); return; }",
                  'this._hass.connection.addEventListener?.("ready", this._onReady)',
                  'removeEventListener?.("ready", this._onReady)', "if (ev && ev.closed) { this._stopListen(); return; }"):
@@ -426,7 +426,7 @@ def test_subscription_ending_is_followed():   # I5
 
 
 def test_fan_humidity_needs_a_sensor_and_off_shows_its_values():   # I6
-    js = PAGE.read_text()
+    js = page_source()
     for here in ("const humOn = !!f.humidity && !!(Number(f.auto_rise_by) || Number(f.auto_level));",
                  'if (!f.humidity) { this._openPick("form/humidity", "humidity", false); return; }',
                  "const v = raw == null || (zeroOff && Number(raw) === 0) ? fallback : raw;",
@@ -437,7 +437,7 @@ def test_fan_humidity_needs_a_sensor_and_off_shows_its_values():   # I6
 
 
 def test_final_minors():
-    js = PAGE.read_text()
+    js = page_source()
     for here in ('<small>${esc(l.dir)}',                                         # M10
                  'inputmode="numeric" pattern="([01]\\\\d|2[0-3]):[0-5]\\\\d" placeholder="23:00"',  # M2
                  "Made, switched off; its own settings weren’t saved: ${why}",  # M3
@@ -463,7 +463,7 @@ LIST_ROW_DECLS = [
 
 
 def test_list_row_as_drawn():
-    js = PAGE.read_text()
+    js = page_source()
     for d in (".xbtn{flex:none;width:44px;height:44px;", ".arow2.v2{grid-template-columns:minmax(0,1fr) minmax(0,210px) auto 44px}"):
         assert d in js
     assert ">Open</button>" not in js and 'aria-label="Show more of ' in js
@@ -509,7 +509,7 @@ COPY_20 = [
 
 
 def test_import_and_recipes_declarations_and_copy():
-    js = PAGE.read_text()
+    js = page_source()
     for d in DECLS_20:
         assert d in own_css(js), d
     for c in COPY_20:
@@ -517,7 +517,7 @@ def test_import_and_recipes_declarations_and_copy():
 
 
 def test_import_and_recipes_talk_to_the_websocket():
-    js = PAGE.read_text()
+    js = page_source()
     for here in ('type: "roomwise/import/list", show', 'type: "roomwise/import/run", ids',
                  'type: "roomwise/recipe/add", recipe_id', 'type: "roomwise/recipe/new", name',
                  'type: "roomwise/recipe/update", recipe_id', '"#import"', '"#recipes"', "#r/", "From Home Assistant",
@@ -573,7 +573,7 @@ COPY_21 = [
 
 
 def test_recipe_screen_declarations_and_copy():
-    js = PAGE.read_text()
+    js = page_source()
     for d in DECLS_21:
         assert d in own_css(js), d
     for c in COPY_21:
@@ -581,7 +581,7 @@ def test_recipe_screen_declarations_and_copy():
 
 
 def test_recipe_screen_talks_to_the_websocket():
-    js = PAGE.read_text()
+    js = page_source()
     for here in ('type: "roomwise/recipe/get", recipe_id', 'type: "roomwise/recipe/dump", recipe_id',
                  'type: "roomwise/recipe/save", recipe_id: rid, text, confirm', '["Settings", "Steps", "Words", "File"]',
                  'class="ihead"', 'class="irow', 'class="nb"', 'class="tpl"', 'class="legendline"', 'class="code"',
@@ -616,7 +616,7 @@ COPY_22 = [
 
 
 def test_editor_declarations_and_copy():
-    js = PAGE.read_text()
+    js = page_source()
     for d in DECLS_22:
         assert d in own_css(js), d
     for c in COPY_22:
@@ -624,7 +624,7 @@ def test_editor_declarations_and_copy():
 
 
 def test_editor_checks_as_you_type_and_completes():
-    js = PAGE.read_text()
+    js = page_source()
     for here in ('type: "roomwise/recipe/check", recipe_id', 'type: "roomwise/recipe/complete", text',
                  'customElements.get("ha-code-editor")', "window.loadCardHelpers?.()", 'mode="yaml"', "autocomplete-entities",
                  'class="ed"', 'class="gut"', 'class="errl"', 'class="ac" role="listbox"', 'role="option"',
@@ -675,7 +675,7 @@ COPY_23 = [
 
 
 def test_automation_screens_declarations_and_copy():
-    js = PAGE.read_text()
+    js = page_source()
     for d in DECLS_23:
         assert d in own_css(js), d
     for c in COPY_23:
@@ -683,7 +683,7 @@ def test_automation_screens_declarations_and_copy():
 
 
 def test_automation_screens_talk_to_the_websocket():
-    js = PAGE.read_text()
+    js = page_source()
     for here in ('type: "roomwise/automation/make_setting", automation_id', 'this._mkSave(d, f, "recipe")', 'this._mkSave(d, f, "own")',
                  'type: "roomwise/helper/rename", automation_id', "object_id", 'type: "config/entity_registry/update"',
                  '"hass-more-info"', "d.sections", "info.new_inputs", "d.recipe_from", "d.chip_inputs", "info.also", "d.cycle",
@@ -744,7 +744,7 @@ COPY_24 = [
 
 
 def test_house_settings_declarations_and_copy():
-    js = PAGE.read_text()
+    js = page_source()
     for d in DECLS_24:
         assert d in own_css(js), d
     for c in COPY_24:
@@ -752,7 +752,7 @@ def test_house_settings_declarations_and_copy():
 
 
 def test_house_settings_talk_to_the_websocket():
-    js = PAGE.read_text()
+    js = page_source()
     for here in ('type: "roomwise/tariff/get"', 'type: "roomwise/tariff/save", tariff', 'type: "roomwise/tariff/enable", turn_old_off',
                  'type: "roomwise/tariff/disable", turn_old_on', 'type: "roomwise/made"', 'type: "roomwise/unused"',
                  'type: "roomwise/engine/get"', 'type: "roomwise/engine/save", engine', 'callApi("DELETE", `config/config_entries/entry/',
@@ -779,7 +779,7 @@ def test_selectors_reads_rules_inside_container_and_skips_font_face():
 
 
 def test_no_new_selectors():
-    assert selectors(PAGE.read_text()) - RECORDED_0_2_2 == set()
+    assert selectors(page_source()) - RECORDED_0_2_2 == set()
 
 
 # --- 0.3 Task 14: the Blocks screen -----------------------------------------------------------
@@ -794,7 +794,7 @@ COPY_BLOCKS = [
 
 
 def test_blocks_screen_copy_and_routes():
-    js = PAGE.read_text()
+    js = page_source()
     for c in COPY_BLOCKS:
         assert c in js, c
     for here in ('Blocks: "#blocks"', 'type: "roomwise/blocks"', 'type: "roomwise/block/add", block_id',
@@ -805,7 +805,7 @@ def test_blocks_screen_copy_and_routes():
 
 
 def test_blocks_screen_reuses_the_recipes_markup():
-    js = PAGE.read_text()
+    js = page_source()
     body = js[js.index("  _blocksScreen() {"):js.index("  _newBlockForm() {")]
     for here in ('class="lib"', 'class="acts"', 'class="rwadd"', 'class="quiet-line"', 'class="replaces"', "kw br"):
         assert here in body, here
@@ -825,13 +825,13 @@ COPY_BLOCK = [
 
 
 def test_block_screen_copy():
-    js = PAGE.read_text()
+    js = page_source()
     for c in COPY_BLOCK:
         assert c in js, c
 
 
 def test_block_screen_talks_to_the_websocket_and_shares_the_recipe_code():
-    js = PAGE.read_text()
+    js = page_source()
     for here in ('type: "roomwise/block/save", block_id: rid, text, confirm', 'type: "roomwise/block/check", block_id: rc.rid, text',
                  '"roomwise/block/complete"', 'type: "roomwise/block/get", block_id', "_blockSettings()", "_blockSteps()",
                  "_blockStates()", "_saveConfirm(rc)", 'class="irow', 'class="ihead"', 'class="rwr', 'class="kw br"',
@@ -851,7 +851,7 @@ COPY_LEVELS = ["Day", "Evening", "Night", "—", "On", "Same as Settings", "Own 
 
 
 def test_staircase_level_table_copy_and_pieces():
-    js = PAGE.read_text()
+    js = page_source()
     for c in COPY_LEVELS:
         assert c in js, c
     body = js[js.index("  _levelTable("):js.index("  // Fan -----")]
@@ -868,7 +868,7 @@ def test_level_table_edits_only_what_it_shows():
     """The pure part: a cell's change moves one light in one time of day and nothing else."""
     import json
     import subprocess
-    src = PAGE.read_text()
+    src = page_source()
     fn = src[src.index("const setCell = "):src.index("const RecipeTabs")]
     out = subprocess.run(["node", "-e", "const clone = (v) => JSON.parse(JSON.stringify(v));" + fn + """
 const v = {evening: {regular: [], dimmable: ["a", "b"], levels: {a: 30}}, night: {regular: ["c"], dimmable: []}};

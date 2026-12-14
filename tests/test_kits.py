@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from custom_components.roomwise.page import page_source
+
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("check_kits", ROOT / "tools/check_kits.py")
 check_kits = importlib.util.module_from_spec(_spec)
@@ -27,7 +29,7 @@ UFH_KITS = {
 
 @pytest.fixture(scope="module")
 def page() -> str:
-    return check_kits.PAGE.read_text(encoding="utf-8")
+    return page_source()
 
 
 @pytest.mark.parametrize("name", list(UFH_KITS))

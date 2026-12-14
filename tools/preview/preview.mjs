@@ -30,7 +30,7 @@
  * the websocket is right.
  */
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -80,7 +80,10 @@ const preview = { screen, problems: opt("problems", "One"), save: opt("save", ""
   addMenu: !!opt("add-menu", ""), tariffOff: opt("tariff", "") === "off" };
 
 // Fonts as data URIs: the page is served from a made-up origin that has no /roomwise/frontend.
-const source = readFileSync(resolve(ROOT, "roomwise-page.js"), "utf8").replace(
+const PARTS = resolve(ROOT, "page");
+const joined = readdirSync(PARTS).filter((f) => f.endsWith(".js")).sort()
+  .map((f) => readFileSync(resolve(PARTS, f), "utf8")).join("");
+const source = joined.replace(
   /url\('\/roomwise\/frontend\/fonts\/([^']+)'\)/g,
   (_m, f) => `url('data:font/woff2;base64,${readFileSync(resolve(ROOT, "fonts", f)).toString("base64")}')`);
 const html = (page) => `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><body style="margin:0;background:#0E1012">

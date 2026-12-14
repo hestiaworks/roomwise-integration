@@ -28,6 +28,7 @@ from .blocktest import (
 from .conftest import calls, fire_time, set_state
 from .test_block_direction import BOTTOM, BOTTOM_M, SETTINGS, TOP_M, a_on, b_on
 from .test_block_presence import NEAR
+from custom_components.roomwise.page import page_source
 from .test_e2e_staircase import (
     BOTTOM_M as E_BOTTOM_M,
     TOP_M as E_TOP_M,
@@ -242,7 +243,7 @@ async def test_unavailable_distance_sensor_still_lights_on_presence(hass, hass_s
 
 def test_the_settings_line_says_nobody_for_a_distance_of_zero():
     from pathlib import Path
-    js = (Path(__file__).parents[1] / "custom_components/roomwise/frontend/roomwise-page.js").read_text()
+    js = page_source()
     assert 'Number(st.state) === 0 && LENGTH_UNITS.includes(unit) ? "now nobody"' in js
     assert 'const LENGTH_UNITS = ["mm", "cm", "m", "km", "in", "ft", "yd", "mi"];' in js
 
