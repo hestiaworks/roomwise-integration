@@ -15,3 +15,14 @@ def test_copy_and_commands():
 def test_within_is_set_only_with_its_distance_sensor():
     assert 'if (getAt(this._draft, `${base}/${trig}/within_m`) == null) setAt(this._draft, `${base}/${trig}/within_m`, 1.5);' not in PAGE
     assert "a distance limit is offered only with its distance sensor" in PAGE
+
+
+def test_fix_wave_page_wiring():
+    for here in ("Remove the distance limit",                                   # M5: one click on a bad row's line
+                 "has_trips",                                                   # I2: the Trips tab and the card
+                 "onCancel",                                                    # M6: a dismissed "+ sensor" picker
+                 "missing",                                                     # M8: what the old Follow couldn't read
+                 "rev: y.rev"):                                                 # M4: the text's revision
+        assert here in PAGE, here
+    assert 'recipe_id || this._details[r.aid]?.recipe_id) === "staircase"' not in PAGE
+    assert "const settable = !!d.recipe_id && !d.chip_inputs?.[`${e.id}/${f.path}`] && !f.distance;" in PAGE   # I4

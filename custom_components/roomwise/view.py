@@ -430,7 +430,9 @@ def _card(co, a: Automation, rows, run, ctx, now: datetime, entries=None) -> tup
     old = a.replaces[0].name if a.replaces else ""
     line = _line(a, form, rows, names)
     ran, today_n = _last_ran(co, a, now, ctx.tz, entries)
-    card = {**_bare_card(a), "line": line, "replaced": _replaced(co, a)}
+    # Trips are a Direction block's, so an own copy of the staircase has them too
+    stairs = stair_form(rows, form) is not None
+    card = {**_bare_card(a), "line": line, "replaced": _replaced(co, a), "has_trips": stairs}
     if (words := _switch_on(co, a)) is not None:
         card["switch_on"] = words
     live: dict[str, Any] = {"running": False, "held": False, "state": None, "word": None, "dot": "on", "extra": {}}
@@ -442,8 +444,9 @@ def _card(co, a: Automation, rows, run, ctx, now: datetime, entries=None) -> tup
                     spark_aria=live["spark_aria"], short=short or ran,
                     quick=quick(a, form, names, resolve(h, a.overrides)))
         foot = ran or "Not run yet"
-        if today_n and a.recipe is not None and a.recipe.id in ("staircase", "wall_switch"):
-            word = ("time", "times") if a.recipe.id == "staircase" else ("press", "presses")
+        wall = a.recipe is not None and a.recipe.id == "wall_switch"
+        if today_n and (stairs or wall):
+            word = ("press", "presses") if wall else ("time", "times")
             foot += f" · {today_n} {word[today_n != 1]} today"
         card["foot"] = foot
         if a.recipe is not None and a.recipe.id == "wall_switch":
@@ -978,7 +981,7 @@ def automation_detail(co, automation_id: str, now: datetime) -> dict:
         "names": _form_names(form, names),
         "does": does, "hero": live["hero"], "hero_sub": live["hero_sub"], "hero_cls": live["hero_cls"],
         "facts": facts, "log": _log(co, a, now, ctx.tz), "chart": chart, "trip": trip, "cdown": cdown,
-        "own_steps": _own_steps(a), "row_problems": _row_problems(co, rows),
+        "has_trips": stairs is not None, "own_steps": _own_steps(a), "row_problems": _row_problems(co, rows),
         "steps": steps_view(rows, names, h), "rows": [row_to_dict(r) for r in rows], "recipe_note": note, "form": form, "fields": fields,
         "made_for_ha": _made(co, a.id), "house_brightness": dict(resolve(h, a.overrides).brightness),
         "house_from": [f.key for f in recipes.RECIPES[a.recipe.id].fields if _follows_house(a, f)]

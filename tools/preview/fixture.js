@@ -651,6 +651,7 @@ window.RW_FIXTURE = {
       "short": "66 % → off at ≤ 56 % or 01:52",
       "foot": "Last ran 00:52",
       "replaced": "",
+      "has_trips": false,
       "spark_aria": "Humidity: 51 % before, up to 79 %, now 66 %"
      },
      {
@@ -694,6 +695,7 @@ window.RW_FIXTURE = {
       "short": "Last press 00:50",
       "foot": "Last ran 00:50",
       "replaced": "",
+      "has_trips": false,
       "spark_aria": ""
      }
     ]
@@ -759,6 +761,7 @@ window.RW_FIXTURE = {
       "short": "On · 10 %",
       "foot": "Last ran 01:08",
       "replaced": "",
+      "has_trips": false,
       "spark_aria": ""
      },
      {
@@ -809,6 +812,7 @@ window.RW_FIXTURE = {
       "short": "",
       "foot": "Not run yet",
       "replaced": "",
+      "has_trips": false,
       "spark_aria": ""
      }
     ]
@@ -870,6 +874,7 @@ window.RW_FIXTURE = {
       "short": "Not moving",
       "foot": "Last ran yesterday 07:30",
       "replaced": "",
+      "has_trips": false,
       "spark_aria": ""
      }
     ]
@@ -913,7 +918,8 @@ window.RW_FIXTURE = {
       "quick": [],
       "short": "Off",
       "foot": "Off · the old automation “Pantry Light” still runs until this is switched on",
-      "replaced": ""
+      "replaced": "",
+      "has_trips": false
      }
     ]
    },
@@ -990,6 +996,7 @@ window.RW_FIXTURE = {
       "short": "↓ Going down · until 01:12",
       "foot": "Last ran 01:09 · 2 times today",
       "replaced": "",
+      "has_trips": true,
       "spark_aria": ""
      },
      {
@@ -1033,6 +1040,7 @@ window.RW_FIXTURE = {
       "short": "Last press 00:31",
       "foot": "Last ran 00:31 · 1 press today",
       "replaced": "",
+      "has_trips": false,
       "spark_aria": ""
      },
      {
@@ -1131,6 +1139,7 @@ window.RW_FIXTURE = {
       "short": "No trips yet",
       "foot": "Not run yet",
       "replaced": "",
+      "has_trips": true,
       "spark_aria": ""
      }
     ]
@@ -1192,6 +1201,7 @@ window.RW_FIXTURE = {
       "short": "Clearing the air · 9 min left",
       "foot": "Last ran 01:04",
       "replaced": "",
+      "has_trips": false,
       "spark_aria": ""
      },
      {
@@ -1251,6 +1261,7 @@ window.RW_FIXTURE = {
       "short": "Last ran 00:55",
       "foot": "Last ran 00:55",
       "replaced": "",
+      "has_trips": false,
       "spark_aria": ""
      }
     ]
@@ -1316,6 +1327,7 @@ window.RW_FIXTURE = {
       "short": "Left off by hand",
       "foot": "Last ran 00:58",
       "replaced": "",
+      "has_trips": false,
       "spark_aria": ""
      }
     ]
@@ -1365,6 +1377,7 @@ window.RW_FIXTURE = {
       "short": "All reporting",
       "foot": "Last ran 00:00",
       "replaced": "",
+      "has_trips": false,
       "spark_aria": ""
      },
      {
@@ -1391,6 +1404,7 @@ window.RW_FIXTURE = {
       "short": "Running · 38 min",
       "foot": "Last ran yesterday 19:20",
       "replaced": "",
+      "has_trips": false,
       "switch_on": {
        "question": "Switch on Washing machine? This turns off the Appliance Cycle entry “Washing machine” and Roomwise takes over sensor.washing_machine_cycle. Same entity id, so its history, dashboards and other automations carry on. The cycle running now is picked up where it is.",
        "foot": "Replaces the Appliance Cycle entry “Washing machine” and the old automation “Washing machine notify”"
@@ -1436,7 +1450,8 @@ window.RW_FIXTURE = {
       "quick": [],
       "short": "Off",
       "foot": "Off",
-      "replaced": "Replaced by Electricity tariff — delete it when you like"
+      "replaced": "Replaced by Electricity tariff — delete it when you like",
+      "has_trips": false
      }
     ]
    }
@@ -2477,6 +2492,7 @@ window.RW_FIXTURE = {
     "window_s": 30
    },
    "cdown": null,
+   "has_trips": true,
    "own_steps": null,
    "row_problems": {},
    "steps": [
@@ -3470,6 +3486,7 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "has_trips": false,
    "own_steps": null,
    "row_problems": {},
    "steps": [
@@ -4689,6 +4706,7 @@ window.RW_FIXTURE = {
    },
    "trip": null,
    "cdown": null,
+   "has_trips": false,
    "own_steps": null,
    "row_problems": {},
    "steps": [
@@ -5416,6 +5434,7 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "has_trips": false,
    "own_steps": null,
    "row_problems": {},
    "steps": [
@@ -6506,6 +6525,7 @@ window.RW_FIXTURE = {
     "pct": 40.0,
     "aria": "6 of 15 minutes gone"
    },
+   "has_trips": false,
    "own_steps": null,
    "row_problems": {},
    "steps": [
@@ -7230,6 +7250,7 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "has_trips": false,
    "own_steps": null,
    "row_problems": {},
    "steps": [
@@ -7862,6 +7883,7 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "has_trips": false,
    "own_steps": null,
    "row_problems": {},
    "steps": [
@@ -8500,6 +8522,7 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "has_trips": false,
    "own_steps": null,
    "row_problems": {},
    "steps": [
@@ -9093,6 +9116,7 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "has_trips": false,
    "own_steps": null,
    "row_problems": {},
    "steps": [
@@ -9787,6 +9811,7 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "has_trips": false,
    "own_steps": null,
    "row_problems": {},
    "steps": [
@@ -10360,6 +10385,7 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "has_trips": false,
    "own_steps": null,
    "row_problems": {},
    "steps": [
@@ -11397,6 +11423,7 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "has_trips": false,
    "own_steps": null,
    "row_problems": {},
    "steps": [
@@ -12036,6 +12063,7 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "has_trips": false,
    "own_steps": null,
    "row_problems": {
     "tariff.on.when": "binary_sensor.night_tariff is not in Home Assistant any more.",
@@ -12548,6 +12576,7 @@ window.RW_FIXTURE = {
     "window_s": 30
    },
    "cdown": null,
+   "has_trips": true,
    "own_steps": {
     "recipe_id": "staircase",
     "name": "Staircase",
@@ -13169,6 +13198,7 @@ window.RW_FIXTURE = {
    "chart": null,
    "trip": null,
    "cdown": null,
+   "has_trips": false,
    "own_steps": null,
    "row_problems": {
     "dryer.when": "“Within 1.5 m” needs a distance sensor, and none is picked. Pick one, or take the distance limit away. sensor.dryer_plug_energy is not a motion, occupancy or presence sensor, so it can’t see someone. Pick one that is, or take the distance limit away."
@@ -19693,7 +19723,9 @@ window.RW_FIXTURE = {
       return at >= 0 ? { problems: [{ line: at + 1, text: "“colour” is not something a step has. It has: id, kind, triggers, condition, action, block, settings, branches.", suggestion: null, severity: "error" }] }
         : m.dry ? { problems: [] } : { ok: true };
     },
-    "roomwise/automation/follow": (m) => ({ ok: true }),
+    // asked without its settings, an automation made own before 0.3.3 answers as the server does: the settings it could not read back
+    "roomwise/automation/follow": (m) => (m.form || m.automation_id !== "landing_stairs" ? { ok: true }
+      : { stored: false, recipe_id: "staircase", form: {}, missing: ["lights"] }),
     "roomwise/automation/delete": () => ({ ok: true, ids: [] }),
     "roomwise/automation/create": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
     "roomwise/recipes": () => (off ? { tiles: F.recipes_tariff_off, ...F.book_tariff_off } : { tiles: F.recipes, ...F.book }),

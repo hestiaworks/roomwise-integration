@@ -10,6 +10,7 @@ parse is a problem with its line, and nothing is saved.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from typing import Any
@@ -91,7 +92,29 @@ class _Seq(list):
 
 
 class _Loader(yaml.SafeLoader):
-    pass
+    """Plain scalars as YAML 1.2 reads them, which is what a person typing `on`, `no` or `23:00` means:
+    only `true` and `false` are booleans, and a number is a plain decimal. (PyYAML's 1.1 turns `on` into
+    True and `23:00` into 1380, and a state or a time of day never comes out right.)"""
+
+
+_Loader.yaml_implicit_resolvers = {
+    ch: [(tag, rx) for tag, rx in rules if tag not in ("tag:yaml.org,2002:bool", "tag:yaml.org,2002:int", "tag:yaml.org,2002:float")]
+    for ch, rules in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+_Loader.add_implicit_resolver("tag:yaml.org,2002:bool", re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF"))
+_Loader.add_implicit_resolver("tag:yaml.org,2002:int", re.compile(r"^(?:[-+]?[0-9]+|0x[0-9a-fA-F]+)$"), list("-+0123456789"))
+_Loader.add_implicit_resolver(
+    "tag:yaml.org,2002:float",
+    re.compile(r"^(?:[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$"),
+    list("-+0123456789."))
+
+
+def _int(loader: _Loader, node: yaml.ScalarNode) -> int:
+    text = loader.construct_scalar(node)
+    return int(text, 16) if text.lstrip("+-").lower().startswith("0x") else int(text, 10)
+
+
+_Loader.add_constructor("tag:yaml.org,2002:int", _int)
 
 
 def _map(loader: _Loader, node: yaml.MappingNode) -> _Map:
@@ -115,11 +138,6 @@ _Loader.add_constructor("tag:yaml.org,2002:map", _map)
 _Loader.add_constructor("tag:yaml.org,2002:seq", _seq)
 
 
-def _state_word(v: Any) -> Any:
-    """YAML 1.1 reads an unquoted on/off as true/false; a state is the word."""
-    return {True: "on", False: "off"}.get(v, v) if isinstance(v, bool) else v
-
-
 def _line(d: Any, key: str | None = None) -> int:
     if isinstance(d, _Map):
         return d.key_lines.get(key, d.line) if key is not None else d.line
@@ -136,7 +154,10 @@ def _read_row(d: Any, problems: list[Problem], lines: dict[str, int]) -> Row | N
     if not isinstance(d, Mapping):
         problems.append(Problem(_line(d), "A step is a list of its keys: id, kind, …"))
         return None
-    rid = str(d.get("id")) if d.get("id") is not None else None
+    rid = d.get("id") if isinstance(d.get("id"), str) else None
+    if d.get("id") is not None and rid is None:
+        problems.append(Problem(_line(d, "id"), f"A step’s id is text, like step.1 (“{d['id']}” is a number)."))
+        return None
     if rid is None or not isinstance(d.get("kind"), str):
         problems.append(Problem(_line(d), "A step needs an id and a kind (when, if, then, block or makes).", rid))
         return None
@@ -146,16 +167,13 @@ def _read_row(d: Any, problems: list[Problem], lines: dict[str, int]) -> Row | N
     for key, allowed, what in (("condition", _CONDITION_KEYS, "an IF"), ("action", _ACTION_KEYS, "a THEN")):
         if isinstance(d.get(key), Mapping):
             _unknown(d[key], allowed, what, problems, rid)
-            if key == "condition" and "is" in d[key]:
-                d[key]["is"] = _state_word(d[key]["is"])
+            if key == "action" and "targets" in d[key] and not isinstance(d[key]["targets"], list):
+                problems.append(Problem(_line(d[key], "targets"), "“targets” is a list of entities, one per line.", rid))
     if d.get("triggers") is not None and not isinstance(d["triggers"], list):
         problems.append(Problem(_line(d, "triggers"), "“triggers” is a list.", rid))
     for t in d.get("triggers") or ():
         if isinstance(t, Mapping):
             _unknown(t, _TRIGGER_KEYS, "a trigger", problems, rid)
-            for k in ("to", "from"):
-                if k in t:
-                    t[k] = _state_word(t[k])
         else:
             problems.append(Problem(_line(t), "A trigger is a list of its keys: kind, entity, …", rid))
     branches = d.get("branches")
@@ -240,18 +258,19 @@ def row_line(parsed: Parsed, row_id: str) -> int:
 
 def protected(old: tuple[Row, ...], new: tuple[Row, ...], parsed: Parsed) -> list[Problem]:
     """MAKES rows are written by Roomwise (their ids name the helpers in Home Assistant): shown, but a
-    change, an added one or a missing one is refused at its line."""
-    def makes(rows) -> dict[str, dict]:
-        out: dict[str, dict] = {}
+    change, an added one or a missing one is refused at its line. So is what a helper depends on: the
+    block step whose memory it reads has to stay, under its id, and the helper has to keep reading it."""
+    def walk(items):
+        for r in items:
+            yield r
+            for sub in r.branches.values():
+                yield from walk(sub)
 
-        def walk(items) -> None:
-            for r in items:
-                if r.kind == "makes":
-                    out[r.id] = _plain(row_to_dict(r))
-                for sub in r.branches.values():
-                    walk(sub)
-        walk(rows)
-        return out
+    def makes(rows) -> dict[str, dict]:
+        return {r.id: _plain(row_to_dict(r)) for r in walk(rows) if r.kind == "makes"}
+
+    def blocks(rows) -> dict[str, str | None]:
+        return {r.id: r.block for r in walk(rows) if r.kind == "block"}
 
     was, now = makes(old), makes(new)
     problems = []
@@ -264,4 +283,16 @@ def protected(old: tuple[Row, ...], new: tuple[Row, ...], parsed: Parsed) -> lis
     for rid in was:
         if rid not in now:
             problems.append(Problem(parsed.steps_line, f"“{rid}” makes a helper in Home Assistant, so it can’t be removed here.", rid))
+    had, has = blocks(old), blocks(new)
+    for rid, row in now.items():
+        block = (row.get("settings") or {}).get("block")
+        if block and rid in was and had.get(block) is not None and has.get(block) != had[block]:
+            what = "isn’t there any more" if block not in has else "is a different kind of block now"
+            problems.append(Problem(row_line(parsed, rid), f"“{rid}” keeps a helper up to date from the memory of the step “{block}”, which {what}. "
+                                                            "Keep that step, with its id and its block.", rid))
+    gone = [rid for rid in had if rid not in has]
+    for rid in has:
+        if rid not in had and gone:
+            problems.append(Problem(row_line(parsed, rid), f"The step “{gone[0]}” can’t be renamed here: its memory (what it last saw, "
+                                                            "a cycle in progress) would be lost and its helpers would stop updating.", rid))
     return problems

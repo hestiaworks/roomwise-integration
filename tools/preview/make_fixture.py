@@ -630,7 +630,9 @@ FIXTURE_HASS = """(() => {
       return at >= 0 ? { problems: [{ line: at + 1, text: "“colour” is not something a step has. It has: id, kind, triggers, condition, action, block, settings, branches.", suggestion: null, severity: "error" }] }
         : m.dry ? { problems: [] } : { ok: true };
     },
-    "roomwise/automation/follow": (m) => ({ ok: true }),
+    // asked without its settings, an automation made own before 0.3.3 answers as the server does: the settings it could not read back
+    "roomwise/automation/follow": (m) => (m.form || m.automation_id !== "landing_stairs" ? { ok: true }
+      : { stored: false, recipe_id: "staircase", form: {}, missing: ["lights"] }),
     "roomwise/automation/delete": () => ({ ok: true, ids: [] }),
     "roomwise/automation/create": (m) => ({ id: String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, "_") }),
     "roomwise/recipes": () => (off ? { tiles: F.recipes_tariff_off, ...F.book_tariff_off } : { tiles: F.recipes, ...F.book }),

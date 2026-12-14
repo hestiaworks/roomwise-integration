@@ -278,6 +278,10 @@ def lanes(rows) -> list[tuple[Row, tuple[Row, ...]]]:
 class RowProblem:
     row_id: str
     text: str
+    # About what the step itself says (a limit with no sensor, a trigger with none), not about where it
+    # stands or what exists: a step stored that way keeps loading and keeps being listed, and the page
+    # refuses it again only when the step is changed.
+    local: bool = False
 
 
 @dataclass(frozen=True)
@@ -287,6 +291,9 @@ class Known:
     # Whether an entity can "see someone" (a motion, occupancy or presence sensor): a trigger with a
     # distance limit asks it. None: not asked (what the entities are isn't known).
     can_see: Callable[[str], bool] | None = None
+    # A state trigger has to name its sensor. Asked of steps being saved: a recipe's built rows may stand
+    # without one until its form is filled in (and say so in their own words).
+    needs_sensor: bool = False
 
 
 def _words(name: str) -> str:
@@ -360,13 +367,15 @@ def _check_row(r: Row, known: Known, problems: list[RowProblem]) -> None:
             problems.append(RowProblem(r.id, f"There is no “{_words(str(t.kind))}” trigger."))
         elif t.kind == "time" and not (isinstance(t.at, str) and _CLOCK.fullmatch(t.at)):
             problems.append(RowProblem(r.id, "A time of day is written as 23:00."))
+        if t.kind == "state" and not t.entity and known.needs_sensor:
+            problems.append(RowProblem(r.id, "A trigger needs its sensor.", True))
         if t.kind == "state" and _number(t.within_m) and t.within_m > 0:
             if not t.distance:
                 problems.append(RowProblem(r.id, f"“Within {t.within_m:g} m” needs a distance sensor, and none is picked. "
-                                                 "Pick one, or take the distance limit away."))
-            if t.entity and known.can_see is not None and not known.can_see(t.entity):
+                                                 "Pick one, or take the distance limit away.", True))
+            if isinstance(t.entity, str) and t.entity and known.can_see is not None and not known.can_see(t.entity):
                 problems.append(RowProblem(r.id, f"{t.entity} is not a motion, occupancy or presence sensor, so it can’t see "
-                                                 "someone. Pick one that is, or take the distance limit away."))
+                                                 "someone. Pick one that is, or take the distance limit away.", True))
     if r.condition is not None:
         if r.condition.kind not in CONDITION_KINDS:
             problems.append(RowProblem(r.id, f"There is no “{_words(str(r.condition.kind))}” condition."))

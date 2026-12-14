@@ -138,7 +138,7 @@ def test_dropped_rows_are_named():
 
 
 def test_make_setting_replaces_literal_with_blank():
-    v1 = _file(STAIRS_TEXT.replace('{sensor: $top, to: "on", from: "off"}', '{sensor: $top, to: "on", from: "off", within: 1.5}'))
+    v1 = _file(STAIRS_TEXT.replace('{sensor: $top, to: "on", from: "off"}', '{sensor: $top, to: "on", from: "off", within: 1.5, distance: sensor.top_m}'))
     r = make_setting(v1, "stairs.when", "triggers/1/within_m", 1.5,
                      Input("top_max_m", "metres", 1.5, "Top sensor counts within",
                            "Farther is someone walking past upstairs, not going down.", "sensors"))
@@ -148,7 +148,8 @@ def test_make_setting_replaces_literal_with_blank():
 
 
 def test_make_setting_adds_the_option_the_popover_offers():
-    r = make_setting(STAIRS_V1, "stairs.when", "triggers/1/within_m", 1.5,
+    with_distance = _file(STAIRS_TEXT.replace('{sensor: $top, to: "on", from: "off"}', '{sensor: $top, to: "on", from: "off", distance: sensor.top_m}'))
+    r = make_setting(with_distance, "stairs.when", "triggers/1/within_m", 1.5,
                      Input("top_max_m", "metres", None, "Top sensor counts within", "", "sensors"))
     assert r.steps[0]["when"][1]["within"] == "$top_max_m" and r.inputs[-1].default == 1.5
 

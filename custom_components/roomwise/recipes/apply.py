@@ -456,6 +456,9 @@ def make_setting(r: RecipeFile, row_id: str, path: str, value: Any, new_input: I
     for k in keys[:-1]:
         spec = spec.setdefault(k, {})
     spec[keys[-1]] = f"${new_input.key}"
+    if isinstance(spec, dict) and "within" in spec and "distance" not in spec:
+        raise ValueError("A distance limit needs its distance sensor, and this step names none. "
+                         "Pick the distance sensor on this step first (or make it a setting too).")
     if new_input.default is None and value is not None:
         new_input = replace(new_input, default=copy.deepcopy(value))
     out = replace(r, inputs=(*r.inputs, new_input), steps=tuple(steps))
@@ -510,16 +513,21 @@ def set_row_value(rows, row_id: str, path: str, value: Any):
     return own_rows(restore(tuple(row_from_dict(d) for d in dicts), by_time))
 
 
-def read_back(recipe, rows) -> dict:
-    """A recipe's form read back from rows that were once built from it: its defaults, and for every
-    value a row still holds at a place the recipe fills from a setting, that value. (What was built into
-    maps, such as lights by time of day, can't be read back; those keep their defaults.)"""
+def read_back(recipe, rows, house: HouseSettings | None = None) -> tuple[dict, list[str]]:
+    """A recipe's form read back from rows that were once built from it, and the settings that couldn't be.
+
+    The form is the defaults, and for every value a row still holds at a place the recipe fills from a
+    setting, that value; a house-linked setting whose row holds what the house says stays "Same as
+    Settings" (`None`). Lights by time of day are read from the steps that switch them on: a period's
+    lights, each one's level (a level that is the house's for the period is left out, as it was). The
+    second part names the settings still empty because the steps no longer say them (a light step that
+    was removed, say): the page asks for them before it saves."""
     from ..model import row_to_dict
-    from .compile import blanks
+    from .compile import blanks, house_value
 
     form = {f.key: copy.deepcopy(f.default) for f in recipe.fields}
     if recipe.file is None:
-        return form
+        return form, []
     held: dict[str, dict] = {}
 
     def walk(items) -> None:
@@ -529,6 +537,7 @@ def read_back(recipe, rows) -> dict:
                 walk(sub)
 
     walk(rows)
+    linked = {f.key: f.house_key for f in recipe.fields if f.house_key}
     for rid, paths in blanks(recipe.file).items():
         row = held.get(rid)
         for path, key in paths.items():
@@ -540,4 +549,56 @@ def read_back(recipe, rows) -> dict:
                 continue
             if row is not None and spot is not None and key in form and not isinstance(form[key], dict):
                 form[key] = copy.deepcopy(spot)
-    return form
+                if key in linked and house is not None:
+                    try:
+                        if house_value(house, linked[key]) == spot:
+                            form[key] = None
+                    except (KeyError, TypeError):
+                        pass
+    missing: list[str] = []
+    for i in recipe.file.inputs:
+        if i.kind != "lights by time of day":
+            continue
+        lights = _lights_back(_lit_by(recipe.file.steps, i.key), held, house)
+        if lights is not None:
+            form[i.key] = lights
+        elif not i.optional:
+            missing.append(i.key)
+    return form, missing
+
+
+def _lit_by(steps, key: str) -> list[str]:
+    """The ids of the recipe's steps that switch on the lights of input `key`."""
+    out: list[str] = []
+    for step in steps:
+        then = step.get("then")
+        if isinstance(then, dict) and then.get("light_on") in (f"${key}", f"${key}|stored"):
+            out.append(step["id"])
+        for sub in (step.get("branches") or {}).values():
+            out += _lit_by(sub, key)
+    return out
+
+
+def _lights_back(ids: list[str], held: Mapping[str, dict], house: HouseSettings | None) -> dict | None:
+    """The lights-by-time-of-day value the first of these steps says (its lights and the level each has
+    per period), or None when none of them is there, or it names no light."""
+    action = next((held[i].get("action") for i in ids if i in held and held[i].get("action")), None)
+    if not action:
+        return None
+    by_period: dict[str, dict[str, Any]] = {}
+    if isinstance(action.get("levels"), dict):
+        by_period = {p: dict(lv) for p, lv in action["levels"].items() if isinstance(lv, dict)}
+    elif isinstance(action.get("brightness"), dict):  # 0.2's shape: the lights, a level per period
+        by_period = {p: {t: pct for t in action.get("targets") or ()} for p, pct in action["brightness"].items()}
+    out: dict[str, Any] = {}
+    for p in ("day", "evening", "night"):
+        regular, dimmable, levels = [], [], {}
+        for light, pct in (by_period.get(p) or {}).items():
+            if pct is None:
+                regular.append(light)
+                continue
+            dimmable.append(light)
+            if house is None or house.brightness.get(p) != pct:
+                levels[light] = pct
+        out[p] = {"regular": regular, "dimmable": dimmable, **({"levels": levels} if levels else {})}
+    return out if any(p["regular"] or p["dimmable"] for p in out.values()) else None

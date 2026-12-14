@@ -33,6 +33,8 @@ sent while Roomwise is not loaded gets the error `not_loaded`.
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, replace
@@ -67,7 +69,7 @@ from .recipes import apply, edit
 from .recipes.blockfile import BlockFile, complete_block, parse_block
 from .recipes.expand import _given
 from .recipes.fileformat import Input, RecipeFile, complete, dump, form_sections, keep_comments, parse
-from .recipes.kinds import KINDS
+from .recipes.kinds import KINDS, filled
 from .tariff_zones import Tariff, Zone, overlaps, with_ids
 from .tariff_zones import check as check_zones
 
@@ -170,11 +172,25 @@ def _rows(connection, msg) -> tuple | None:
         return None
 
 
-def _row_errors(rows, co) -> dict[str, str]:
+def _row_errors(rows, co, stored=()) -> dict[str, str]:
+    """{row id: what is wrong}. `stored`: the rows the automation has now. A step left exactly as it is
+    keeps what it already says about itself (`RowProblem.local`: a limit stored with no sensor): it is
+    shown and listed, never a reason to refuse a change somewhere else."""
+    kept = {r.id: row_to_dict(r) for r in _walk_rows(stored)}
+    mine = {r.id: row_to_dict(r) for r in _walk_rows(rows)}
     errors: dict[str, str] = {}
-    for problem in validate_rows(rows, co.known()):
+    for problem in validate_rows(rows, replace(co.known(), needs_sensor=True)):
+        if problem.local and problem.row_id in kept and kept[problem.row_id] == mine.get(problem.row_id):
+            continue
         errors[problem.row_id] = f"{errors[problem.row_id]} {problem.text}" if problem.row_id in errors else problem.text
     return errors
+
+
+def _walk_rows(rows):
+    for r in rows:
+        yield r
+        for sub in r.branches.values():
+            yield from _walk_rows(sub)
 
 
 def _house_values_stay_put(a: Automation, form: dict, overrides: Mapping) -> tuple[dict, dict]:
@@ -357,7 +373,7 @@ async def ws_save(hass, connection, msg, co) -> None:
     if "rows" in msg:
         if (rows := _rows(connection, msg)) is None:
             return
-        errors.update(_row_errors(rows, co))
+        errors.update(_row_errors(rows, co, co.rows_of(a)))
         # changing a step makes them the automation's own; the recipe, and the others made from it, stay as they are
         new = recipes.made_own(new, rows, co.config.house)
     if await _store(connection, msg, co, new, errors):
@@ -533,6 +549,9 @@ def _yaml_header(a: Automation, steps: bool) -> str:
     if a.recipe is not None:
         name = recipes.RECIPES[a.recipe.id].name if a.recipe.id in recipes.RECIPES else a.recipe.id
         text = f"# Follows the {name} recipe: these are its settings, as on the Settings tab."
+        if a.overrides:  # a `null` below is "Same as Settings": this automation's own values for it are kept as they are
+            own = json.dumps(automation_yaml._plain(dict(a.overrides)), ensure_ascii=False)
+            text += f"\n# Its own values for what follows Settings (change them on its Settings tab): {own}"
         return text + ("\n# Saving steps makes them this automation’s own; the recipe stays as it is." if steps else "")
     made = f" Made from {recipes.RECIPES[a.made_from].name}." if a.made_from in recipes.RECIPES else ""
     return f"# This automation’s own steps.{made}"
@@ -550,7 +569,15 @@ def ws_automation_dump(hass, connection, msg, co) -> None:
         text = automation_yaml.dump(a.recipe.id, a.recipe.form, co.rows_of(a) if steps else None, header=_yaml_header(a, steps))
     else:
         text = automation_yaml.dump(None, None, a.rows, header=_yaml_header(a, True))
-    connection.send_result(msg["id"], {"text": text, "follows": a.recipe.id if a.recipe is not None else None})
+    connection.send_result(msg["id"], {"text": text, "follows": a.recipe.id if a.recipe is not None else None, "rev": _rev(co, a)})
+
+
+def _rev(co, a: Automation) -> str:
+    """What the YAML tab was written from, in a short string: the settings, the overrides and the steps as
+    they run now. A save sent with it is refused when the automation has changed since (`load`)."""
+    state = {"recipe": [a.recipe.id, a.recipe.version, a.recipe.form] if a.recipe is not None else None, "overrides": dict(a.overrides),
+             "rows": [row_to_dict(r) for r in co.rows_of(a)], "made_from": a.made_from}
+    return hashlib.sha1(json.dumps(state, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 def _read_yaml(hass, co, a: Automation, text: str) -> tuple[Automation | None, list[automation_yaml.Problem]]:
@@ -567,8 +594,8 @@ def _read_yaml(hass, co, a: Automation, text: str) -> tuple[Automation | None, l
                      for k in parsed.form if k not in keys]
         given = recipes.known_fields(rid, parsed.form)
         found = {**recipes.form_errors(rid, given)}
-        full = {f.key: copy.deepcopy(f.default) for f in recipes.RECIPES[rid].fields}
-        form, own = _house_values_stay_put(a, {**full, **given}, a.overrides)
+        # as Settings does: a setting left out of the text keeps the value it has
+        form, own = _house_values_stay_put(a, {**copy.deepcopy(dict(a.recipe.form)), **given}, a.overrides)
         found.update(_form_errors(rid, form))
         problems += [automation_yaml.Problem(parsed.form_lines.get(k, parsed.form_line), f"{k}: {v}") for k, v in found.items()]
         new = replace(a, recipe=replace(a.recipe, form=form), overrides=own)
@@ -576,9 +603,13 @@ def _read_yaml(hass, co, a: Automation, text: str) -> tuple[Automation | None, l
         old = co.rows_of(a)
         problems += automation_yaml.protected(old, parsed.rows, parsed)
         unchanged = a.recipe is not None and [row_to_dict(r) for r in parsed.rows] == [row_to_dict(r) for r in old]
+        if not unchanged and parsed.form is not None and (automation_yaml._plain(dict(new.recipe.form)) != automation_yaml._plain(dict(a.recipe.form))
+                                                          or new.overrides != a.overrides):
+            problems.append(automation_yaml.Problem(parsed.form_line, "Change the settings and the steps one after the other: "
+                                                    "save the settings first. The steps shown here were built from the settings as they are saved."))
         if not unchanged:
             problems += [automation_yaml.Problem(automation_yaml.row_line(parsed, k), v)
-                         for k, v in _row_errors(parsed.rows, co).items()]
+                         for k, v in _row_errors(parsed.rows, co, old).items()]
             if not problems:
                 new = recipes.made_own(new, parsed.rows, house)
     if problems:
@@ -590,11 +621,17 @@ def _read_yaml(hass, co, a: Automation, text: str) -> tuple[Automation | None, l
 
 
 @_command({"type": "automation/load", vol.Required("automation_id"): str, vol.Required("text"): str,
-           vol.Optional("dry", default=False): bool, vol.Optional("confirm", default=False): bool})
+           vol.Optional("dry", default=False): bool, vol.Optional("confirm", default=False): bool, vol.Optional("rev"): str})
 async def ws_automation_load(hass, connection, msg, co) -> None:
     """The YAML tab's text read, checked and saved: `{ok}`; `{problems: [{line, text}]}` and nothing saved when
-    anything is wrong (`dry: true` only checks); `{confirm, used}` first when a helper would go (as `save` asks)."""
+    anything is wrong (`dry: true` only checks); `{confirm, used}` first when a helper would go (as `save` asks).
+    `rev` (what `dump` gave): a save is refused, with a problem on line 1, when the automation has changed since."""
     if (a := _automation(connection, msg, co)) is None:
+        return
+    if "rev" in msg and not msg["dry"] and msg["rev"] != _rev(co, a):
+        connection.send_result(msg["id"], {"problems": [_yaml_problem(automation_yaml.Problem(
+            1, f"{a.name} has changed since you opened this tab (Steps or Settings was saved, or its recipe changed). "
+               "Revert to read it again, then make your change again."))]})
         return
     new, problems = _read_yaml(hass, co, a, msg["text"])
     if new is None:
@@ -622,12 +659,22 @@ async def ws_follow(hass, connection, msg, co) -> None:
         return
     recipe = recipes.RECIPES[rid]
     if "form" not in msg and a.made_from_form is None:
-        connection.send_result(msg["id"], {"stored": False, "recipe_id": rid, "form": apply.read_back(recipe, co.rows_of(a))})
+        form, missing = apply.read_back(recipe, co.rows_of(a), resolve(co.config.house, a.overrides))
+        connection.send_result(msg["id"], {"stored": False, "recipe_id": rid, "form": form, "missing": missing})
         return
-    given = recipes.known_fields(rid, msg["form"] if "form" in msg else a.made_from_form)
+    stored = "form" not in msg
+    version = recipe.version
+    if stored and (file := co.book.mine.get(rid)) is not None and a.made_from_version is not None and a.made_from_version < file.version:
+        # the recipe moved on since it was copied: its `upgrade:` reads the form as it was (what a restart would do)
+        given = recipes.known_fields(rid, apply.upgrade_form(None, file, a.made_from_form, a.made_from_version))
+    else:
+        given = recipes.known_fields(rid, a.made_from_form if stored else msg["form"])
+        version = a.made_from_version if stored and a.made_from_version is not None else recipe.version
     errors = {**recipes.form_errors(rid, given), **_form_errors(rid, given)}
+    if not stored and a.made_from_form is None:  # read back from the steps: what couldn't be is filled in, not left empty
+        errors.update({i.key: "Pick a light." for i in recipe.file.inputs
+                       if i.kind == "lights by time of day" and not i.optional and not filled(given.get(i.key))} if recipe.file else {})
     full = {f.key: copy.deepcopy(f.default) for f in recipe.fields}
-    version = a.made_from_version if "form" not in msg and a.made_from_version is not None else recipe.version
     new = replace(a, recipe=recipes.RecipeLink(rid, version, {**full, **given}), rows=(), made_from=None,
                   made_from_form=None, made_from_version=None)
     if not errors:
@@ -1681,7 +1728,7 @@ async def ws_make_setting(hass, connection, msg, co) -> None:
         except (KeyError, IndexError, ValueError, TypeError) as err:
             connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"Nothing to change there: {err}")
             return
-        if await _store(connection, msg, co, replace(own, rows=rows), _row_errors(rows, co)):
+        if await _store(connection, msg, co, replace(own, rows=rows), _row_errors(rows, co, co.rows_of(a))):
             connection.send_result(msg["id"], {"ok": True})
         return
     if a.recipe is None:

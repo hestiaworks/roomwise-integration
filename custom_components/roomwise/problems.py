@@ -143,6 +143,14 @@ def _step_problems(a: Automation, rows, known: Known) -> list[Problem]:
             for p in found]
 
 
+def _step_problems_off(a: Automation, rows, known: Known) -> list[Problem]:
+    """What a switched-off automation's steps say wrong about themselves (a distance limit with no sensor):
+    listed as information, so the row is found before the automation is switched on. Whether what it names
+    exists is left to when it is on."""
+    return [Problem(f"row:{a.id}:{p.row_id}:{p.text}", "info", f"{a.name} (switched off) can’t run as set up", p.text, a.id, None)
+            for p in validate_rows(rows, known) if p.local]
+
+
 def _has_buttons(rows) -> bool:
     return any(t.kind == "button" for when, _ in lanes(rows) for t in when.triggers)
 
@@ -331,6 +339,7 @@ def _of(a: Automation, rows, runs, states, now, names, known, house, cover_ids,
         if a.paused_reason == "old_on":
             out.append(_old_on(a, states))
         out += _plug_left_off(a, rows, runs, states)
+        out += _step_problems_off(a, rows, known)
         if a.id in (cover_ids or {}):
             ids = cover_ids[a.id]
             out.append(Problem(

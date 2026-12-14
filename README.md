@@ -299,8 +299,9 @@ don't reach it." with two actions:
 - **Follow <recipe> again** puts the recipe link back with the settings the
   automation had when it took its own steps (kept for exactly this). Its own
   steps are dropped; you are asked first. One that took its own steps before
-  0.3.3 has no kept settings: the recipe's form opens with the defaults and
-  what its steps still say, and you save it.
+  0.3.3 has no kept settings: the recipe's form opens with what its steps still
+  say (the lights by time of day included); anything they no longer say is named
+  and Save waits until you fill it in.
 - **Save as a new recipe** opens the new-recipe form on My recipes, filled with
   this automation. The automation keeps its own steps; it does not follow the
   new recipe.
@@ -462,6 +463,13 @@ The page works at phone width.
   sensor, "sees someone" needs a sensor that can; steps stored wrongly before
   show a problem line.
 - Fixed: a recipe's by-time light rule is kept when its steps are saved from the page.
+- A bad stored step ("Within 1.5 m" with no distance sensor) has a one-click
+  "Remove the distance limit", doesn't block changes to the automation's other
+  steps, and is listed on Problems even while the automation is off.
+- The YAML tab reads `on`, `off` and `23:00` as you typed them, keeps a setting
+  you leave out, shows an automation's own overrides, refuses to rename the
+  block a helper reads, and refuses a save made from text that is out of date.
+- An automation with its own steps keeps its Trips tab if it is a staircase.
 
 ## What's new in 0.3.2
 

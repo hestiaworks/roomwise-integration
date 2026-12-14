@@ -1848,6 +1848,7 @@ class RoomwisePage extends HTMLElement {
     this._edMount();
     this._timeMount();
     this._placePops();
+    if (this._held().length) for (const b of this._root.querySelectorAll("#save-btn")) b.disabled = true;  // following again: Save waits for what the steps didn't say
     this._scrollToAnchor();
   }
 
@@ -1892,7 +1893,7 @@ class RoomwisePage extends HTMLElement {
     const r = this._s.route;
     const tab = (label, hash, on) => `<button class="${on ? "active" : ""}" role="tab" aria-selected="${on}" data-act="go" data-v="${esc(hash)}">${label}</button>`;
     if (r.aid != null) {
-      const stairs = (this._card(r.aid)?.recipe_id || this._details[r.aid]?.recipe_id) === "staircase";
+      const stairs = !!(this._card(r.aid)?.has_trips ?? this._details[r.aid]?.has_trips);
       const list = [...["Now", "Settings", "Steps", "YAML"], ...(stairs ? ["Trips"] : [])];
       return `<div class="tabs" role="tablist">${list.map((p) => tab(p, hashOf({ aid: r.aid, part: p }), p === r.part)).join("")}</div>`;
     }
@@ -2218,11 +2219,21 @@ class RoomwisePage extends HTMLElement {
     if (res.confirm) { this._saveAsk = { where: `f:${d.id}`, ...res, go: () => this._followAgain(d, true) }; this._render(); window.scrollTo?.(0, 0); return; }
     this._fol = null;
     if (res.stored === false) {
-      this._folNew = { aid: d.id, recipe_id: res.recipe_id, form: res.form, name: d.name, area_id: d.area_id ?? null };
+      this._folNew = { aid: d.id, recipe_id: res.recipe_id, form: res.form, missing: res.missing || [], name: d.name, area_id: d.area_id ?? null };
       this._go(`#new/${res.recipe_id}`);
       return;
     }
     this._afterFollow(d.id);
+  }
+
+  _fieldLabel(key) { return String(key).replace(/_/g, " "); }
+
+  /** Following again from steps that didn't say everything: the settings still to fill in (lights, say), which hold Save. */
+  _held() {
+    const f = this._folNew;
+    const form = this._draft?.form || {};
+    const empty = (v) => !v || (typeof v === "object" && !Array.isArray(v) && !Object.values(v).some((p) => (p?.regular || []).length || (p?.dimmable || []).length));
+    return f && f.recipe_id === this._s.route.recipe ? (f.missing || []).filter((k) => empty(form[k])) : [];
   }
 
   _afterFollow(aid) {
@@ -2238,7 +2249,7 @@ class RoomwisePage extends HTMLElement {
   async _saveFollow(confirm = false) {
     const f = this._folNew;
     const d = this._draft;
-    if (!f || !d) return;
+    if (!f || !d || this._held().length) return;
     const res = await this._ws({ type: "roomwise/automation/follow", automation_id: f.aid, form: d.form, ...(confirm ? { confirm: true } : {}) });
     if (!res) return;
     if (res.errors) { this._showErrors(res.errors, (k) => this._formPath(k)); return; }
@@ -2259,7 +2270,7 @@ class RoomwisePage extends HTMLElement {
     const res = await this._ws({ type: "roomwise/automation/dump", automation_id: aid, ...(steps ? { steps: true } : {}) });
     if (!this._ay || this._ay.aid !== aid) return;
     if (!res) { this._ay = null; this._render(); return; }
-    Object.assign(this._ay, { loading: false, text: res.text, saved: res.text });
+    Object.assign(this._ay, { loading: false, text: res.text, saved: res.text, rev: res.rev });
     this._ay.ed = { kind: null, ac: null, acSeq: 0, checkT: null, quiet: false, opened: res.text, focusAt: null };
     this._render();
     const kind = await editorKind();
@@ -2283,7 +2294,7 @@ class RoomwisePage extends HTMLElement {
     if (!y || y.saving) return;
     if (y.ed) { clearTimeout(y.ed.checkT); y.ed.checkT = null; }
     y.saving = true;
-    const res = await this._ws({ type: "roomwise/automation/load", automation_id: y.aid, text: y.text, ...(confirm ? { confirm: true } : {}) });
+    const res = await this._ws({ type: "roomwise/automation/load", automation_id: y.aid, text: y.text, rev: y.rev, ...(confirm ? { confirm: true } : {}) });
     y.saving = false;
     if (!res) { this._render(); return; }
     if (res.problems) { y.problems = res.problems; this._render(); return; }
@@ -2447,7 +2458,19 @@ class RoomwisePage extends HTMLElement {
       ? `<button type="button" class="chip add" ${this._on(() => this._addTrigger(row, key))}>+ sensor</button>` : "";
     return `<div class="rwr${st.ind ? " ind" : ""}" data-step="${esc(key)}" data-at="${esc(st.at)}"><span class="grip" aria-hidden="true"${st.ind ? "" : ' draggable="true"'}>${st.ind ? "" : "⋮⋮"}</span>${kw}<div class="say">${parts}${addSensor}</div><span class="ibs">${
       ib("Move up", "↑", () => this._moveStep(st, -1), k <= 0)}${ib("Move down", "↓", () => this._moveStep(st, 1), k < 0 || k >= units.length - 1)}${ib("Remove", "✕", () => this._removeStep(st))}</span>${
-      st.note ? `<div class="blkset">${esc(st.note)}</div>` : ""}${this._chipEditor(key)}${err ? `<div class="blkset" role="alert">${ferrHtml(err)}</div>` : ""}</div>`;
+      st.note ? `<div class="blkset">${esc(st.note)}</div>` : ""}${this._chipEditor(key)}${err ? `<div class="blkset" role="alert">${ferrHtml(err)}${this._limitFix(st, err)}</div>` : ""}</div>`;
+  }
+
+  /** On a step whose line says a distance limit can't work (no distance sensor, or a sensor that can't see someone):
+   *  one click takes the limit away, from the triggers the line is about. */
+  _limitFix(st, err) {
+    const bad = (t) => t && t.kind === "state" && Number(t.within_m) > 0 && (!t.distance || String(err).includes(t.entity));
+    const rows = st.ids.map((id) => this._findRow(id)).filter((r) => r && (r.triggers || []).some(bad));
+    if (!rows.length) return "";
+    return ` <button type="button" class="btn sm quiet" ${this._on(() => {
+      for (const r of rows) for (const t of r.triggers) if (bad(t)) { delete t.within_m; delete t.distance; }
+      this._stepsChanged();
+    })}>Remove the distance limit</button>`;
   }
 
   /** "+ sensor" on a WHEN: another trigger, turning on like the first; the picker opens for its sensor
@@ -2460,7 +2483,9 @@ class RoomwisePage extends HTMLElement {
     const sees = !!first.within_m || (this._cand.presence?.entities || []).some((x) => x.entity_id === first.entity);
     const role = sees ? "presence" : "sensor";
     this._chipEdit = { step: key, path, edit: { kind: "entity", id: row.id, path: `triggers/${i}/entity`, role } };
-    this._openPick(path, role, false, (x) => { setAt(this._draft, path, x.id); this._chipEdit = null; this._stepsChanged(); });
+    // dismissed without a pick, the new trigger goes again: a sensor-less trigger is not left behind
+    const dropIt = () => { if (!getAt(this._draft, path)) { row.triggers = row.triggers.filter((_, n) => n !== i); this._chipEdit = null; this._stepsChanged(); } };
+    this._openPick(path, role, false, (x) => { setAt(this._draft, path, x.id); this._chipEdit = null; this._stepsChanged(); }, dropIt);
     this._previewSteps();
   }
 
@@ -3999,7 +4024,7 @@ class RoomwisePage extends HTMLElement {
     if (!this._draft || this._editFor !== `new:${rid}`) return this._recipes && !this._recipeName(rid) ? `<main><div class="quiet-line">There is no recipe ${esc(rid)}.</div></main>` : "<main></main>";
     const f = this._folNew && this._folNew.recipe_id === rid ? this._folNew : null;
     if (f) {
-      const note = `<div class="confirm-row" style="box-shadow:none;border:1px solid var(--line)"><span class="grow"><b>Follow ${esc(this._recipeName(rid))} again.</b> These settings start from the recipe’s defaults and what ${esc(f.name)}’s steps still say. Check them, then Save: its own steps are dropped.</span><button type="button" class="btn sm quiet" ${this._on(() => { this._folNew = null; this._go(hashOf({ aid: f.aid, part: "Settings" })); })}>Cancel</button></div>`;
+      const note = `<div class="confirm-row" style="box-shadow:none;border:1px solid var(--line)"><span class="grow"><b>Follow ${esc(this._recipeName(rid))} again.</b> These settings start from the recipe’s defaults and what ${esc(f.name)}’s steps still say. Check them, then Save: its own steps are dropped.${this._held().length ? ` The steps no longer say ${esc(this._held().map((k) => this._fieldLabel(k)).join(", "))}: pick ${this._held().length === 1 ? "it" : "them"} to save.` : ""}</span><button type="button" class="btn sm quiet" ${this._on(() => { this._folNew = null; this._go(hashOf({ aid: f.aid, part: "Settings" })); })}>Cancel</button></div>`;
       return `<main>${this._askRow(`new:${rid}`)}${note}${this._recipeForm(rid, { isNew: true })}</main>`;
     }
     return `<main>${this._nameSection()}${this._recipeForm(rid, { isNew: true })}</main>`;
@@ -4296,8 +4321,8 @@ class RoomwisePage extends HTMLElement {
     return `<div class="row tall"><div class="grow"><div>${title}</div><div class="sub">${words}</div>${this._pickerFor(path)}${ferrHtml(this._fieldErrFor(path))}</div>${clear}<button type="button" class="btn sm${v ? " quiet" : ""}" ${this._on(() => this._openPick(path, role, false))}>${v ? esc(button) : "Pick"}</button></div>`;
   }
 
-  _openPick(path, role, multi, onPick = null) {
-    this._pick = this._pick?.path === path ? null : { path, role, multi, q: "", onPick };
+  _openPick(path, role, multi, onPick = null, onCancel = null) {
+    this._pick = this._pick?.path === path ? null : { path, role, multi, q: "", onPick, onCancel };
     this._dd = null;
     if (this._pick) this._candidates(role);
     this._render();
@@ -4322,7 +4347,7 @@ class RoomwisePage extends HTMLElement {
     const list = !c ? `<div class="quiet-line">Loading…</div>`
       : found.length ? found.map((x) => `<button type="button" class="${taken.has(x.id) ? "on" : ""}" ${this._on(() => this._picked(x))}>${esc(x.name)}<small>${esc(x.sub || "")}</small></button>`).join("")
         : `<div class="quiet-line">Nothing found.</div>`;
-    return `<div class="picker"><input class="inp" data-pickq value="${esc(p.q || "")}" placeholder="Search" aria-label="Search"><div class="pk-results">${list}</div><div><button type="button" class="btn sm quiet" ${this._on(() => { this._pick = null; this._render(); })}>Cancel</button></div></div>`;
+    return `<div class="picker"><input class="inp" data-pickq value="${esc(p.q || "")}" placeholder="Search" aria-label="Search"><div class="pk-results">${list}</div><div><button type="button" class="btn sm quiet" ${this._on(() => { const gone = p.onCancel; this._pick = null; this._render(); gone?.(); })}>Cancel</button></div></div>`;
   }
 
   _picked(x) {
@@ -4715,7 +4740,8 @@ class RoomwisePage extends HTMLElement {
     // a distance limit is offered only with its distance sensor
     const field = f.distance && !cur ? "" : `<div class="field"><span class="fl">${esc(f.label)}</span><div class="inpu">${this._num(`${base}/${f.path}`, { label: `${f.label}, ${f.kind}`, int: f.int, scale: f.scale, step: f.step || 1, min: f.min ?? 0, max: f.max ?? null })}<span class="small">${esc(f.unit)}</span></div></div>`;
     // a value the recipe already fills from a setting can only change here (the setting is on Settings)
-    const settable = !!d.recipe_id && !d.chip_inputs?.[`${e.id}/${f.path}`];
+    // (a distance limit stays this automation's own: a recipe setting for it would leave its followers with no distance sensor)
+    const settable = !!d.recipe_id && !d.chip_inputs?.[`${e.id}/${f.path}`] && !f.distance;
     const secs = d.sections || [];
     const sec = secs.find((s) => s.key === m.section);
     const more = settable ? `<label class="chk wide"><input type="checkbox" data-mkset${m.setting ? " checked" : ""}><span>Make it a setting of the recipe<small>Every automation made from it gets this field in Settings</small></span></label>${m.setting
